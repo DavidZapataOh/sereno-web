@@ -12,8 +12,8 @@ import s from "@/components/Sections.module.css";
 
 const PRECIOS = {
   mensual: 39_900,
-  anual: 349_000,
-  fundador: 279_000,
+  anual: 299_000,
+  fundador: 249_000,
 };
 
 /** Lo que recibe quien paga. Solo promesas del producto definido en SERENO.md. */
@@ -174,7 +174,7 @@ export default function Home() {
                 {pesos(PRECIOS.fundador)}
                 <small> / año</small>
               </p>
-              <p className={s.priceNote}>Para las primeras 1.000 personas.</p>
+              <p className={s.priceNote}>Para las primeras 1.000 personas, con el precio congelado mientras sigas activo.</p>
             </article>
           </div>
           <div className={s.incluye}>
