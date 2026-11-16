@@ -25,9 +25,18 @@ const TOPES = [
 ];
 
 const MESES = [
-  { nombre: "Agosto", filas: PLAZOS.filter((p) => p.fecha.getUTCMonth() === 7) },
-  { nombre: "Septiembre", filas: PLAZOS.filter((p) => p.fecha.getUTCMonth() === 8) },
-  { nombre: "Octubre", filas: PLAZOS.filter((p) => p.fecha.getUTCMonth() === 9) },
+  {
+    nombre: "Agosto",
+    filas: PLAZOS.filter((p) => p.fecha.getUTCMonth() === 7),
+  },
+  {
+    nombre: "Septiembre",
+    filas: PLAZOS.filter((p) => p.fecha.getUTCMonth() === 8),
+  },
+  {
+    nombre: "Octubre",
+    filas: PLAZOS.filter((p) => p.fecha.getUTCMonth() === 9),
+  },
 ];
 
 const FAQ = [
@@ -58,7 +67,8 @@ const FAQ = [
 ];
 
 export const metadata: Metadata = {
-  title: "Calendario tributario 2027: fechas para declarar renta por NIT · Sereno",
+  title:
+    "Calendario tributario 2027: fechas para declarar renta por NIT · Sereno",
   description: `Fechas de la declaración de renta 2027 para personas naturales según los dos últimos dígitos de tu NIT: del ${fechaCorta(PRIMERA)} al ${fechaCorta(ULTIMA)} de 2027. Calculadas con el Decreto 2229 de 2023, con recordatorio gratis por WhatsApp.`,
   alternates: { canonical: "/calendario-tributario-2027" },
   openGraph: {
@@ -76,16 +86,26 @@ export default function CalendarioPage() {
     "@graph": [
       {
         "@type": "FAQPage",
-        mainEntity: FAQ.map((f) => ({ "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: f.a } })),
+        mainEntity: FAQ.map((f) => ({
+          "@type": "Question",
+          name: f.q,
+          acceptedAnswer: { "@type": "Answer", text: f.a },
+        })),
       },
       {
         "@type": "Dataset",
         name: "Calendario tributario 2027: declaración de renta de personas naturales en Colombia",
-        description: "Fecha límite de la declaración de renta 2027 (año gravable 2026) según los dos últimos dígitos del NIT, calculada con el Decreto 2229 de 2023 y los festivos de Colombia.",
+        description:
+          "Fecha límite de la declaración de renta 2027 (año gravable 2026) según los dos últimos dígitos del NIT, calculada con el Decreto 2229 de 2023 y los festivos de Colombia.",
         url: "https://sereno.finance/calendario-tributario-2027",
         dateModified: "2026-11-16",
-        creator: { "@type": "Organization", name: "Sereno", url: "https://sereno.finance" },
-        isBasedOn: "https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=227310",
+        creator: {
+          "@type": "Organization",
+          name: "Sereno",
+          url: "https://sereno.finance",
+        },
+        isBasedOn:
+          "https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=227310",
         temporalCoverage: `${iso(PRIMERA)}/${iso(ULTIMA)}`,
         spatialCoverage: "Colombia",
       },
@@ -95,12 +115,23 @@ export default function CalendarioPage() {
   return (
     <>
       <header className={s.top}>
-        <Image src={sky} alt="" fill priority sizes="100vw" className={s.sky} placeholder="blur" />
+        <Image
+          src={sky}
+          alt=""
+          fill
+          priority
+          sizes="100vw"
+          className={s.sky}
+          placeholder="blur"
+        />
         <Nav className={s.nav} />
         <p className={s.kicker}>Personas naturales · Año gravable 2026</p>
-        <h1 className={s.h1}>Calendario tributario 2027: tu fecha para declarar renta</h1>
+        <h1 className={s.h1}>
+          Calendario tributario 2027: tu fecha para declarar renta
+        </h1>
         <p className={s.sub}>
-          Del {fechaCorta(PRIMERA)} al {fechaCorta(ULTIMA)} de 2027, según los dos últimos dígitos de tu NIT.
+          Del {fechaCorta(PRIMERA)} al {fechaCorta(ULTIMA)} de 2027, según los
+          dos últimos dígitos de tu NIT.
         </p>
       </header>
 
@@ -112,21 +143,24 @@ export default function CalendarioPage() {
             ¿Te toca declarar en 2027?
           </h2>
           <p className={s.lede}>
-            Te toca si en 2026 superaste <strong>cualquiera</strong> de estos topes. Se miden con la UVT de 2026 (
-            {pesos(UVT_2026)}).
+            Te toca si en 2026 superaste <strong>cualquiera</strong> de estos
+            topes. Se miden con la UVT de 2026 ({pesos(UVT_2026)}).
           </p>
           <ul className={s.topes}>
             {TOPES.map((t) => (
               <li key={t.que}>
                 <span>{t.que}</span>
                 <strong className="num">{pesos(t.uvt * UVT_2026)}</strong>
-                <small className="num">{t.uvt.toLocaleString("es-CO")} UVT</small>
+                <small className="num">
+                  {t.uvt.toLocaleString("es-CO")} UVT
+                </small>
               </li>
             ))}
           </ul>
           <p className={s.nota}>
-            Si no estás seguro, el <Link href="/medidor">medidor gratis de Sereno</Link> te dice cuánto te falta para el tope
-            de ingresos.
+            Si no estás seguro, el{" "}
+            <Link href="/medidor">medidor gratis de Sereno</Link> te dice cuánto
+            te falta para el tope de ingresos.
           </p>
         </section>
 
@@ -134,7 +168,10 @@ export default function CalendarioPage() {
           <h2 id="tabla" className={s.h2}>
             Todas las fechas de renta 2027
           </h2>
-          <p className={s.lede}>Busca los dos últimos dígitos de tu NIT. La fecha es el último día para presentar y pagar.</p>
+          <p className={s.lede}>
+            Busca los dos últimos dígitos de tu NIT. La fecha es el último día
+            para presentar y pagar.
+          </p>
           <div className={s.meses}>
             {MESES.map((m) => (
               <table key={m.nombre} className={s.tabla}>
@@ -166,16 +203,27 @@ export default function CalendarioPage() {
           </h2>
           <p className={s.texto}>
             El{" "}
-            <a href="https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=227310" rel="noopener" target="_blank">
+            <a
+              href="https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=227310"
+              rel="noopener"
+              target="_blank"
+            >
               Decreto 2229 de 2023
             </a>{" "}
-            (artículo 1.6.1.13.2.15 del Decreto 1625 de 2016) fijó los plazos de renta de personas naturales para 2024 y los
-            años siguientes como días hábiles de agosto, septiembre y octubre. Contamos esos días con los festivos de
-            Colombia de 2027. Con la misma regla, nuestras fechas de 2024, 2025 y 2026 coinciden con las que publicó la{" "}
-            <a href="https://www.dian.gov.co/Calendarios/Calendario_Tributario_2026.pdf" rel="noopener" target="_blank">
+            (artículo 1.6.1.13.2.15 del Decreto 1625 de 2016) fijó los plazos de
+            renta de personas naturales para 2024 y los años siguientes como
+            días hábiles de agosto, septiembre y octubre. Contamos esos días con
+            los festivos de Colombia de 2027. Con la misma regla, nuestras
+            fechas de 2024, 2025 y 2026 coinciden con las que publicó la{" "}
+            <a
+              href="https://www.dian.gov.co/Calendarios/Calendario_Tributario_2026.pdf"
+              rel="noopener"
+              target="_blank"
+            >
               DIAN
             </a>
-            . Actualizado el {ACTUALIZADO}. Si la DIAN o el Gobierno cambian algo, lo actualizamos el mismo día.
+            . Actualizado el {ACTUALIZADO}. Si la DIAN o el Gobierno cambian
+            algo, lo actualizamos el mismo día.
           </p>
         </section>
 
@@ -194,7 +242,10 @@ export default function CalendarioPage() {
         </section>
       </main>
       <Footer />
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+      />
     </>
   );
 }

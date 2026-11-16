@@ -6,9 +6,14 @@ const nextConfig: NextConfig = {
   skipTrailingSlashRedirect: true,
   async rewrites() {
     const host = process.env.POSTHOG_INGEST_HOST ?? "https://us.i.posthog.com";
-    const assets = host.replace("://us.i.", "://us-assets.i.").replace("://eu.i.", "://eu-assets.i.");
+    const assets = host
+      .replace("://us.i.", "://us-assets.i.")
+      .replace("://eu.i.", "://eu-assets.i.");
     return [
-      { source: "/ingest/static/:path*", destination: `${assets}/static/:path*` },
+      {
+        source: "/ingest/static/:path*",
+        destination: `${assets}/static/:path*`,
+      },
       { source: "/ingest/array/:path*", destination: `${assets}/array/:path*` },
       { source: "/ingest/:path*", destination: `${host}/:path*` },
     ];
@@ -27,7 +32,12 @@ const nextConfig: NextConfig = {
     return [
       {
         source: "/rive/:file*",
-        headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=31536000, immutable",
+          },
+        ],
       },
     ];
   },

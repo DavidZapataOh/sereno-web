@@ -18,11 +18,14 @@ export function Footer() {
         </nav>
       </div>
       <p className={s.disclaimer}>
-        Sereno no es un banco ni una entidad vigilada por la Superintendencia Financiera de Colombia. No capta, no
-        presta ni custodia dinero. Los cálculos son estimaciones con la norma vigente y no reemplazan tu planilla ni tu
-        declaración. Las imágenes son ilustrativas.
+        Sereno no es un banco ni una entidad vigilada por la Superintendencia
+        Financiera de Colombia. No capta, no presta ni custodia dinero. Los
+        cálculos son estimaciones con la norma vigente y no reemplazan tu
+        planilla ni tu declaración. Las imágenes son ilustrativas.
       </p>
-      <p className={s.footerSmall}>sereno.finance · Una marca de GLEMO S.A.S. · Hecho en Colombia</p>
+      <p className={s.footerSmall}>
+        sereno.finance · Una marca de GLEMO S.A.S. · Hecho en Colombia
+      </p>
     </footer>
   );
 }

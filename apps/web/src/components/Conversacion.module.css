@@ -54,7 +54,9 @@
   flex: none;
   inline-size: 20px;
   color: var(--ink-3);
-  transition: transform var(--dur) var(--ease-exhale), color var(--dur) var(--ease-exhale);
+  transition:
+    transform var(--dur) var(--ease-exhale),
+    color var(--dur) var(--ease-exhale);
 }
 
 .q:hover {
@@ -68,7 +70,9 @@
 
 .q[aria-pressed="true"] {
   border-color: var(--farol-400);
-  box-shadow: 0 0 0 3px rgb(247 181 56 / 0.25), 0 10px 24px -14px rgb(15 20 48 / 0.35);
+  box-shadow:
+    0 0 0 3px rgb(247 181 56 / 0.25),
+    0 10px 24px -14px rgb(15 20 48 / 0.35);
 }
 
 .q[aria-pressed="true"] svg {

@@ -1,7 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useRive, Layout, Fit, Alignment, RuntimeLoader } from "@rive-app/react-canvas";
+import {
+  useRive,
+  Layout,
+  Fit,
+  Alignment,
+  RuntimeLoader,
+} from "@rive-app/react-canvas";
 import { EJEMPLO, pesos } from "@/lib/norma";
 import { equipoCapaz } from "@/lib/capaz";
 import { Split, REPARTO } from "./Split";
@@ -73,21 +79,28 @@ export function SplitRive() {
   const host = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const id = requestAnimationFrame(() => setRico(equipoCapaz({ permitirMovil: false })));
+    const id = requestAnimationFrame(() =>
+      setRico(equipoCapaz({ permitirMovil: false })),
+    );
     return () => cancelAnimationFrame(id);
   }, []);
 
   if (!rico) return <Split />;
   return (
-    <figure className={s.splitRive} aria-label="Ejemplo de cómo se reparte un pago">
+    <figure
+      className={s.splitRive}
+      aria-label="Ejemplo de cómo se reparte un pago"
+    >
       <div ref={host} className={s.splitStage}>
         <Escena host={host} />
       </div>
       <p className="sr-only">
-        Te pagaron {DATOS.total}: tuya {DATOS.tuya}, planilla {DATOS.planilla}, para la DIAN {DATOS.dian} y meta {DATOS.meta}.
+        Te pagaron {DATOS.total}: tuya {DATOS.tuya}, planilla {DATOS.planilla},
+        para la DIAN {DATOS.dian} y meta {DATOS.meta}.
       </p>
       <figcaption className={s.splitCaption}>
-        La planilla sale de la norma 2026. Lo de la DIAN y la meta lo decides tú; Sereno nunca mueve tu plata.
+        La planilla sale de la norma 2026. Lo de la DIAN y la meta lo decides
+        tú; Sereno nunca mueve tu plata.
       </figcaption>
     </figure>
   );

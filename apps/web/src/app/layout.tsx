@@ -25,7 +25,8 @@ export const metadata: Metadata = {
   manifest: "/site.webmanifest",
   openGraph: {
     title: "Sereno · Tu plata, en calma",
-    description: "Cuánto es tuyo y cuánto es de la DIAN. Mide gratis tu planilla y el tope para declarar.",
+    description:
+      "Cuánto es tuyo y cuánto es de la DIAN. Mide gratis tu planilla y el tope para declarar.",
     locale: "es_CO",
     type: "website",
   },

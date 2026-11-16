@@ -2,7 +2,13 @@
 
 import Image from "next/image";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useRive, Layout, Fit, Alignment, RuntimeLoader } from "@rive-app/react-canvas";
+import {
+  useRive,
+  Layout,
+  Fit,
+  Alignment,
+  RuntimeLoader,
+} from "@rive-app/react-canvas";
 import poster0 from "../../assets/rive/chat-poster-0.webp";
 import poster1 from "../../assets/rive/chat-poster-1.webp";
 import poster2 from "../../assets/rive/chat-poster-2.webp";
@@ -14,12 +20,29 @@ import s from "./Conversacion.module.css";
 RuntimeLoader.setWasmUrl("/rive/rive.wasm");
 
 const { planilla: p } = EJEMPLO;
-const PREGUNTAS = ["¿Cuánto es mi planilla este mes?", "¿Cuánto me gané de verdad este mes?", "¿Cuánto llevo para la moto?"];
+const PREGUNTAS = [
+  "¿Cuánto es mi planilla este mes?",
+  "¿Cuánto me gané de verdad este mes?",
+  "¿Cuánto llevo para la moto?",
+];
 
 /** Meta de ejemplo: lo que se aparta cada mes en el reparto, siete meses seguidos, hacia una moto. */
 const META = { total: 8_000_000, mensual: REPARTO.meta, meses: 7 };
 const metaLleva = META.mensual * META.meses;
-const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+const MESES = [
+  "enero",
+  "febrero",
+  "marzo",
+  "abril",
+  "mayo",
+  "junio",
+  "julio",
+  "agosto",
+  "septiembre",
+  "octubre",
+  "noviembre",
+  "diciembre",
+];
 /** Mes en que se completa la meta al mismo ritmo, contando desde noviembre de 2026. */
 function fechaMeta() {
   const faltan = Math.ceil((META.total - metaLleva) / META.mensual);
@@ -83,7 +106,9 @@ function Telefono({ activa, visible }: { activa: number; visible: boolean }) {
     if (!rive || !q || !visible) return;
     rive.play();
     q.value = -1;
-    const raf = requestAnimationFrame(() => requestAnimationFrame(() => (q.value = activa)));
+    const raf = requestAnimationFrame(() =>
+      requestAnimationFrame(() => (q.value = activa)),
+    );
     return () => cancelAnimationFrame(raf);
   }, [rive, activa, visible]);
 
@@ -102,14 +127,18 @@ export function Conversacion({ titleId }: { titleId: string }) {
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const id = requestAnimationFrame(() => setRico(equipoCapaz({ permitirMovil: true })));
+    const id = requestAnimationFrame(() =>
+      setRico(equipoCapaz({ permitirMovil: true })),
+    );
     return () => cancelAnimationFrame(id);
   }, []);
 
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const io = new IntersectionObserver(([e]) => setVisible(e.isIntersecting), { threshold: 0.35 });
+    const io = new IntersectionObserver(([e]) => setVisible(e.isIntersecting), {
+      threshold: 0.35,
+    });
     io.observe(el);
     return () => io.disconnect();
   }, []);
@@ -117,7 +146,10 @@ export function Conversacion({ titleId }: { titleId: string }) {
   // Mientras nadie elija, la conversación rota sola; al tocar una pregunta, se queda en ella.
   useEffect(() => {
     if (!visible || elegida || !rico) return;
-    const t = setInterval(() => setActiva((a) => (a + 1) % PREGUNTAS.length), CICLO_MS);
+    const t = setInterval(
+      () => setActiva((a) => (a + 1) % PREGUNTAS.length),
+      CICLO_MS,
+    );
     return () => clearInterval(t);
   }, [visible, elegida, rico]);
 
@@ -135,13 +167,32 @@ export function Conversacion({ titleId }: { titleId: string }) {
         <h2 id={titleId} className={s.h2}>
           Así te contesta Sereno
         </h2>
-        <p className={s.body}>Respuestas cortas, en pesos y con la cuenta a la vista. Toca una pregunta.</p>
-        <div className={s.questions} role="group" aria-label="Preguntas de ejemplo">
+        <p className={s.body}>
+          Respuestas cortas, en pesos y con la cuenta a la vista. Toca una
+          pregunta.
+        </p>
+        <div
+          className={s.questions}
+          role="group"
+          aria-label="Preguntas de ejemplo"
+        >
           {PREGUNTAS.map((q, k) => (
-            <button key={q} className={s.q} aria-pressed={k === mostrada} onClick={() => elegir(k)}>
+            <button
+              key={q}
+              className={s.q}
+              aria-pressed={k === mostrada}
+              onClick={() => elegir(k)}
+            >
               <span>{q}</span>
               <svg viewBox="0 0 20 20" aria-hidden="true">
-                <path d="M4 10h11m-4.5-4.5L15 10l-4.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                <path
+                  d="M4 10h11m-4.5-4.5L15 10l-4.5 4.5"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
               </svg>
             </button>
           ))}
@@ -156,7 +207,12 @@ export function Conversacion({ titleId }: { titleId: string }) {
         {rico ? (
           <Telefono activa={activa < 0 ? -1 : activa} visible={visible} />
         ) : (
-          <Image src={POSTERS[mostrada]} alt="" sizes="(max-width: 900px) 90vw, 440px" className={s.poster} />
+          <Image
+            src={POSTERS[mostrada]}
+            alt=""
+            sizes="(max-width: 900px) 90vw, 440px"
+            className={s.poster}
+          />
         )}
       </div>
     </div>

@@ -7,28 +7,32 @@ const PERFILES = [
   {
     id: "cobro",
     tab: "Con cuenta de cobro",
-    texto: "Te decimos cuánto es tu planilla del mes y de qué base sale, antes de radicar la cuenta de cobro.",
+    texto:
+      "Te decimos cuánto es tu planilla del mes y de qué base sale, antes de radicar la cuenta de cobro.",
     href: "/medidor?perfil=contratista",
     cta: "Calcular mi planilla",
   },
   {
     id: "negocio",
     tab: "Tengo negocio propio",
-    texto: "Sabes cuánto vendiste. ¿Sabes cuánto ganaste? Sereno te lo dice cada mes, separado de tu plata personal.",
+    texto:
+      "Sabes cuánto vendiste. ¿Sabes cuánto ganaste? Sereno te lo dice cada mes, separado de tu plata personal.",
     href: "#avisame",
     cta: "Avísame cuando esté",
   },
   {
     id: "primera",
     tab: "Es mi primera declaración",
-    texto: "Con lo que te pagan al mes te decimos si llegas al tope para declarar. Declarar no siempre es pagar.",
+    texto:
+      "Con lo que te pagan al mes te decimos si llegas al tope para declarar. Declarar no siempre es pagar.",
     href: "/medidor?perfil=primerizo",
     cta: "Ver si me toca declarar",
   },
   {
     id: "dolares",
     tab: "En dólares",
-    texto: "Cada pago en dólares convertido a pesos, con lo que te toca apartar. Lo estamos terminando; te avisamos cuando esté.",
+    texto:
+      "Cada pago en dólares convertido a pesos, con lo que te toca apartar. Lo estamos terminando; te avisamos cuando esté.",
     href: "#avisame",
     cta: "Avísame cuando esté",
   },
@@ -52,7 +56,12 @@ export function Perfiles() {
 
   return (
     <div className={s.perfiles}>
-      <div className={s.tablist} role="tablist" aria-label="¿Cómo te pagan?" onKeyDown={onKey}>
+      <div
+        className={s.tablist}
+        role="tablist"
+        aria-label="¿Cómo te pagan?"
+        onKeyDown={onKey}
+      >
         {PERFILES.map((x, i) => (
           <button
             key={x.id}
@@ -82,7 +91,14 @@ export function Perfiles() {
         <a className={s.panelLink} href={p.href}>
           {p.cta}
           <svg viewBox="0 0 20 20" aria-hidden="true" className={s.arrow}>
-            <path d="M4 10h11m-4.5-4.5L15 10l-4.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+            <path
+              d="M4 10h11m-4.5-4.5L15 10l-4.5 4.5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
           </svg>
         </a>
       </div>

@@ -13,8 +13,11 @@ export function Analitica() {
 
   useEffect(() => {
     guardarPrimerToque();
-    const w = window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number };
-    if (w.requestIdleCallback) w.requestIdleCallback(() => void iniciarAnalitica(), { timeout: 4000 });
+    const w = window as Window & {
+      requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number;
+    };
+    if (w.requestIdleCallback)
+      w.requestIdleCallback(() => void iniciarAnalitica(), { timeout: 4000 });
     else setTimeout(() => void iniciarAnalitica(), 2500);
   }, []);
 
@@ -41,7 +44,9 @@ export function Analitica() {
       },
       { threshold: 0.2 },
     );
-    document.querySelectorAll("main section[aria-labelledby], main section[id]").forEach((el) => io.observe(el));
+    document
+      .querySelectorAll("main section[aria-labelledby], main section[id]")
+      .forEach((el) => io.observe(el));
     return () => {
       io.disconnect();
       timers.forEach((t) => clearTimeout(t));

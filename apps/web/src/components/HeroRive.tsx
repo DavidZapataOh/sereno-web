@@ -1,7 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useRive, Layout, Fit, Alignment, RuntimeLoader } from "@rive-app/react-canvas";
+import {
+  useRive,
+  Layout,
+  Fit,
+  Alignment,
+  RuntimeLoader,
+} from "@rive-app/react-canvas";
 import { EJEMPLO, UVT_2026, pesos, porcentaje } from "@/lib/norma";
 import { equipoCapaz } from "@/lib/capaz";
 import s from "./Hero.module.css";
@@ -73,8 +79,13 @@ export function HeroRive() {
       return;
     }
     // Si Rive no está listo a tiempo, vuelven las tarjetas HTML.
-    const fallback = setTimeout(() => root.classList.remove("rive-pending"), 3500);
-    const w = window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number };
+    const fallback = setTimeout(
+      () => root.classList.remove("rive-pending"),
+      3500,
+    );
+    const w = window as Window & {
+      requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number;
+    };
     const go = () => setMontar(true);
     if (w.requestIdleCallback) w.requestIdleCallback(go, { timeout: 600 });
     else setTimeout(go, 200);

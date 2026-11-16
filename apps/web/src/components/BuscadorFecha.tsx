@@ -11,14 +11,21 @@ const ANIO = 2027;
 /** Días entre hoy (hora de Colombia) y la fecha límite. */
 function diasHasta(fecha: Date): number {
   const hoyCo = new Date(Date.now() - 5 * 3_600_000);
-  const hoy = Date.UTC(hoyCo.getUTCFullYear(), hoyCo.getUTCMonth(), hoyCo.getUTCDate());
+  const hoy = Date.UTC(
+    hoyCo.getUTCFullYear(),
+    hoyCo.getUTCMonth(),
+    hoyCo.getUTCDate(),
+  );
   return Math.round((fecha.getTime() - hoy) / 86_400_000);
 }
 
 /** Evento de calendario de todo el día, con aviso una semana antes. */
 function ics(fecha: Date, dos: string): string {
   const d = fecha.toISOString().slice(0, 10).replaceAll("-", "");
-  const sig = new Date(fecha.getTime() + 86_400_000).toISOString().slice(0, 10).replaceAll("-", "");
+  const sig = new Date(fecha.getTime() + 86_400_000)
+    .toISOString()
+    .slice(0, 10)
+    .replaceAll("-", "");
   const lineas = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
@@ -38,13 +45,19 @@ function ics(fecha: Date, dos: string): string {
     "END:VEVENT",
     "END:VCALENDAR",
   ];
-  return "data:text/calendar;charset=utf-8," + encodeURIComponent(lineas.join("\r\n"));
+  return (
+    "data:text/calendar;charset=utf-8," +
+    encodeURIComponent(lineas.join("\r\n"))
+  );
 }
 
 export function BuscadorFecha() {
   const [dos, setDos] = useState("");
   const registrado = useRef("");
-  const fecha = useMemo(() => (dos.length === 2 ? fechaRenta(ANIO, dos) : null), [dos]);
+  const fecha = useMemo(
+    () => (dos.length === 2 ? fechaRenta(ANIO, dos) : null),
+    [dos],
+  );
   const dias = fecha ? diasHasta(fecha) : 0;
 
   function cambiar(v: string) {
@@ -52,7 +65,14 @@ export function BuscadorFecha() {
     setDos(limpio);
     if (limpio.length === 2 && registrado.current !== limpio) {
       registrado.current = limpio;
-      evento("calendario_fecha_consultada", { mes: fechaRenta(ANIO, limpio)?.getUTCMonth() === 7 ? "agosto" : fechaRenta(ANIO, limpio)?.getUTCMonth() === 8 ? "septiembre" : "octubre" });
+      evento("calendario_fecha_consultada", {
+        mes:
+          fechaRenta(ANIO, limpio)?.getUTCMonth() === 7
+            ? "agosto"
+            : fechaRenta(ANIO, limpio)?.getUTCMonth() === 8
+              ? "septiembre"
+              : "octubre",
+      });
     }
   }
 
@@ -62,7 +82,8 @@ export function BuscadorFecha() {
         Escribe los dos últimos dígitos de tu NIT
       </label>
       <p className={s.ayuda} id="nit-ayuda">
-        Si eres persona natural, tu NIT es tu número de cédula, sin el dígito de verificación.
+        Si eres persona natural, tu NIT es tu número de cédula, sin el dígito de
+        verificación.
       </p>
       <input
         id="nit"
@@ -82,8 +103,12 @@ export function BuscadorFecha() {
             <p className={s.resLabel}>Tu declaración de renta vence el</p>
             <p className={s.resFecha}>{fechaLarga(fecha)}</p>
             <p className={s.resDias}>
-              {dias > 0 ? `Faltan ${dias} días.` : dias === 0 ? "Es hoy." : "Esa fecha ya pasó."} Puedes declarar antes; después
-              de esa fecha hay sanción.
+              {dias > 0
+                ? `Faltan ${dias} días.`
+                : dias === 0
+                  ? "Es hoy."
+                  : "Esa fecha ya pasó."}{" "}
+              Puedes declarar antes; después de esa fecha hay sanción.
             </p>
             <a
               className={s.ics}
@@ -98,7 +123,9 @@ export function BuscadorFecha() {
             </div>
           </>
         ) : (
-          <p className={s.vacio}>Aquí aparece tu fecha exacta para declarar en 2027.</p>
+          <p className={s.vacio}>
+            Aquí aparece tu fecha exacta para declarar en 2027.
+          </p>
         )}
       </div>
     </div>

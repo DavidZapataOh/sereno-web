@@ -25,7 +25,9 @@ export function Avisame({ proposito = "apertura", nitDigitos }: Props = {}) {
     e.preventDefault();
     const limpio = numero.replace(/\D/g, "");
     if (!/^3\d{9}$/.test(limpio)) {
-      setError("Escribe un celular colombiano de 10 dígitos que empiece por 3.");
+      setError(
+        "Escribe un celular colombiano de 10 dígitos que empiece por 3.",
+      );
       setEstado("error");
       evento("form_error", { field: "numero", code: "formato" });
       return;
@@ -42,7 +44,14 @@ export function Avisame({ proposito = "apertura", nitDigitos }: Props = {}) {
       const r = await fetch("/api/avisame", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ numero: limpio, acepta, toque: primerToque(), anon: idAnonimo(), recordar, nitDigitos: recordar ? nitDigitos : undefined }),
+        body: JSON.stringify({
+          numero: limpio,
+          acepta,
+          toque: primerToque(),
+          anon: idAnonimo(),
+          recordar,
+          nitDigitos: recordar ? nitDigitos : undefined,
+        }),
       });
       if (!r.ok) throw new Error();
       evento("waitlist_submitted_client", { proposito });
@@ -67,10 +76,14 @@ export function Avisame({ proposito = "apertura", nitDigitos }: Props = {}) {
   return (
     <form className={s.avisame} onSubmit={enviar} noValidate>
       <label htmlFor={`${uid}-wa`} className={s.avisameLabel}>
-        {recordar ? "Recuérdame mi fecha por WhatsApp" : "Avísame por WhatsApp cuando abra"}
+        {recordar
+          ? "Recuérdame mi fecha por WhatsApp"
+          : "Avísame por WhatsApp cuando abra"}
       </label>
       <div className={s.avisameRow}>
-        <span className={s.prefix} aria-hidden="true">+57</span>
+        <span className={s.prefix} aria-hidden="true">
+          +57
+        </span>
         <input
           id={`${uid}-wa`}
           type="tel"
@@ -84,11 +97,19 @@ export function Avisame({ proposito = "apertura", nitDigitos }: Props = {}) {
           aria-describedby={`${uid}-nota ${uid}-error`}
         />
         <button className={s.avisameBtn} disabled={estado === "enviando"}>
-          {estado === "enviando" ? "Guardando…" : recordar ? "Recordarme" : "Avisarme"}
+          {estado === "enviando"
+            ? "Guardando…"
+            : recordar
+              ? "Recordarme"
+              : "Avisarme"}
         </button>
       </div>
       <label className={s.avisameCheck}>
-        <input type="checkbox" checked={acepta} onChange={(e) => setAcepta(e.target.checked)} />
+        <input
+          type="checkbox"
+          checked={acepta}
+          onChange={(e) => setAcepta(e.target.checked)}
+        />
         <span>
           {recordar
             ? "Acepto que Sereno guarde mi celular para recordarme mi fecha de declaración y avisarme cuando abra, según el "
@@ -100,8 +121,11 @@ export function Avisame({ proposito = "apertura", nitDigitos }: Props = {}) {
         {error}
       </p>
       <p id={`${uid}-nota`} className={s.avisameNota}>
-        {recordar ? "Te escribimos antes de tu fecha y cuando Sereno abra." : "Te escribimos una sola vez."} Para borrar tu número, escribe a datos@sereno.finance. Sereno nunca te pide claves,
-        códigos ni que transfieras plata.
+        {recordar
+          ? "Te escribimos antes de tu fecha y cuando Sereno abra."
+          : "Te escribimos una sola vez."}{" "}
+        Para borrar tu número, escribe a datos@sereno.finance. Sereno nunca te
+        pide claves, códigos ni que transfieras plata.
       </p>
     </form>
   );

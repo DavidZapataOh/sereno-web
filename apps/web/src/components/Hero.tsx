@@ -27,20 +27,34 @@ export function Hero() {
       <div className={s.inner}>
         <div className={s.copy}>
           <h1 className={s.h1}>
-            Tu plata, <br />en calma.
+            Tu plata, <br />
+            en calma.
           </h1>
           <p className={s.sub}>
-            Mide gratis tu planilla y qué tan cerca estás del tope para declarar. Sin registro.
+            Mide gratis tu planilla y qué tan cerca estás del tope para
+            declarar. Sin registro.
           </p>
           <div className={s.actions}>
-            <a className={s.cta} href="/medidor">Calcular mi planilla gratis</a>
-            <a className={s.wa} href="#avisame">Avísame por WhatsApp</a>
+            <a className={s.cta} href="/medidor">
+              Calcular mi planilla gratis
+            </a>
+            <a className={s.wa} href="#avisame">
+              Avísame por WhatsApp
+            </a>
           </div>
         </div>
 
-        <div className={s.stack} aria-label="Ejemplo de lo que te muestra Sereno">
+        <div
+          className={s.stack}
+          aria-label="Ejemplo de lo que te muestra Sereno"
+        >
           <HeroRive />
-          <svg className={s.orbit} viewBox="0 0 500 570" preserveAspectRatio="none" aria-hidden="true">
+          <svg
+            className={s.orbit}
+            viewBox="0 0 500 570"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+          >
             <ellipse cx="250" cy="285" rx="248" ry="283" pathLength="1000" />
           </svg>
 
@@ -51,7 +65,8 @@ export function Hero() {
             </header>
             <p className={`${s.amount} num`}>{pesos(p.total)}</p>
             <p className={`${s.breakdown} num`}>
-              Salud {pesos(p.salud)} · Pensión {pesos(p.pension)} · ARL {pesos(p.arl)}
+              Salud {pesos(p.salud)} · Pensión {pesos(p.pension)} · ARL{" "}
+              {pesos(p.arl)}
             </p>
           </article>
 

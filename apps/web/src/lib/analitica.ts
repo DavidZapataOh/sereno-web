@@ -19,7 +19,8 @@ export function iniciarAnalitica(): Promise<PostHog | null> {
   cargando = import("posthog-js").then(({ default: posthog }) => {
     posthog.init(CLAVE, {
       api_host: "/ingest",
-      ui_host: process.env.NEXT_PUBLIC_POSTHOG_UI_HOST ?? "https://us.posthog.com",
+      ui_host:
+        process.env.NEXT_PUBLIC_POSTHOG_UI_HOST ?? "https://us.posthog.com",
       defaults: "2026-05-30",
       // Sin cookies: lo mínimo en localStorage para que funcionen las grabaciones y las sesiones.
       persistence: "localStorage",
@@ -33,7 +34,8 @@ export function iniciarAnalitica(): Promise<PostHog | null> {
       },
     });
     ph = posthog;
-    for (const [nombre, props] of cola.splice(0)) posthog.capture(nombre, props);
+    for (const [nombre, props] of cola.splice(0))
+      posthog.capture(nombre, props);
     return posthog;
   });
   return cargando;
@@ -78,7 +80,9 @@ export function guardarPrimerToque() {
       utm_source: q.get("utm_source") ?? undefined,
       utm_medium: q.get("utm_medium") ?? undefined,
       utm_campaign: q.get("utm_campaign") ?? undefined,
-      referrer: document.referrer ? new URL(document.referrer).hostname : undefined,
+      referrer: document.referrer
+        ? new URL(document.referrer).hostname
+        : undefined,
       pagina: location.pathname,
     };
     sessionStorage.setItem(LLAVE_TOQUE, JSON.stringify(toque));

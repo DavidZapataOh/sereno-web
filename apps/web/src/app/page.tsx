@@ -67,9 +67,11 @@ export default function Home() {
             Sabes cuánto te pagan. ¿Sabes cuánto es tuyo?
           </h2>
           <p className={s.lede}>
-            Entre la planilla, la retención y la renta, una parte de cada pago no es tuya. Cuando entra en la misma
-            cuenta que el mercado y el arriendo, es fácil gastártela sin darte cuenta. No es falta de orden: la plata
-            que sube y baja es difícil de cuadrar para cualquiera.
+            Entre la planilla, la retención y la renta, una parte de cada pago
+            no es tuya. Cuando entra en la misma cuenta que el mercado y el
+            arriendo, es fácil gastártela sin darte cuenta. No es falta de
+            orden: la plata que sube y baja es difícil de cuadrar para
+            cualquiera.
           </p>
           <SplitRive />
         </section>
@@ -82,7 +84,8 @@ export default function Home() {
                 ¿Cómo te pagan a ti?
               </h2>
               <p className={s.body}>
-                Con cuenta de cobro, con negocio propio o en dólares. Cada uno tiene una pregunta distinta.
+                Con cuenta de cobro, con negocio propio o en dólares. Cada uno
+                tiene una pregunta distinta.
               </p>
             </div>
             <Perfiles />
@@ -90,27 +93,43 @@ export default function Home() {
         </section>
 
         {/* 4 · Tres pasos */}
-        <section id="como-funciona" className={s.sectionPeri} aria-labelledby="pasos">
+        <section
+          id="como-funciona"
+          className={s.sectionPeri}
+          aria-labelledby="pasos"
+        >
           <h2 id="pasos" className={s.h2}>
             Tres pasos, cero enredos
           </h2>
           <ol className={s.steps}>
             <li className={s.step}>
-              <span className={s.stepN} aria-hidden="true">1</span>
+              <span className={s.stepN} aria-hidden="true">
+                1
+              </span>
               <h3>Cuéntanos cuánto te pagan</h3>
-              <p>Lo que facturas al mes. Sin registro, sin cédula ni extractos.</p>
-            </li>
-            <li className={s.step}>
-              <span className={s.stepN} aria-hidden="true">2</span>
-              <h3>Ves tus números</h3>
-              <p>Tu planilla, cuánto te falta para el tope y de dónde sale cada cifra.</p>
-              <p className={`${s.stepExample} num`}>
-                <span className={s.chipLight}>Ejemplo</span>
-                {pesos(EJEMPLO.planilla.total)} de planilla con {pesos(EJEMPLO.ingreso)} al mes
+              <p>
+                Lo que facturas al mes. Sin registro, sin cédula ni extractos.
               </p>
             </li>
             <li className={s.step}>
-              <span className={s.stepN} aria-hidden="true">3</span>
+              <span className={s.stepN} aria-hidden="true">
+                2
+              </span>
+              <h3>Ves tus números</h3>
+              <p>
+                Tu planilla, cuánto te falta para el tope y de dónde sale cada
+                cifra.
+              </p>
+              <p className={`${s.stepExample} num`}>
+                <span className={s.chipLight}>Ejemplo</span>
+                {pesos(EJEMPLO.planilla.total)} de planilla con{" "}
+                {pesos(EJEMPLO.ingreso)} al mes
+              </p>
+            </li>
+            <li className={s.step}>
+              <span className={s.stepN} aria-hidden="true">
+                3
+              </span>
               <h3>Tú decides</h3>
               <p>Sereno organiza y explica. Nunca mueve tu plata.</p>
             </li>
@@ -130,7 +149,8 @@ export default function Home() {
                 ¿Cuánto te toca de planilla?
               </h2>
               <p className={s.body}>
-                Escribe lo que te pagan al mes. El cálculo pasa aquí mismo, en tu celular: no guardamos nada.
+                Escribe lo que te pagan al mes. El cálculo pasa aquí mismo, en
+                tu celular: no guardamos nada.
               </p>
             </div>
             <Medidor />
@@ -143,14 +163,19 @@ export default function Home() {
             Un precio, sin letra chica
           </h2>
           <p className={s.ledeCenter}>
-            El medidor es gratis. El acompañamiento de todo el año abre pronto; estos son los precios de lanzamiento.
+            El medidor es gratis. El acompañamiento de todo el año abre pronto;
+            estos son los precios de lanzamiento.
           </p>
           <div className={s.prices}>
             <article className={s.price}>
               <h3>Medidor</h3>
               <p className={`${s.priceN} num`}>Gratis</p>
-              <p className={s.priceNote}>Tu planilla y tu tope de la DIAN, sin registro.</p>
-              <a className={s.priceLink} href="/medidor">Calcular mi planilla</a>
+              <p className={s.priceNote}>
+                Tu planilla y tu tope de la DIAN, sin registro.
+              </p>
+              <a className={s.priceLink} href="/medidor">
+                Calcular mi planilla
+              </a>
             </article>
             <article className={s.price}>
               <h3>Mensual</h3>
@@ -158,7 +183,9 @@ export default function Home() {
                 {pesos(PRECIOS.mensual)}
                 <small> / mes</small>
               </p>
-              <p className={s.priceNote}>Sereno contigo cada mes, por WhatsApp y en la web.</p>
+              <p className={s.priceNote}>
+                Sereno contigo cada mes, por WhatsApp y en la web.
+              </p>
             </article>
             <article className={`${s.price} ${s.priceMain}`}>
               <h3>Anual</h3>
@@ -166,7 +193,9 @@ export default function Home() {
                 {pesos(PRECIOS.anual)}
                 <small> / año</small>
               </p>
-              <p className={`${s.priceNote} num`}>Equivale a {pesos(PRECIOS.anual / 12)} al mes.</p>
+              <p className={`${s.priceNote} num`}>
+                Equivale a {pesos(PRECIOS.anual / 12)} al mes.
+              </p>
             </article>
             <article className={s.price}>
               <h3>Pase Fundador</h3>
@@ -174,16 +203,28 @@ export default function Home() {
                 {pesos(PRECIOS.fundador)}
                 <small> / año</small>
               </p>
-              <p className={s.priceNote}>Para las primeras 1.000 personas, con el precio congelado mientras sigas activo.</p>
+              <p className={s.priceNote}>
+                Para las primeras 1.000 personas, con el precio congelado
+                mientras sigas activo.
+              </p>
             </article>
           </div>
           <div className={s.incluye}>
-            <h3 className={s.incluyeT}>Con el plan mensual, el anual o el Pase Fundador, Sereno te dice:</h3>
+            <h3 className={s.incluyeT}>
+              Con el plan mensual, el anual o el Pase Fundador, Sereno te dice:
+            </h3>
             <ul className={s.incluyeList}>
               {INCLUYE.map((item) => (
                 <li key={item}>
                   <svg viewBox="0 0 20 20" aria-hidden="true">
-                    <path d="M4.5 10.5l3.5 3.5 7.5-8" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                    <path
+                      d="M4.5 10.5l3.5 3.5 7.5-8"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
                   </svg>
                   {item}
                 </li>
@@ -191,7 +232,8 @@ export default function Home() {
             </ul>
           </div>
           <p className={s.priceFoot}>
-            Cuando abra, podrás pagar por Nequi, Bre-B o PSE; te avisaremos antes de renovar y podrás cancelar con un mensaje.{" "}
+            Cuando abra, podrás pagar por Nequi, Bre-B o PSE; te avisaremos
+            antes de renovar y podrás cancelar con un mensaje.{" "}
             <a href="#avisame">Avísame cuando abra</a>
           </p>
         </section>
@@ -207,7 +249,14 @@ export default function Home() {
                 <summary>
                   {f.q}
                   <svg viewBox="0 0 20 20" aria-hidden="true">
-                    <path d="M5 8l5 5 5-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                    <path
+                      d="M5 8l5 5 5-5"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
                   </svg>
                 </summary>
                 <p>{f.a}</p>
@@ -218,12 +267,22 @@ export default function Home() {
 
         {/* 11 · Cierre de noche */}
         <section id="avisame" className={s.cierre} aria-labelledby="cierre">
-          <Image src={night} alt="" fill sizes="100vw" quality={75} className={s.cierreSky} placeholder="blur" />
+          <Image
+            src={night}
+            alt=""
+            fill
+            sizes="100vw"
+            quality={75}
+            className={s.cierreSky}
+            placeholder="blur"
+          />
           <div className={s.cierreInner}>
             <h2 id="cierre" className={s.h2Light}>
               Si te viste aquí, empieza por un número.
             </h2>
-            <p className={s.cierreSub}>Tu planilla y tu tope de la DIAN, gratis y sin registro.</p>
+            <p className={s.cierreSub}>
+              Tu planilla y tu tope de la DIAN, gratis y sin registro.
+            </p>
             <a className={s.ctaAmber} href="/medidor">
               Calcular mi planilla gratis
             </a>

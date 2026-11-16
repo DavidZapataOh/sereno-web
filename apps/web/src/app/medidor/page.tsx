@@ -9,17 +9,28 @@ import s from "./medidor.module.css";
 
 export const metadata: Metadata = {
   title: "¿Cuánto te toca de planilla y de DIAN? · Sereno",
-  description: "Calcula gratis tu planilla y qué tan cerca estás del tope para declarar, con la norma 2026. Sin registro.",
+  description:
+    "Calcula gratis tu planilla y qué tan cerca estás del tope para declarar, con la norma 2026. Sin registro.",
 };
 
-export default async function MedidorPage({ searchParams }: PageProps<"/medidor">) {
+export default async function MedidorPage({
+  searchParams,
+}: PageProps<"/medidor">) {
   const q = await searchParams;
   const raw = Number(String(q.ingreso ?? "").replace(/\D/g, ""));
   const inicial = raw > 0 && raw < 10_000_000_000 ? raw : EJEMPLO_INGRESO;
   return (
     <>
       <header className={s.top}>
-        <Image src={sky} alt="" fill priority sizes="100vw" className={s.sky} placeholder="blur" />
+        <Image
+          src={sky}
+          alt=""
+          fill
+          priority
+          sizes="100vw"
+          className={s.sky}
+          placeholder="blur"
+        />
         <Nav className={s.nav} cta="lista" />
         <h1 className={s.h1}>¿Cuánto te toca de planilla y de DIAN?</h1>
         <ul className={s.chips}>
@@ -31,8 +42,8 @@ export default async function MedidorPage({ searchParams }: PageProps<"/medidor"
       <main className={s.main}>
         <Medidor completo inicial={inicial} />
         <p className={s.aviso}>
-          Es una estimación para contratistas con base del 40% y ARL riesgo I. Tu planilla final la liquida tu operador
-          de PILA con tus datos.
+          Es una estimación para contratistas con base del 40% y ARL riesgo I.
+          Tu planilla final la liquida tu operador de PILA con tus datos.
         </p>
       </main>
       <Footer />

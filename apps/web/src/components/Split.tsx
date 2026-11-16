@@ -11,10 +11,30 @@ const tuya = EJEMPLO.ingreso - planilla - APARTADO_DIAN - META;
 export const REPARTO = { tuya, planilla, dian: APARTADO_DIAN, meta: META };
 
 const PARTES = [
-  { id: "tuya", label: "Tuya, para vivir", valor: tuya, nota: "Lo que de verdad puedes gastar" },
-  { id: "planilla", label: "Planilla", valor: planilla, nota: "Salud, pensión y ARL de este mes" },
-  { id: "dian", label: "Para la DIAN", valor: APARTADO_DIAN, nota: "Lo que decides apartar para la renta" },
-  { id: "meta", label: "Meta: moto", valor: META, nota: "Plata con nombre, que no se esfuma" },
+  {
+    id: "tuya",
+    label: "Tuya, para vivir",
+    valor: tuya,
+    nota: "Lo que de verdad puedes gastar",
+  },
+  {
+    id: "planilla",
+    label: "Planilla",
+    valor: planilla,
+    nota: "Salud, pensión y ARL de este mes",
+  },
+  {
+    id: "dian",
+    label: "Para la DIAN",
+    valor: APARTADO_DIAN,
+    nota: "Lo que decides apartar para la renta",
+  },
+  {
+    id: "meta",
+    label: "Meta: moto",
+    valor: META,
+    nota: "Plata con nombre, que no se esfuma",
+  },
 ] as const;
 
 export function Split() {
@@ -26,7 +46,13 @@ export function Split() {
       </div>
       <p className={`${s.splitTotal} num`}>{pesos(EJEMPLO.ingreso)}</p>
 
-      <div className={s.splitBar} role="img" aria-label={PARTES.map((p) => `${p.label} ${pesos(p.valor)}`).join(", ")}>
+      <div
+        className={s.splitBar}
+        role="img"
+        aria-label={PARTES.map((p) => `${p.label} ${pesos(p.valor)}`).join(
+          ", ",
+        )}
+      >
         {PARTES.map((p) => (
           <span
             key={p.id}
@@ -47,7 +73,8 @@ export function Split() {
         ))}
       </ul>
       <figcaption className={s.splitCaption}>
-        La planilla sale de la norma 2026. Lo de la DIAN y la meta lo decides tú; Sereno nunca mueve tu plata.
+        La planilla sale de la norma 2026. Lo de la DIAN y la meta lo decides
+        tú; Sereno nunca mueve tu plata.
       </figcaption>
     </figure>
   );

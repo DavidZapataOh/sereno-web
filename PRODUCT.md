@@ -13,6 +13,7 @@ Next.js (App Router), elegido por el fundador. Despliegue en Vercel con el domin
 ## Users
 
 Independientes colombianos que son a la vez persona y negocio, con la plata mezclada en la misma cuenta (Nequi, Bancolombia, Nu, efectivo).
+
 - **Primeros clientes:** contratistas por prestación de servicios (OPS) profesionales (salud, legal, entidades territoriales), que pagan PILA cada mes antes de poder cobrar su cuenta de cobro y temen a la UGPP y a la DIAN; y freelancers que cobran en dólares (Deel, Wise, Global66, DolarApp), confundidos con la renta mundial, la exógena y el ingreso bruto.
 - **Situación al llegar:** miedo o duda puntual ("¿me toca declarar?", "¿cuánto es mi planilla?", "¿me pasé del tope?"), casi siempre desde un Android de gama media, muchas veces desde un enlace de WhatsApp, TikTok o un contador.
 - Perfiles completos en `../PUBLICO.md`.

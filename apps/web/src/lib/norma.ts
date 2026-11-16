@@ -41,15 +41,32 @@ export type Planilla = {
 
 export function planilla(ingresoMensual: number): Planilla {
   const ingreso = Math.max(0, ingresoMensual);
-  const ibc = Math.min(Math.max(ingreso * TARIFAS.ibc, SMMLV_2026), 25 * SMMLV_2026);
+  const ibc = Math.min(
+    Math.max(ingreso * TARIFAS.ibc, SMMLV_2026),
+    25 * SMMLV_2026,
+  );
   const salud = aporte(ibc * TARIFAS.salud);
   const pension = aporte(ibc * TARIFAS.pension);
   const solidaridad = aporte(ibc * fsp(ibc / SMMLV_2026));
   const arl = aporte(ibc * TARIFAS.arlRiesgo1);
-  return { ingreso, ibc, salud, pension, arl, solidaridad, total: salud + pension + solidaridad + arl };
+  return {
+    ingreso,
+    ibc,
+    salud,
+    pension,
+    arl,
+    solidaridad,
+    total: salud + pension + solidaridad + arl,
+  };
 }
 
-export type Tope = { anual: number; tope: number; avance: number; faltan: number; pasaste: boolean };
+export type Tope = {
+  anual: number;
+  tope: number;
+  avance: number;
+  faltan: number;
+  pasaste: boolean;
+};
 
 export function topeDian(ingresoMensual: number, meses = 12): Tope {
   const anual = ingresoMensual * meses;

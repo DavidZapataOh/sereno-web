@@ -47,14 +47,14 @@ typography:
     fontWeight: 700
     lineHeight: 1
     letterSpacing: "-0.035em"
-    fontFeature: "\"tnum\""
+    fontFeature: '"tnum"'
   figure:
     fontFamily: "Figtree, system-ui, sans-serif"
     fontSize: "clamp(1.8rem, 2.8vw, 2.6rem)"
     fontWeight: 700
     lineHeight: 1.1
     letterSpacing: "-0.025em"
-    fontFeature: "\"tnum\""
+    fontFeature: '"tnum"'
   title:
     fontFamily: "Figtree, system-ui, sans-serif"
     fontSize: "clamp(1.3rem, 1.7vw, 1.6rem)"
@@ -71,7 +71,7 @@ typography:
     fontSize: "1.0625rem"
     fontWeight: 400
     lineHeight: 1.55
-    fontFeature: "\"ss01\""
+    fontFeature: '"ss01"'
   button:
     fontFamily: "Figtree, system-ui, sans-serif"
     fontSize: "1.125rem"
@@ -199,6 +199,7 @@ La densidad es baja y respirada: secciones con mucho aire vertical, una idea por
 El mundo rechaza explícitamente el hero oscuro de fintech y el muro de tarjetas con íconos (contrato de dirección de `/`). La noche existe, pero como cierre y como banda de franqueza, no como portada.
 
 **Key Characteristics:**
+
 - Fotografía de hora azul a sangre arriba; fotografía de noche como cierre.
 - Superficies de lectura periwinkle (`peri-100`) y niebla (`niebla-50`), texto índigo noche.
 - Un único acento: ámbar de farol, en pastillas de acción y en la S de dos lunas.
@@ -212,20 +213,24 @@ El mundo rechaza explícitamente el hero oscuro de fintech y el muro de tarjetas
 Cielo luminoso arriba, lectura fría y clara en el medio, noche índigo abajo, y un solo farol ámbar que atraviesa todo.
 
 ### Primary
+
 - **Ámbar de farol** (`farol-400`): el único acento. Rellena las pastillas de acción ("Calcular mi planilla gratis"), la S del logo, el anillo de foco, el subrayado de los enlaces de acción y el borde de la regla antiestafa. Sobre fondo claro es siempre relleno con texto `noche-900` encima, nunca color de letra.
 - **Farol encendido** (`farol-300`): estado hover del botón ámbar, chip de pregunta presionado, selección de texto, y texto cálido sobre noche (firma del fundador, promesa del footer).
 - **Farol hondo** (`farol-600`): solo el caret del campo de monto. Ver el defecto anotado al final sobre su uso en los números de paso.
 
 ### Secondary
+
 - **Hora azul** (`hora-azul`): el color de respaldo del cielo mientras carga la fotografía y el `theme-color` del navegador. Nunca superficie de lectura.
 
 ### Tertiary (colores de concepto, solo en datos)
+
 - **Cielo** (`cielo`): segmento "Planilla" del reparto del pago; luz fría en el gradiente del medidor (16%).
 - **Rosa** (`rosa`): segmento "Para la DIAN" del reparto.
 - **Agua** (`agua`): barra de avance hacia el tope DIAN, viñetas de "Lo que Sereno hace", confirmación de aviso (16% de relleno, 50% de borde).
 - El segmento "Meta" usa `farol-400`; el segmento "Tuya, para vivir" usa un periwinkle pálido sobre blanco.
 
 ### Neutral
+
 - **Índigo noche** (`noche-900`): la tinta de toda la página clara; fondo de la banda "De frente", del precio destacado y de la pestaña seleccionada.
 - **Noche profunda** (`noche-950`): footer y el teléfono de la conversación.
 - **Noche media** (`noche-700`): burbuja de Sereno en el chat y avatar.
@@ -238,6 +243,7 @@ Cielo luminoso arriba, lectura fría y clara en el medio, noche índigo abajo, y
 - **Blanco**: tarjetas de producto, texto sobre fotografía y sobre noche.
 
 ### Named Rules
+
 **The Farol Único Rule.** Hay un solo color de acento y es el ámbar de farol. Marca la acción y la firma; no decora. Sobre fondo claro nunca es color de letra (contraste insuficiente, BRANDING §4.5).
 
 **The Índigo, Nunca Gris Rule.** El texto secundario sobre superficies claras es `ink-2` o `ink-3`, índigos. Ningún gris neutro entra en la página clara.
@@ -252,6 +258,7 @@ Cielo luminoso arriba, lectura fría y clara en el medio, noche índigo abajo, y
 **Character:** Una sola familia geométrica y amable, que pasa de un titular blanco enorme y apretado sobre el cielo a montos tabulares densos dentro de las tarjetas. El cuerpo activa `ss01`; toda cifra activa `tnum`.
 
 ### Hierarchy
+
 - **Display** (700, ~110px a 1536 de ancho escalado con la unidad del comp; en móvil `clamp(3.1rem, 15vw, 5.5rem)`; 0.955): solo el H1 del hero, blanco, en dos líneas, con una sombra de texto azul muy difusa para leer sobre la foto.
 - **Headline** (600, `clamp(2rem, 3.6vw, 3.5rem)`, 1.08): titulares de sección; centrados con máximo 22ch, o alineados a la izquierda en las columnas dobles.
 - **Figure XL / Figure** (700, tracking -0.035em / -0.025em, tabulares): el total del reparto, la planilla del medidor, los montos de las tarjetas y los precios.
@@ -261,6 +268,7 @@ Cielo luminoso arriba, lectura fría y clara en el medio, noche índigo abajo, y
 - **Label** (500, 0.8125rem, 1): chips "Ejemplo", notas pequeñas y fuentes.
 
 ### Named Rules
+
 **The Cifra Tabular Rule.** Todo monto, porcentaje o UVT lleva la clase `.num` (`tnum`). Una cifra con dígitos proporcionales es un error.
 
 **The Titular Inmediato Rule.** El H1 pinta en el primer frame; nunca se anima. Solo lo que viene después se asienta.
@@ -280,6 +288,7 @@ Ritmo de la página: hero fotográfico → banda periwinkle que asoma → niebla
 Sistema híbrido: las superficies de sección son planas y se separan por tono (niebla, periwinkle, noche). La profundidad es de las tarjetas de producto, que flotan con sombras largas, difusas y teñidas de índigo noche, nunca negras. Las tarjetas sobre la foto suman vidrio: desenfoque de 16px con saturación 1.25 y un filo blanco interior.
 
 ### Shadow Vocabulary
+
 - **Tarjeta** (`0 1px 2px rgb(15 20 48 / 0.06), 0 18px 40px -14px rgb(15 20 48 / 0.28)`): reparto del pago y medidor.
 - **Suave** (`0 1px 2px rgb(15 20 48 / 0.05), 0 10px 28px -12px rgb(15 20 48 / 0.18)`): perfiles, números de paso, pregunta abierta.
 - **Vidrio en órbita** (`0 1px 0 rgb(255 255 255 / 0.9) inset, 0 2px 4px rgb(15 20 48 / 0.06), 0 26px 50px -18px rgb(15 20 48 / 0.42)`): las tres tarjetas del hero.
@@ -287,6 +296,7 @@ Sistema híbrido: las superficies de sección son planas y se separan por tono (
 - **Teléfono** (`0 40px 80px -30px rgb(15 20 48 / 0.55)`) y **precio destacado** (`0 30px 60px -28px rgb(15 20 48 / 0.6)`).
 
 ### Named Rules
+
 **The Sombra Marina Rule.** Toda sombra está teñida de `noche-900` (o de ámbar quemado bajo el botón). Ninguna sombra es negra pura ni dura.
 
 ## Shapes
@@ -300,6 +310,7 @@ La línea punteada es el motivo propio: una elipse blanca punteada (trazo 1.6, g
 ## Components
 
 ### Buttons
+
 - **Shape:** pastilla completa (`rounded.pill`).
 - **Primary:** relleno `farol-400`, texto `noche-900` en 600, alto 56px (67u en el hero, 58u en la nav), con el resplandor de farol.
 - **Hover / Focus:** pasa a `farol-300`, sube 1px y el resplandor crece; al presionar vuelve a 0. Foco global: anillo de 3px `farol-400` con 3px de separación.
@@ -307,32 +318,39 @@ La línea punteada es el motivo propio: una elipse blanca punteada (trazo 1.6, g
 - **Secundario sobre noche:** botón blanco con texto `noche-900`, radio 14px, en el formulario de aviso.
 
 ### Chips
+
 - **"Ejemplo":** pastilla blanca al 85% (75% sobre el vidrio), borde índigo al 8%, texto `ink-2` 500. Acompaña toda cifra que no viene del usuario.
 - **Pregunta:** pastilla blanca de 46px con borde índigo al 14%; presionada pasa a `farol-300` con borde `farol-400` y se encoge a 0.96 durante 160ms.
 - **Garantías sobre la foto** (/medidor): blanco al 16% con desenfoque de 10px y borde blanco al 35%.
 
 ### Cards / Containers
+
 - **Vidrio en órbita (hero):** `card-glass`, radio 22, filo blanco al 75%, desenfoque, chip "Ejemplo" en la cabecera, monto grande con desglose en una línea separada por un filete índigo al 12%.
 - **Superficie de producto:** blanco, radio 28, borde índigo al 5%, sombra Tarjeta o Suave (medidor, perfiles).
 - **Precio:** blanco, radio 24, borde índigo al 8%; la opción anual se invierte a `noche-900`.
 - **Regla antiestafa:** sobre noche, blanco al 6%, borde ámbar al 40%, radio 22, la S de dos lunas a 44px.
 
 ### Inputs / Fields
+
 - **Monto:** campo de 68px, fondo `niebla-50`, borde índigo al 16% de 1.5px, radio 18, signo `$` y cifra en 600 tabular.
 - **Focus:** el borde pasa a `noche-900` con un halo ámbar de 4px al 35%; caret `farol-600`.
 - **Sobre noche (aviso):** fondo blanco al 8%, borde blanco al 25%, foco con borde `farol-400`; prefijo +57 en bloque aparte.
 
 ### Navigation
+
 - **Nav del hero:** logo blanco con S ámbar, tres enlaces blancos en 500 al 94% que se subrayan en hover, pastilla ámbar a la derecha. En móvil se ocultan los enlaces y queda logo + pastilla de 44px.
 - **Pestañas de perfil:** pastillas de 48px en `niebla-50`; la seleccionada se invierte a `noche-900` con texto blanco; flechas del teclado para moverse.
 
 ### El reparto del pago (Signature Component)
+
 Una tarjeta blanca al 92% (radio 32) con "Te pagaron", el total en Figure XL y una barra de cuatro segmentos proporcionales: tuya (periwinkle), planilla (`cielo`), DIAN (`rosa`), meta (`farol-400`), con leyenda en tabulares y un pie con la fuente. Al entrar en pantalla la barra llega entera, desaturada y sin separación, y se reparte con el scroll: los huecos crecen de 0 a 6px y cada segmento toma su color y su radio de 16px (`animation-timeline: view()`, rango `entry 30% cover 45%`, sin JavaScript). Sin soporte o con movimiento reducido, se ve repartida desde el principio.
 
 ### Conversación
+
 Un teléfono `noche-950` con burbujas: las del usuario blancas, las de Sereno en `noche-700` con borde ámbar al 35%. Las respuestas aparecen tras tres puntos que laten al ver la sección; con movimiento reducido aparecen completas.
 
 ### Motion
+
 Curva "exhalar" `cubic-bezier(0.16, 1, 0.3, 1)` a 320ms para todo cambio de estado. En el hero, subtítulo, acciones y tarjetas se asientan en 900ms (de 12px abajo y 6px de desenfoque) con escalonado de 70 a 420ms; la órbita se dibuja en 1.8s y deriva en un ciclo de 60s. Todo vive dentro de `prefers-reduced-motion: no-preference`, y el scroll suave se apaga con movimiento reducido.
 
 **The Mejora Progresiva Rule.** El estado estático es el estado final. Ninguna información depende de que una animación corra; la animación solo cuenta cómo se llegó ahí.
@@ -342,6 +360,7 @@ Curva "exhalar" `cubic-bezier(0.16, 1, 0.3, 1)` a 320ms para todo cambio de esta
 ## Do's and Don'ts
 
 ### Do:
+
 - **Do** abrir con fotografía de hora azul a sangre y texto blanco; cerrar con la fotografía de noche y el farol.
 - **Do** leer sobre `peri-100` y `niebla-50` con tinta `noche-900`, y secundarios en `ink-2` / `ink-3`.
 - **Do** usar el ámbar `farol-400` como relleno de la acción principal con texto `noche-900`, y repetir esa misma pastilla en cada punto de decisión.
@@ -352,6 +371,7 @@ Curva "exhalar" `cubic-bezier(0.16, 1, 0.3, 1)` a 320ms para todo cambio de esta
 - **Do** teñir las sombras de índigo noche y hacerlas largas y difusas.
 
 ### Don't:
+
 - **Don't** hacer un hero oscuro de fintech ni un muro de tarjetas con íconos.
 - **Don't** usar el ámbar como color de letra sobre fondo claro.
 - **Don't** introducir un segundo color de acento ni usar cielo, rosa o agua como decoración.

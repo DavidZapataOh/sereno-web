@@ -73,7 +73,9 @@
   font-weight: 600;
   text-decoration: none;
   white-space: nowrap;
-  box-shadow: 0 1px 0 rgb(255 255 255 / 0.45) inset, 0 10px 26px -10px rgb(122 70 0 / 0.55);
+  box-shadow:
+    0 1px 0 rgb(255 255 255 / 0.45) inset,
+    0 10px 26px -10px rgb(122 70 0 / 0.55);
   transition:
     background-color var(--dur) var(--ease-exhale),
     transform var(--dur) var(--ease-exhale),
@@ -83,7 +85,9 @@
 .cta:hover {
   background: var(--farol-300);
   transform: translateY(-1px);
-  box-shadow: 0 1px 0 rgb(255 255 255 / 0.5) inset, 0 16px 32px -12px rgb(122 70 0 / 0.6);
+  box-shadow:
+    0 1px 0 rgb(255 255 255 / 0.5) inset,
+    0 16px 32px -12px rgb(122 70 0 / 0.6);
 }
 
 .cta:active {

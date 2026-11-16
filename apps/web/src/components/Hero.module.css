@@ -46,18 +46,21 @@
   font-weight: 600;
   text-decoration: none;
   white-space: nowrap;
-  box-shadow: 0 1px 0 rgb(255 255 255 / 0.45) inset, 0 10px 26px -10px rgb(122 70 0 / 0.55);
+  box-shadow:
+    0 1px 0 rgb(255 255 255 / 0.45) inset,
+    0 10px 26px -10px rgb(122 70 0 / 0.55);
   transition:
     background-color var(--dur) var(--ease-exhale),
     transform var(--dur) var(--ease-exhale),
     box-shadow var(--dur) var(--ease-exhale);
 }
 
-
 .cta:hover {
   background: var(--farol-300);
   transform: translateY(-1px);
-  box-shadow: 0 1px 0 rgb(255 255 255 / 0.5) inset, 0 16px 32px -12px rgb(122 70 0 / 0.6);
+  box-shadow:
+    0 1px 0 rgb(255 255 255 / 0.5) inset,
+    0 16px 32px -12px rgb(122 70 0 / 0.6);
 }
 
 .cta:active {
@@ -310,11 +313,21 @@
   .orbit {
     animation: settle var(--dur-hero) var(--ease-exhale) both;
   }
-  .sub { animation-delay: 70ms; }
-  .actions { animation-delay: 140ms; }
-  .cardPlanilla { animation-delay: 220ms; }
-  .cardTope { animation-delay: 320ms; }
-  .cardFuente { animation-delay: 420ms; }
+  .sub {
+    animation-delay: 70ms;
+  }
+  .actions {
+    animation-delay: 140ms;
+  }
+  .cardPlanilla {
+    animation-delay: 220ms;
+  }
+  .cardTope {
+    animation-delay: 320ms;
+  }
+  .cardFuente {
+    animation-delay: 420ms;
+  }
   .orbit {
     animation-name: draw;
     animation-duration: 1800ms;
@@ -362,7 +375,12 @@
     block-size: calc(100% - 40px) !important;
   }
   .veil {
-    background: linear-gradient(180deg, rgb(30 60 130 / 0.3) 0%, rgb(30 60 130 / 0.08) 45%, transparent 70%);
+    background: linear-gradient(
+      180deg,
+      rgb(30 60 130 / 0.3) 0%,
+      rgb(30 60 130 / 0.08) 45%,
+      transparent 70%
+    );
   }
   .inner {
     grid-template-columns: minmax(0, 1fr);
