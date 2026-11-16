@@ -26,8 +26,8 @@ SW, SH = 360, 780
 ids = {k: nid() for k in ["art", "artStyle", "sm", "font", "vm", "vmi", "p_pregunta", "p_metaAvance", "cv_meter", "sym"]}
 VM = ids["vm"]
 STRS = {
-    "ingreso": "$4.800.000", "planilla": "$557.200", "salud": "$240.000", "pension": "$307.200",
-    "arl": "$10.000", "dian": "$300.000", "ganado": "$3.942.800",
+    "ingreso": "$4.800.000", "planilla": "$557.300", "salud": "$240.000", "pension": "$307.200",
+    "arl": "$10.100", "dian": "$300.000", "ganado": "$3.942.700",
     "metaMes": "$300.000", "metaLleva": "$2.100.000", "metaTotal": "$8.000.000", "metaPct": "26%",
     "metaFecha": "julio de 2028",
 }
@@ -177,7 +177,7 @@ def build_conv(k):
     AW_ = 298  # ancho de la burbuja de respuesta
     if k == 0:
         segs = []
-        tot = 557200
+        tot = 557300
         widths = [round(234 * v / tot) for v in (240000, 307200)]
         widths.append(max(6, 234 - widths[0] - widths[1] - 4))
         x = 0

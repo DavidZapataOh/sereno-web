@@ -124,11 +124,11 @@ def card_content(k, w, h):
     if k == "c1":
         return (text(28, 24, "st_title", "Planilla de noviembre", name="Title")
                 + chip(w - 26, 22)
-                + text(28, 60, "st_amount", "$557.200", bind="planilla", name="Amount", modifier=(f'<TextModifierGroup modifyOpacity="true" modifyTranslation="true" invertOpacity="true" opacity="0" y="26" name="Rise">'
+                + text(28, 60, "st_amount", "$557.300", bind="planilla", name="Amount", modifier=(f'<TextModifierGroup modifyOpacity="true" modifyTranslation="true" invertOpacity="true" opacity="0" y="26" name="Rise">'
                   f'<TextModifierRange modifyFrom="1.2" modifyTo="1.4" falloffFrom="1.4" falloffTo="1.4" name="Sweep" id="{ids["amtRange"]}"/></TextModifierGroup>'))
                 + f'<Shape x="{w/2}" y="138" name="Divider"><Rectangle width="{w-56}" height="1" name="Path"/>'
                 f'<Fill name="F"><SolidColor colorValue="1F0F1430" name="C"/></Fill></Shape>'
-                + text(28, 152, "st_body", "Salud $240.000 · Pensión $307.200 · ARL $10.000", bind="desglose", name="Desglose"))
+                + text(28, 152, "st_body", "Salud $240.000 · Pensión $307.200 · ARL $10.100", bind="desglose", name="Desglose"))
     if k == "c2":
         track_w = 386
         return (text(28, 22, "st_title", "Tope DIAN 2026", name="Title")
@@ -267,7 +267,7 @@ vm = (f'<ViewModel defaultInstanceId="{ids["vmi"]}" name="HeroData" id="{VM}">'
       + "".join(f'<ViewModelPropertyBoolean name="h{i}" id="{ids[f"p_h{i}"]}"/>' for i in (1, 2, 3))
       + f'<ViewModelInstance exports="true" name="Default" id="{ids["vmi"]}">'
       + "".join(f'<ViewModelInstanceString propertyValue="{v}" viewModelPropertyId="{ids["p_"+p]}"/>' for p, v in [
-          ("planilla", "$557.200"), ("desglose", "Salud $240.000 · Pensión $307.200 · ARL $10.000"),
+          ("planilla", "$557.300"), ("desglose", "Salud $240.000 · Pensión $307.200 · ARL $10.100"),
           ("avanceTexto", "79%"), ("faltan", "Te faltan $15.723.600"), ("fuente", "UVT 2026 = $52.374")])
       + f'<ViewModelInstanceNumber propertyValue="0.786" viewModelPropertyId="{ids["p_avance"]}"/>'
       + "".join(f'<ViewModelInstanceBoolean propertyValue="false" viewModelPropertyId="{ids[f"p_h{i}"]}"/>' for i in (1, 2, 3))

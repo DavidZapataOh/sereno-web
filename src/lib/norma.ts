@@ -22,11 +22,12 @@ function fsp(ibcEnSmmlv: number): number {
   if (ibcEnSmmlv < 17) return 0.012;
   if (ibcEnSmmlv < 18) return 0.014;
   if (ibcEnSmmlv < 19) return 0.016;
-  if (ibcEnSmmlv < 20) return 0.018;
+  if (ibcEnSmmlv <= 20) return 0.018;
   return 0.02;
 }
 
-const redondearCien = (n: number) => Math.round(n / 100) * 100;
+/** Decreto 1990 de 2016: cada aporte se aproxima al múltiplo de 100 superior. */
+const aporte = (n: number) => Math.ceil(Math.round(n * 100) / 10_000) * 100;
 
 export type Planilla = {
   ingreso: number;
@@ -41,10 +42,10 @@ export type Planilla = {
 export function planilla(ingresoMensual: number): Planilla {
   const ingreso = Math.max(0, ingresoMensual);
   const ibc = Math.min(Math.max(ingreso * TARIFAS.ibc, SMMLV_2026), 25 * SMMLV_2026);
-  const salud = redondearCien(ibc * TARIFAS.salud);
-  const pension = redondearCien(ibc * TARIFAS.pension);
-  const solidaridad = redondearCien(ibc * fsp(ibc / SMMLV_2026));
-  const arl = redondearCien(ibc * TARIFAS.arlRiesgo1);
+  const salud = aporte(ibc * TARIFAS.salud);
+  const pension = aporte(ibc * TARIFAS.pension);
+  const solidaridad = aporte(ibc * fsp(ibc / SMMLV_2026));
+  const arl = aporte(ibc * TARIFAS.arlRiesgo1);
   return { ingreso, ibc, salud, pension, arl, solidaridad, total: salud + pension + solidaridad + arl };
 }
 
@@ -56,7 +57,7 @@ export function topeDian(ingresoMensual: number, meses = 12): Tope {
     anual,
     tope: TOPE_INGRESOS,
     avance: Math.min(1, anual / TOPE_INGRESOS),
-    faltan: redondearCien(Math.max(0, TOPE_INGRESOS - anual)),
+    faltan: Math.max(0, TOPE_INGRESOS - anual),
     pasaste: anual >= TOPE_INGRESOS,
   };
 }
