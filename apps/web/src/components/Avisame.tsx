@@ -120,12 +120,10 @@ export function Avisame({ proposito = "apertura", nitDigitos }: Props = {}) {
       <p id={`${uid}-error`} className={s.avisameError} role="alert">
         {error}
       </p>
+      {/* Prettier would rewrite the space as {" "}, which splits the sentence into extra text nodes and shifts glyph rendering. */}
+      {/* prettier-ignore */}
       <p id={`${uid}-nota`} className={s.avisameNota}>
-        {recordar
-          ? "Te escribimos antes de tu fecha y cuando Sereno abra."
-          : "Te escribimos una sola vez."}{" "}
-        Para borrar tu número, escribe a datos@sereno.finance. Sereno nunca te
-        pide claves, códigos ni que transfieras plata.
+        {recordar ? "Te escribimos antes de tu fecha y cuando Sereno abra." : "Te escribimos una sola vez."} Para borrar tu número, escribe a datos@sereno.finance. Sereno nunca te pide claves, códigos ni que transfieras plata.
       </p>
     </form>
   );
