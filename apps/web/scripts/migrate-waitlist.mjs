@@ -1,4 +1,4 @@
-// Crea la tabla de la lista de espera. Uso: node --env-file=.env.local scripts/migrate.mjs
+// Creates the waitlist table. Usage: node --env-file=.env.local scripts/migrate-waitlist.mjs
 import { neon } from "@neondatabase/serverless";
 const sql = neon(process.env.DATABASE_URL);
 await sql`
@@ -11,14 +11,14 @@ await sql`
     creado_en timestamptz not null default now(),
     borrar_solicitado_en timestamptz
   )`;
-// Origen de cada registro (primer toque): UTM, referente y página de entrada.
+// Where each entry came from (first touch): UTM, referrer and landing page.
 await sql`alter table lista_espera
   add column if not exists utm_source text,
   add column if not exists utm_medium text,
   add column if not exists utm_campaign text,
   add column if not exists referrer text,
   add column if not exists pagina_entrada text`;
-// Recordatorio de la fecha de renta (calendario tributario): solo los dos últimos dígitos del NIT.
+// Income tax date reminder (tax calendar): only the last two digits of the NIT.
 await sql`alter table lista_espera
   add column if not exists recordar_renta boolean not null default false,
   add column if not exists nit_digitos text`;

@@ -1,11 +1,11 @@
 import { neon } from "@neondatabase/serverless";
 
-/** Cliente SQL de Neon. DATABASE_URL lo inyecta la integración de Vercel. */
+/** Neon SQL client. DATABASE_URL is injected by the Vercel integration. */
 export function sql() {
   const url = process.env.DATABASE_URL;
-  if (!url) throw new Error("DATABASE_URL no está configurada");
+  if (!url) throw new Error("DATABASE_URL is not set");
   return neon(url);
 }
 
-/** Versión del aviso de privacidad que la persona acepta al dejar su número. Cambiarla si cambia el texto. */
-export const AVISO_VERSION = "2026-11-16.4";
+/** Privacy notice version a person accepts when leaving their number. Bump it when the text changes. */
+export const PRIVACY_NOTICE_VERSION = "2026-11-16.4";

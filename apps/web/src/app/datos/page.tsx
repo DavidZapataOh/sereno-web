@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Nav } from "@/components/Nav";
 import { Footer } from "@/components/Footer";
-import { AVISO_VERSION } from "@/lib/db";
+import { PRIVACY_NOTICE_VERSION } from "@/lib/db";
 import s from "./datos.module.css";
 
 export const metadata: Metadata = {
@@ -17,7 +17,7 @@ export default function Datos() {
         <article className={s.doc}>
           <h1>Cómo cuidamos tus datos</h1>
           <p className={s.meta}>
-            Aviso de privacidad · versión {AVISO_VERSION}
+            Aviso de privacidad · versión {PRIVACY_NOTICE_VERSION}
           </p>
 
           <h2>Quién es responsable</h2>

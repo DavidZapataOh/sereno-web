@@ -1,72 +1,75 @@
 "use client";
 
 import { useId, useState, type FormEvent } from "react";
-import { evento, idAnonimo, primerToque } from "@/lib/analitica";
+import { track, anonymousId, firstTouch } from "@/lib/analytics";
 import s from "./Sections.module.css";
 
-type Estado = "idle" | "enviando" | "listo" | "error";
+type Status = "idle" | "sending" | "done" | "error";
 
 type Props = {
-  /** "apertura": avisar cuando Sereno abra. "recordatorio": además, recordar la fecha de declaración de renta. */
-  proposito?: "apertura" | "recordatorio";
-  /** Dos últimos dígitos del NIT, solo para el recordatorio. */
-  nitDigitos?: string;
+  /** "launch": notify when Sereno opens. "reminder": also remind the income tax filing date. */
+  purpose?: "launch" | "reminder";
+  /** Last two digits of the NIT, only for the reminder. */
+  nitLastTwoDigits?: string;
 };
 
-export function Avisame({ proposito = "apertura", nitDigitos }: Props = {}) {
-  const recordar = proposito === "recordatorio";
+export function WaitlistForm({
+  purpose = "launch",
+  nitLastTwoDigits,
+}: Props = {}) {
+  const remind = purpose === "reminder";
   const uid = useId();
-  const [numero, setNumero] = useState("");
-  const [estado, setEstado] = useState<Estado>("idle");
+  const [phone, setPhone] = useState("");
+  const [status, setStatus] = useState<Status>("idle");
   const [error, setError] = useState("");
-  const [acepta, setAcepta] = useState(false);
+  const [consent, setConsent] = useState(false);
 
-  async function enviar(e: FormEvent) {
+  async function submit(e: FormEvent) {
     e.preventDefault();
-    const limpio = numero.replace(/\D/g, "");
-    if (!/^3\d{9}$/.test(limpio)) {
+    const digits = phone.replace(/\D/g, "");
+    if (!/^3\d{9}$/.test(digits)) {
       setError(
         "Escribe un celular colombiano de 10 dígitos que empiece por 3.",
       );
-      setEstado("error");
-      evento("form_error", { field: "numero", code: "formato" });
+      setStatus("error");
+      track("form_error", { field: "phone", code: "invalid_format" });
       return;
     }
-    if (!acepta) {
+    if (!consent) {
       setError("Para avisarte necesitamos que aceptes el aviso de privacidad.");
-      setEstado("error");
-      evento("form_error", { field: "acepta", code: "sin_consentimiento" });
+      setStatus("error");
+      track("form_error", { field: "consent", code: "missing_consent" });
       return;
     }
-    setEstado("enviando");
+    setStatus("sending");
     setError("");
     try {
-      const r = await fetch("/api/avisame", {
+      const r = await fetch("/api/waitlist", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          numero: limpio,
-          acepta,
-          toque: primerToque(),
-          anon: idAnonimo(),
-          recordar,
-          nitDigitos: recordar ? nitDigitos : undefined,
+          phone: digits,
+          consent,
+          firstTouch: firstTouch(),
+          anonymousId: anonymousId(),
+          remind,
+          nitLastTwoDigits: remind ? nitLastTwoDigits : undefined,
         }),
       });
       if (!r.ok) throw new Error();
-      evento("waitlist_submitted_client", { proposito });
-      setEstado("listo");
+      track("waitlist_submitted_client", { purpose });
+      setStatus("done");
     } catch {
       setError("No pudimos guardar tu número. Intenta de nuevo en un momento.");
-      setEstado("error");
-      evento("form_error", { field: "envio", code: "servidor" });
+      setStatus("error");
+      track("form_error", { field: "submit", code: "server_error" });
     }
   }
 
-  if (estado === "listo") {
+  if (status === "done") {
     return (
       <p className={s.avisameOk} role="status">
-        {recordar
+        {remind
           ? "Listo. Te escribimos por WhatsApp antes de tu fecha y cuando Sereno abra."
           : "Listo. Te escribimos por WhatsApp cuando abramos, una sola vez."}
       </p>
@@ -74,9 +77,9 @@ export function Avisame({ proposito = "apertura", nitDigitos }: Props = {}) {
   }
 
   return (
-    <form className={s.avisame} onSubmit={enviar} noValidate>
+    <form className={s.avisame} onSubmit={submit} noValidate>
       <label htmlFor={`${uid}-wa`} className={s.avisameLabel}>
-        {recordar
+        {remind
           ? "Recuérdame mi fecha por WhatsApp"
           : "Avísame por WhatsApp cuando abra"}
       </label>
@@ -91,15 +94,15 @@ export function Avisame({ proposito = "apertura", nitDigitos }: Props = {}) {
           autoComplete="tel-national"
           placeholder="300 123 4567"
           className={`${s.avisameInput} num`}
-          value={numero}
-          onChange={(e) => setNumero(e.target.value)}
-          aria-invalid={estado === "error"}
+          value={phone}
+          onChange={(e) => setPhone(e.target.value)}
+          aria-invalid={status === "error"}
           aria-describedby={`${uid}-nota ${uid}-error`}
         />
-        <button className={s.avisameBtn} disabled={estado === "enviando"}>
-          {estado === "enviando"
+        <button className={s.avisameBtn} disabled={status === "sending"}>
+          {status === "sending"
             ? "Guardando…"
-            : recordar
+            : remind
               ? "Recordarme"
               : "Avisarme"}
         </button>
@@ -107,11 +110,11 @@ export function Avisame({ proposito = "apertura", nitDigitos }: Props = {}) {
       <label className={s.avisameCheck}>
         <input
           type="checkbox"
-          checked={acepta}
-          onChange={(e) => setAcepta(e.target.checked)}
+          checked={consent}
+          onChange={(e) => setConsent(e.target.checked)}
         />
         <span>
-          {recordar
+          {remind
             ? "Acepto que Sereno guarde mi celular para recordarme mi fecha de declaración y avisarme cuando abra, según el "
             : "Acepto que Sereno guarde mi celular solo para avisarme cuando abra, según el "}
           <a href="/datos">aviso de privacidad</a>.
@@ -123,7 +126,7 @@ export function Avisame({ proposito = "apertura", nitDigitos }: Props = {}) {
       {/* Prettier would rewrite the space as {" "}, which splits the sentence into extra text nodes and shifts glyph rendering. */}
       {/* prettier-ignore */}
       <p id={`${uid}-nota`} className={s.avisameNota}>
-        {recordar ? "Te escribimos antes de tu fecha y cuando Sereno abra." : "Te escribimos una sola vez."} Para borrar tu número, escribe a datos@sereno.finance. Sereno nunca te pide claves, códigos ni que transfieras plata.
+        {remind ? "Te escribimos antes de tu fecha y cuando Sereno abra." : "Te escribimos una sola vez."} Para borrar tu número, escribe a datos@sereno.finance. Sereno nunca te pide claves, códigos ni que transfieras plata.
       </p>
     </form>
   );

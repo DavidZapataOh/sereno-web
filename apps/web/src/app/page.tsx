@@ -5,7 +5,7 @@ import { SplitRive } from "@/components/SplitRive";
 import { Perfiles } from "@/components/Perfiles";
 import { Conversacion } from "@/components/Conversacion";
 import { Medidor } from "@/components/Medidor";
-import { Avisame } from "@/components/Avisame";
+import { WaitlistForm } from "@/components/WaitlistForm";
 import { Footer } from "@/components/Footer";
 import { SAMPLE, formatCop } from "@/lib/tax-rules";
 import s from "@/components/Sections.module.css";
@@ -286,7 +286,7 @@ export default function Home() {
             <a className={s.ctaAmber} href="/medidor">
               Calcular mi planilla gratis
             </a>
-            <Avisame />
+            <WaitlistForm />
           </div>
         </section>
       </main>

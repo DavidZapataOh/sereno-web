@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { evento, rangoIngreso } from "@/lib/analitica";
+import { track, incomeBand } from "@/lib/analytics";
 import {
   SAMPLE_INCOME,
   UVT_2026,
@@ -29,9 +29,9 @@ export function Medidor({ completo = false, inicial = SAMPLE_INCOME }: Props) {
     if (!tocado.current || !ingreso) return;
     const id = setTimeout(
       () =>
-        evento("medidor_completed", {
-          rango_ingreso: rangoIngreso(ingreso),
-          completo,
+        track("medidor_completed", {
+          income_band: incomeBand(ingreso),
+          full: completo,
         }),
       1200,
     );
@@ -59,7 +59,7 @@ export function Medidor({ completo = false, inicial = SAMPLE_INCOME }: Props) {
           onChange={(e) => {
             if (!tocado.current) {
               tocado.current = true;
-              evento("medidor_started", { completo });
+              track("medidor_started", { full: completo });
             }
             setIngreso(soloDigitos(e.target.value));
           }}

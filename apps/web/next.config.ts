@@ -10,6 +10,8 @@ const nextConfig: NextConfig = {
       .replace("://us.i.", "://us-assets.i.")
       .replace("://eu.i.", "://eu-assets.i.");
     return [
+      // Serves tabs loaded before the endpoint rename.
+      { source: "/api/avisame", destination: "/api/waitlist" },
       {
         source: "/ingest/static/:path*",
         destination: `${assets}/static/:path*`,

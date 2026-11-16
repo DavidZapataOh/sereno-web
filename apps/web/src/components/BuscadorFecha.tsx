@@ -2,8 +2,8 @@
 
 import { useMemo, useRef, useState } from "react";
 import { formatLongDate, incomeTaxDeadline } from "@/lib/tax-calendar";
-import { evento } from "@/lib/analitica";
-import { Avisame } from "./Avisame";
+import { track } from "@/lib/analytics";
+import { WaitlistForm } from "./WaitlistForm";
 import s from "@/app/calendario-tributario-2027/calendario.module.css";
 
 const ANIO = 2027;
@@ -65,13 +65,13 @@ export function BuscadorFecha() {
     setDos(limpio);
     if (limpio.length === 2 && registrado.current !== limpio) {
       registrado.current = limpio;
-      evento("calendario_fecha_consultada", {
-        mes:
+      track("tax_calendar_date_checked", {
+        month:
           incomeTaxDeadline(ANIO, limpio)?.getUTCMonth() === 7
-            ? "agosto"
+            ? "august"
             : incomeTaxDeadline(ANIO, limpio)?.getUTCMonth() === 8
-              ? "septiembre"
-              : "octubre",
+              ? "september"
+              : "october",
       });
     }
   }
@@ -114,12 +114,12 @@ export function BuscadorFecha() {
               className={s.ics}
               href={ics(fecha, dos)}
               download={`renta-2027-nit-${dos}.ics`}
-              onClick={() => evento("calendario_ics_descargado")}
+              onClick={() => track("tax_calendar_ics_downloaded")}
             >
               Agregar a mi calendario
             </a>
             <div className={s.recordatorio}>
-              <Avisame proposito="recordatorio" nitDigitos={dos} />
+              <WaitlistForm purpose="reminder" nitLastTwoDigits={dos} />
             </div>
           </>
         ) : (

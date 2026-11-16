@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import { usePathname } from "next/navigation";
-import { evento, guardarPrimerToque, iniciarAnalitica } from "@/lib/analitica";
+import { track, saveFirstTouch, initAnalytics } from "@/lib/analytics";
 
 /**
  * Arranca la medición cuando el navegador queda libre y registra qué secciones se ven
@@ -12,13 +12,13 @@ export function Analitica() {
   const ruta = usePathname();
 
   useEffect(() => {
-    guardarPrimerToque();
+    saveFirstTouch();
     const w = window as Window & {
       requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number;
     };
     if (w.requestIdleCallback)
-      w.requestIdleCallback(() => void iniciarAnalitica(), { timeout: 4000 });
-    else setTimeout(() => void iniciarAnalitica(), 2500);
+      w.requestIdleCallback(() => void initAnalytics(), { timeout: 4000 });
+    else setTimeout(() => void initAnalytics(), 2500);
   }, []);
 
   useEffect(() => {
@@ -34,7 +34,7 @@ export function Analitica() {
               e.target,
               window.setTimeout(() => {
                 vistas.add(id);
-                evento("section_viewed", { section: id, path: ruta });
+                track("section_viewed", { section: id, path: ruta });
               }, 1000),
             );
           } else {

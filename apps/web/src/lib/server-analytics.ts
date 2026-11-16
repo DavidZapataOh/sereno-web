@@ -1,26 +1,26 @@
 /**
- * Envía un evento a PostHog desde el servidor (la fuente de verdad de las conversiones).
- * Si falla o no hay clave, no rompe el flujo del usuario.
+ * Sends an event to PostHog from the server (the source of truth for conversions).
+ * Never throws: a failure or a missing key must not break the user's flow.
  */
-export async function capturarServidor(
-  evento: string,
+export async function captureServerEvent(
+  event: string,
   distinctId: string,
-  propiedades: Record<string, unknown>,
-) {
-  const clave = process.env.NEXT_PUBLIC_POSTHOG_KEY;
-  if (!clave) return;
+  properties: Record<string, unknown>,
+): Promise<void> {
+  const key = process.env.NEXT_PUBLIC_POSTHOG_KEY;
+  if (!key) return;
   const host = process.env.POSTHOG_INGEST_HOST ?? "https://us.i.posthog.com";
   try {
     await fetch(`${host}/i/v0/e/`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        api_key: clave,
-        event: evento,
+        api_key: key,
+        event,
         distinct_id: distinctId,
         properties: {
-          ...propiedades,
-          fuente: "servidor",
+          ...properties,
+          source: "server",
           $process_person_profile: false,
         },
         timestamp: new Date().toISOString(),
@@ -29,7 +29,7 @@ export async function capturarServidor(
     });
   } catch (e) {
     console.error(
-      "[analitica] evento de servidor no enviado",
+      "[analytics] server event not sent",
       e instanceof Error ? e.message : e,
     );
   }
