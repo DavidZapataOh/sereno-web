@@ -1,0 +1,114 @@
+/* Measurements from the approved comp (a2.png, 1536 frame): --u = 1 comp px. */
+.nav {
+  --u: calc(min(100vw, 1920px) / 1536);
+  position: relative;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: calc(52 * var(--u));
+  padding: calc(7 * var(--u)) calc(52 * var(--u)) 0 calc(52 * var(--u));
+  block-size: calc(87 * var(--u));
+}
+
+.sky {
+  color: #fff;
+}
+
+.light {
+  color: var(--night-900);
+}
+
+.brand {
+  position: relative;
+  display: block;
+  border-radius: 10px;
+}
+
+.logo {
+  display: block;
+  block-size: calc(84 * var(--u));
+  inline-size: auto;
+}
+
+/* Home only: the Rive logo draws on top and the SVG stays as the fallback. */
+:global(html.rive-pending) .logoAnim,
+:global(html.logo-ready) .logoAnim {
+  opacity: 0;
+}
+
+.links {
+  display: flex;
+  gap: calc(52 * var(--u));
+  margin: 0 0 0 calc(116 * var(--u));
+  padding: 0;
+  list-style: none;
+}
+
+.links a {
+  font-size: calc(22.5 * var(--u));
+  font-weight: 500;
+  text-decoration: none;
+  opacity: 0.94;
+  transition: opacity var(--dur) var(--ease-exhale);
+}
+
+.links a:hover {
+  opacity: 1;
+  text-decoration: underline;
+  text-underline-offset: 6px;
+  text-decoration-thickness: 1.5px;
+}
+
+.cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-inline-start: auto;
+  block-size: calc(58 * var(--u));
+  padding-inline: calc(34 * var(--u));
+  border-radius: 999px;
+  background: var(--lantern-400);
+  color: var(--night-900);
+  font-size: calc(21 * var(--u));
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  box-shadow:
+    0 1px 0 rgb(255 255 255 / 0.45) inset,
+    0 10px 26px -10px rgb(122 70 0 / 0.55);
+  transition:
+    background-color var(--dur) var(--ease-exhale),
+    transform var(--dur) var(--ease-exhale),
+    box-shadow var(--dur) var(--ease-exhale);
+}
+
+.cta:hover {
+  background: var(--lantern-300);
+  transform: translateY(-1px);
+  box-shadow:
+    0 1px 0 rgb(255 255 255 / 0.5) inset,
+    0 16px 32px -12px rgb(122 70 0 / 0.6);
+}
+
+.cta:active {
+  transform: translateY(0);
+}
+
+@media (max-width: 900px) {
+  .nav {
+    padding: 14px 16px 0 10px;
+    block-size: 68px;
+    gap: 12px;
+  }
+  .logo {
+    block-size: 56px;
+  }
+  .links {
+    display: none;
+  }
+  .cta {
+    block-size: 44px;
+    padding-inline: 18px;
+    font-size: 15px;
+  }
+}

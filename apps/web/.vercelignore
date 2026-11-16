@@ -1,0 +1,4 @@
+# Working files the site build does not need
+/.impeccable
+/rive
+/assets/plates/*.png

@@ -1,7 +1,7 @@
 # See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
 
 # dependencies
-/node_modules
+node_modules
 /.pnp
 .pnp.*
 .yarn/*
@@ -14,7 +14,7 @@
 /coverage
 
 # next.js
-/.next/
+/apps/web/.next/
 /out/
 
 # production
@@ -41,10 +41,17 @@ yarn-error.log*
 next-env.d.ts
 .env*.local
 
-# Originales pesados y material de revisión: se quedan en la máquina local, no hacen falta para construir
-/assets/plates/*.png
-/.impeccable/mocks/
-/.impeccable/review/
-/.impeccable/build/
-/rive/*/build/
-/rive/all/
+# Heavy originals and review material stay local; the build does not need them.
+/apps/web/assets/plates/*.png
+/apps/web/.impeccable/mocks/
+/apps/web/.impeccable/review/
+/apps/web/.impeccable/build/
+/apps/web/rive/*/build/
+/apps/web/rive/all/
+
+# monorepo
+.turbo
+/target
+apps/web/e2e/.snapshots/
+apps/web/test-results/
+apps/web/playwright-report/

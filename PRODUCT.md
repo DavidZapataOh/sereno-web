@@ -8,14 +8,14 @@ web
 
 ## Stack
 
-Next.js (App Router), elegido por el fundador. Despliegue en Vercel con el dominio sereno.finance. Animaciones de producto en Rive (`.riv` compilado con el CLI de Rive desde RML + Luau, como en el proyecto Glemo) y video/escenas generadas con el CLI de Higgsfield. El tope de rendimiento manda: capa base liviana y capa rica solo en equipos capaces (ver `../LANDING.md`).
+Next.js (App Router), elegido por el fundador. Despliegue en Vercel con el dominio sereno.finance. Animaciones de producto en Rive (`.riv` compilado con el CLI de Rive desde RML + Luau, como en el proyecto Glemo) y video/escenas generadas con el CLI de Higgsfield. El tope de rendimiento manda: capa base liviana y capa rica solo en equipos capaces.
 
 ## Users
 
 Independientes colombianos que son a la vez persona y negocio, con la plata mezclada en la misma cuenta (Nequi, Bancolombia, Nu, efectivo).
+
 - **Primeros clientes:** contratistas por prestación de servicios (OPS) profesionales (salud, legal, entidades territoriales), que pagan PILA cada mes antes de poder cobrar su cuenta de cobro y temen a la UGPP y a la DIAN; y freelancers que cobran en dólares (Deel, Wise, Global66, DolarApp), confundidos con la renta mundial, la exógena y el ingreso bruto.
 - **Situación al llegar:** miedo o duda puntual ("¿me toca declarar?", "¿cuánto es mi planilla?", "¿me pasé del tope?"), casi siempre desde un Android de gama media, muchas veces desde un enlace de WhatsApp, TikTok o un contador.
-- Perfiles completos en `../PUBLICO.md`.
 
 ## Product Purpose
 
@@ -42,15 +42,15 @@ El único servicio en Colombia que junta, todo el año y sin hablar con nadie: l
 
 ## Brand Commitments
 
-- Nombre "sereno" en minúscula; símbolo **S de dos lunas** en ámbar de farol `#F7B538` sobre índigo noche `#0F1430`; tipografía Figtree. Archivos en `../brand/` y reglas en `../BRANDING.md`.
+- Nombre "sereno" en minúscula; símbolo **S de dos lunas** en ámbar de farol `#F7B538` sobre índigo noche `#0F1430`; tipografía Figtree.
 - Voz: tú cálido, "plata", colombianismos suaves permitidos ("tranqui", "sin enredos", "sin afán"), sin jerga fuerte, sin urgencia artificial, sin "IA" en titulares, sin exclamaciones en la voz de marca.
 - Regla antiestafa visible: "Sereno nunca te pide claves, códigos ni que transfieras plata."
-- Referentes elegidos por el fundador (calidad mínima exigida): Keeper (la sensación de tranquilidad), Fruitful (identidad y recorrido con scroll), Origin (hero), Monarch (cercanía y branding), Copilot (limpieza y demos animadas), YNAB, Acctual, Rocket Money; Tributi y Heru para recordar que la página debe vender. Anti-referente: Podia (ambigüedad). Detalle en `../LANDING.md`.
+- Referentes elegidos por el fundador (calidad mínima exigida): Keeper (la sensación de tranquilidad), Fruitful (identidad y recorrido con scroll), Origin (hero), Monarch (cercanía y branding), Copilot (limpieza y demos animadas), YNAB, Acctual, Rocket Money; Tributi y Heru para recordar que la página debe vender. Anti-referente: Podia (ambigüedad).
 
 ## Evidence on Hand
 
 - No hay usuarios, testimonios, ratings, prensa ni aliados todavía. **No se fabrica ninguna cifra ni testimonio.**
-- Sí hay: el fundador (persona real, puede firmar una nota), la marca completa, la metodología del motor (normas DIAN/UGPP citables), cuatro hechos verificables definidos en `../LANDING.md` §7.
+- Sí hay: el fundador (persona real, puede firmar una nota), la marca completa, la metodología del motor (normas DIAN/UGPP citables), hechos verificables.
 - Personas generadas con IA solo como escenas ilustrativas con el pie "Imágenes ilustrativas", nunca como clientes.
 
 ## Product Principles
@@ -63,4 +63,4 @@ El único servicio en Colombia que junta, todo el año y sin hablar con nadie: l
 
 ## Accessibility & Inclusion
 
-WCAG 2.2 AA; contraste verificado de la paleta en `../BRANDING.md` §4.4; nunca color como única señal; respetar `prefers-reduced-motion`; texto base 16 px; objetivos táctiles de 48 px; lectura simple (gran parte del público tiene baja alfabetización financiera).
+WCAG 2.2 AA; nunca color como única señal; respetar `prefers-reduced-motion`; texto base 16 px; objetivos táctiles de 48 px; lectura simple (gran parte del público tiene baja alfabetización financiera).

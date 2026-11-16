@@ -1,0 +1,27 @@
+packages:
+  - apps/*
+  - packages/*
+  - services/*
+  - tests/*
+
+catalog:
+  typescript: 5.9.3
+  "@types/node": 24.19.2
+  "@playwright/test": 1.64.1
+
+saveExact: true
+# Turbopack inlines Next's own install path into the client bundle; short store folder names keep it small.
+virtualStoreDirMaxLength: 40
+minimumReleaseAge: 20160
+
+# Versions already running in production, published less than 14 days before the move.
+minimumReleaseAgeExclude:
+  - next@16.4.6
+  - eslint-config-next@16.4.6
+  - "@next/*"
+  - "@rive-app/react-canvas@4.38.1"
+  - "@rive-app/canvas@2.49.2"
+
+# core-js only prints a donation banner in postinstall; nothing in the build needs it.
+allowBuilds:
+  core-js: false
