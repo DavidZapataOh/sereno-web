@@ -10,6 +10,7 @@ export function Footer() {
         <p className={s.footerPromise}>Tu plata, en calma.</p>
         <nav aria-label="Pie de página" className={s.footerNav}>
           <Link href="/medidor">Medidor</Link>
+          <Link href="/calendario-tributario-2027">Calendario 2027</Link>
           <Link href="/#como-funciona">Cómo funciona</Link>
           <Link href="/#precio">Precio</Link>
           <Link href="/#preguntas">Preguntas</Link>

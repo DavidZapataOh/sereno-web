@@ -9,13 +9,13 @@ type NavProps = {
   /** En la portada los enlaces bajan a la sección y el logo se anima con Rive. */
   inicio?: boolean;
   className?: string;
+  /** Botón de la derecha. Por defecto lleva al medidor; en el medidor, a la lista de espera. */
+  cta?: "medidor" | "lista";
 };
 
 /** Menú principal, el mismo en todas las páginas. */
-export function Nav({ tono = "cielo", inicio = false, className = "" }: NavProps) {
+export function Nav({ tono = "cielo", inicio = false, className = "", cta = "medidor" }: NavProps) {
   const base = inicio ? "" : "/";
-  // En el medidor ya estás calculando: el botón lleva a la lista de espera.
-  const enMedidor = !inicio && tono === "cielo";
   return (
     <nav className={`${s.nav} ${s[tono]} ${className}`} aria-label="Principal">
       <Link href="/" className={s.brand} aria-label="Sereno, inicio">
@@ -24,10 +24,11 @@ export function Nav({ tono = "cielo", inicio = false, className = "" }: NavProps
       </Link>
       <ul className={s.links}>
         <li><Link href={`${base}#como-funciona`}>Cómo funciona</Link></li>
+        <li><Link href="/calendario-tributario-2027">Calendario 2027</Link></li>
         <li><Link href={`${base}#precio`}>Precio</Link></li>
         <li><Link href={`${base}#preguntas`}>Preguntas</Link></li>
       </ul>
-      {enMedidor ? (
+      {cta === "lista" ? (
         <Link className={s.cta} href="/#avisame">Avísame cuando abra</Link>
       ) : (
         <Link className={s.cta} href="/medidor">Calcular mi planilla gratis</Link>

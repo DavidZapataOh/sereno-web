@@ -18,4 +18,8 @@ await sql`alter table lista_espera
   add column if not exists utm_campaign text,
   add column if not exists referrer text,
   add column if not exists pagina_entrada text`;
+// Recordatorio de la fecha de renta (calendario tributario): solo los dos últimos dígitos del NIT.
+await sql`alter table lista_espera
+  add column if not exists recordar_renta boolean not null default false,
+  add column if not exists nit_digitos text`;
 console.log("ok: lista_espera");

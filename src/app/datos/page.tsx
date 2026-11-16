@@ -23,9 +23,10 @@ export default function Datos() {
           <h2>Quién es responsable</h2>
           <p>
             Sereno es una marca de <strong>GLEMO S.A.S.</strong>, NIT
-            902.091.972-5, con domicilio en Medellín, Colombia. GLEMO S.A.S. es la responsable de los datos que nos dejas
-            en esta página. Para cualquier consulta, corrección o para pedir que
-            borremos tus datos, escribe a{" "}
+            902.091.972-5, con domicilio en Medellín, Colombia. GLEMO S.A.S. es
+            la responsable de los datos que nos dejas en esta página. Para
+            cualquier consulta, corrección o para pedir que borremos tus datos,
+            escribe a{" "}
             <a href="mailto:datos@sereno.finance">datos@sereno.finance</a>.
           </p>
 
@@ -38,18 +39,24 @@ export default function Datos() {
               abra.
             </li>
             <li>
+              <strong>Recordatorio de tu fecha de renta</strong>, solo si lo
+              pides en el calendario tributario: guardamos tu celular y los dos
+              últimos dígitos de tu NIT (nunca el número completo) para
+              escribirte antes de tu fecha y cuando Sereno abra.
+            </li>
+            <li>
               <strong>El medidor no guarda nada:</strong> el cálculo de tu
               planilla y del tope pasa en tu navegador. No pedimos cédula,
               nombre ni extractos.
             </li>
             <li>
               <strong>Cómo se usa la página</strong>, para mejorarla: desde
-              dónde llegas (por ejemplo, un enlace de Instagram), qué
-              secciones ves, en qué haces clic, tu tipo de dispositivo y
-              grabaciones anónimas de la navegación. En esas grabaciones lo
-              que escribes y los resultados del medidor aparecen tapados. No
-              usamos cookies ni píxeles de publicidad. Si dejas tu número,
-              guardamos con él de dónde llegaste.
+              dónde llegas (por ejemplo, un enlace de Instagram), qué secciones
+              ves, en qué haces clic, tu tipo de dispositivo y grabaciones
+              anónimas de la navegación. En esas grabaciones lo que escribes y
+              los resultados del medidor aparecen tapados. No usamos cookies ni
+              píxeles de publicidad. Si dejas tu número, guardamos con él de
+              dónde llegaste.
             </li>
           </ul>
 
