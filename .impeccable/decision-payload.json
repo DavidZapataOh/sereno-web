@@ -1,0 +1,43 @@
+{
+  "title": "Elige la estructura de la landing de Sereno",
+  "question": "La marca ya está definida (noche, farol, Figtree). Esto decide cómo se cuenta la página. Elige una, pide otra tirada o dame una indicación.",
+  "options": [
+    {
+      "id": "mes",
+      "label": "Un mes con Sereno",
+      "kicker": "THE ROLL",
+      "lineage": "El calendario real del independiente: quincena, planilla, cuenta de cobro, renta",
+      "thesis": "La página recorre un mes de tu plata, fecha por fecha, y Sereno siempre llega antes.",
+      "palette": ["#0F1430", "#F7B538", "#F6F7FB", "#5BB8F0", "#3FCFA6"],
+      "materials": ["noche índigo con un solo farol ámbar", "tira de fechas que avanza con el scroll"],
+      "viewport": "A la izquierda el titular y el CTA ámbar; a la derecha, una columna de días del mes con avisos de Sereno, y el farol marcando hoy.",
+      "risk": "Si las fechas se vuelven decoración, la página se siente como una agenda y no como una herramienta.",
+      "comp": ".impeccable/mocks/decision/mes.png"
+    },
+    {
+      "id": "dueno",
+      "label": "Cada peso con dueño",
+      "lineage": "La cuenta de cobro que se reparte: tuya, planilla, DIAN, metas",
+      "thesis": "Un pago grande se parte, en vivo, en lo que es tuyo y lo que no; la página entera sigue esas partes.",
+      "palette": ["#0F1430", "#F7B538", "#F6F7FB", "#5BB8F0", "#E58BC0"],
+      "materials": ["número grande al estilo Origin", "barras redondeadas que se separan"],
+      "viewport": "Un monto de COP 4.800.000 en grande, que se divide en cuatro franjas con nombre y monto; el titular y el CTA encima.",
+      "risk": "El reparto exige números de ejemplo muy claros para no parecer una promesa de cálculo.",
+      "comp": ".impeccable/mocks/decision/dueno.png"
+    },
+    {
+      "id": "medidor",
+      "label": "El medidor es el hero",
+      "lineage": "Las calculadoras gratis de Wise, HoneyBook y Tributi como puerta de entrada",
+      "thesis": "La primera pantalla ya calcula: escribes cuánto te pagan y ves tu planilla y tu distancia al tope DIAN.",
+      "palette": ["#0F1430", "#F7B538", "#EEF0F7", "#3FCFA6", "#FF8A3D"],
+      "materials": ["tarjeta de cálculo clara sobre la noche", "resultado con su fuente visible"],
+      "viewport": "Titular corto arriba; debajo, una tarjeta con el campo de ingreso y el resultado en vivo; el CTA lleva al medidor completo.",
+      "risk": "Se parece a lo que ya hace Tributi; la diferencia tiene que verse en el resultado, no en el formulario.",
+      "comp": ".impeccable/mocks/decision/medidor.png"
+    }
+  ],
+  "reroll": true,
+  "buildPath": { "value": "comp", "toggle": true },
+  "steer": true
+}

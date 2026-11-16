@@ -1,0 +1,134 @@
+{
+ "title": "Sereno · segunda ronda",
+ "question": "Seis previsualizaciones: tres en hora azul y tres claras. Elige una, o dime qué tomar de cada una en la indicación.",
+ "options": [
+  {
+   "id": "a1",
+   "label": "Hora azul · centrado con teléfono",
+   "thesis": "Cielo andino al atardecer, titular centrado y un teléfono que sube con el reparto del pago.",
+   "palette": [
+    "#0F1430",
+    "#F7B538",
+    "#F6F7FB",
+    "#E4E8F7",
+    "#5BB8F0",
+    "#3FCFA6"
+   ],
+   "materials": [
+    "cielo andino cinematográfico (Higgsfield)",
+    "tarjetas de producto nítidas"
+   ],
+   "viewport": "Cielo andino al atardecer, titular centrado y un teléfono que sube con el reparto del pago.",
+   "risk": "El teléfono compite con el titular si sube demasiado.",
+   "comp": ".impeccable/mocks/decision2/a1.png",
+   "kicker": "HORA AZUL"
+  },
+  {
+   "id": "a2",
+   "label": "Hora azul · tarjetas flotantes",
+   "thesis": "Titular «Tu plata, en calma.» a la izquierda y tres tarjetas de producto en órbita sobre el cielo, como Keeper.",
+   "palette": [
+    "#0F1430",
+    "#F7B538",
+    "#F6F7FB",
+    "#E4E8F7",
+    "#5BB8F0",
+    "#3FCFA6"
+   ],
+   "materials": [
+    "cielo andino cinematográfico (Higgsfield)",
+    "tarjetas de producto nítidas"
+   ],
+   "viewport": "Titular «Tu plata, en calma.» a la izquierda y tres tarjetas de producto en órbita sobre el cielo, como Keeper.",
+   "risk": "Las tarjetas de vidrio deben verse nítidas sobre el cielo.",
+   "comp": ".impeccable/mocks/decision2/a2.png"
+  },
+  {
+   "id": "a3",
+   "label": "Hora azul · medidor sobre el horizonte",
+   "thesis": "El medidor cruza del cielo a la sección clara: se puede calcular desde el primer pantallazo.",
+   "palette": [
+    "#0F1430",
+    "#F7B538",
+    "#F6F7FB",
+    "#E4E8F7",
+    "#5BB8F0",
+    "#3FCFA6"
+   ],
+   "materials": [
+    "cielo andino cinematográfico (Higgsfield)",
+    "tarjetas de producto nítidas"
+   ],
+   "viewport": "El medidor cruza del cielo a la sección clara: se puede calcular desde el primer pantallazo.",
+   "risk": "Más denso; el paisaje queda de fondo.",
+   "comp": ".impeccable/mocks/decision2/a3.png"
+  },
+  {
+   "id": "b1",
+   "label": "Claro · imagen enmarcada",
+   "thesis": "Página clara periwinkle, titular azul marino a la izquierda y el paisaje en un panel redondeado con tarjetas encima.",
+   "palette": [
+    "#0F1430",
+    "#F7B538",
+    "#F6F7FB",
+    "#E4E8F7",
+    "#5BB8F0",
+    "#3FCFA6"
+   ],
+   "materials": [
+    "cielo andino cinematográfico (Higgsfield)",
+    "tarjetas de producto nítidas"
+   ],
+   "viewport": "Página clara periwinkle, titular azul marino a la izquierda y el paisaje en un panel redondeado con tarjetas encima.",
+   "risk": "Más convencional; la marca vive en los detalles.",
+   "comp": ".impeccable/mocks/decision2/b1.png",
+   "kicker": "CLARO"
+  },
+  {
+   "id": "b2",
+   "label": "Claro · cielo de día centrado",
+   "thesis": "Cielo de día luminoso tipo Origin, titular centrado y el pago repartido en cuatro partes.",
+   "palette": [
+    "#0F1430",
+    "#F7B538",
+    "#F6F7FB",
+    "#E4E8F7",
+    "#5BB8F0",
+    "#3FCFA6"
+   ],
+   "materials": [
+    "cielo andino cinematográfico (Higgsfield)",
+    "tarjetas de producto nítidas"
+   ],
+   "viewport": "Cielo de día luminoso tipo Origin, titular centrado y el pago repartido en cuatro partes.",
+   "risk": "Mucho blanco: el ámbar tiene que bastar como acento.",
+   "comp": ".impeccable/mocks/decision2/b2.png"
+  },
+  {
+   "id": "b3",
+   "label": "Claro · paisaje con panel",
+   "thesis": "El paisaje en una tarjeta grande con el titular dentro de un panel blanco, al estilo Monarch.",
+   "palette": [
+    "#0F1430",
+    "#F7B538",
+    "#F6F7FB",
+    "#E4E8F7",
+    "#5BB8F0",
+    "#3FCFA6"
+   ],
+   "materials": [
+    "cielo andino cinematográfico (Higgsfield)",
+    "tarjetas de producto nítidas"
+   ],
+   "viewport": "El paisaje en una tarjeta grande con el titular dentro de un panel blanco, al estilo Monarch.",
+   "risk": "El panel tapa parte del paisaje.",
+   "comp": ".impeccable/mocks/decision2/b3.png"
+  }
+ ],
+ "reroll": true,
+ "steer": true,
+ "buildPath": {
+  "value": "comp",
+  "toggle": true
+ }
+}

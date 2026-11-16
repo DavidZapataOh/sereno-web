@@ -1,0 +1,78 @@
+{
+ "title": "Sereno con Rive desde el inicio",
+ "question": "Elige el hero (A o B). El recorrido «Un mes con Sereno» va debajo de cualquiera de los dos; dime en la indicación si lo apruebas o qué cambiarías.",
+ "options": [
+  {
+   "id": "vivo",
+   "label": "Hero · Tu pago, en vivo",
+   "kicker": "HERO A",
+   "thesis": "Escribes cuánto te pagan y la escena Rive lo reparte en vivo: un río de luz del farol llena cuatro frascos (tuya, planilla, DIAN, meta).",
+   "palette": [
+    "#0F1430",
+    "#F7B538",
+    "#F6F7FB",
+    "#E4E8F7",
+    "#5BB8F0",
+    "#3FCFA6",
+    "#E58BC0"
+   ],
+   "materials": [
+    "Rive: vector en tiempo real, reactivo",
+    "cielo andino Higgsfield"
+   ],
+   "viewport": "Escribes cuánto te pagan y la escena Rive lo reparte en vivo: un río de luz del farol llena cuatro frascos (tuya, planilla, DIAN, meta).",
+   "risk": "Muy literal si las columnas no se sienten premium; la animación tiene que ser impecable.",
+   "comp": ".impeccable/mocks/rive/vivo.png"
+  },
+  {
+   "id": "luna",
+   "label": "Hero · La luna del mes",
+   "kicker": "HERO B",
+   "thesis": "Un dial de 30 días con la luna creciendo (eco de las dos lunas del logo); marca pago, planilla, cuenta de cobro y cierre.",
+   "palette": [
+    "#0F1430",
+    "#F7B538",
+    "#F6F7FB",
+    "#E4E8F7",
+    "#5BB8F0",
+    "#3FCFA6",
+    "#E58BC0"
+   ],
+   "materials": [
+    "Rive: vector en tiempo real, reactivo",
+    "cielo andino Higgsfield"
+   ],
+   "viewport": "Un dial de 30 días con la luna creciendo (eco de las dos lunas del logo); marca pago, planilla, cuenta de cobro y cierre.",
+   "risk": "Más poético; el valor se entiende un poco más lento que en «en vivo».",
+   "comp": ".impeccable/mocks/rive/luna.png"
+  },
+  {
+   "id": "mes",
+   "label": "Recorrido · Un mes con Sereno",
+   "kicker": "RECORRIDO",
+   "thesis": "Una sola escena Rive fija que avanza del día 1 al 30 con el scroll; aquí se ven 4 momentos. Va debajo del hero que elijas.",
+   "palette": [
+    "#0F1430",
+    "#F7B538",
+    "#F6F7FB",
+    "#E4E8F7",
+    "#5BB8F0",
+    "#3FCFA6",
+    "#E58BC0"
+   ],
+   "materials": [
+    "Rive: vector en tiempo real, reactivo",
+    "cielo andino Higgsfield"
+   ],
+   "viewport": "Una sola escena Rive fija que avanza del día 1 al 30 con el scroll; aquí se ven 4 momentos. Va debajo del hero que elijas.",
+   "risk": "Exige afinar bien el ritmo del scroll en celulares.",
+   "comp": ".impeccable/mocks/rive/mes.png"
+  }
+ ],
+ "reroll": true,
+ "steer": true,
+ "buildPath": {
+  "value": "comp",
+  "toggle": true
+ }
+}

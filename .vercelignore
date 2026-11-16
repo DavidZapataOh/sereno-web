@@ -1,0 +1,4 @@
+# Archivos de trabajo: no hacen falta para construir el sitio
+/.impeccable
+/rive
+/assets/plates/*.png
