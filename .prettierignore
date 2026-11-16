@@ -1,0 +1,6 @@
+pnpm-lock.yaml
+**/.next
+apps/web/public
+apps/web/rive/**/*.rml
+apps/web/.impeccable
+target
