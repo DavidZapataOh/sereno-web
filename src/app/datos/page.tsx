@@ -42,6 +42,15 @@ export default function Datos() {
               planilla y del tope pasa en tu navegador. No pedimos cédula,
               nombre ni extractos.
             </li>
+            <li>
+              <strong>Cómo se usa la página</strong>, para mejorarla: desde
+              dónde llegas (por ejemplo, un enlace de Instagram), qué
+              secciones ves, en qué haces clic, tu tipo de dispositivo y
+              grabaciones anónimas de la navegación. En esas grabaciones lo
+              que escribes y los resultados del medidor aparecen tapados. No
+              usamos cookies ni píxeles de publicidad. Si dejas tu número,
+              guardamos con él de dónde llegaste.
+            </li>
           </ul>
 
           <h2>Lo que no hacemos</h2>
@@ -72,9 +81,11 @@ export default function Datos() {
 
           <h2>Dónde se guardan</h2>
           <p>
-            En una base de datos cifrada de un proveedor de nube (Neon, en
-            Estados Unidos). Al dejar tu número aceptas esa transferencia, que
-            se hace solo para el fin descrito.
+            Tu número, en una base de datos cifrada de un proveedor de nube
+            (Neon, en Estados Unidos). La medición de uso de la página, en
+            PostHog (Estados Unidos). Al usar la página y dejar tu número
+            aceptas esa transferencia, que se hace solo para los fines
+            descritos.
           </p>
         </article>
       </main>

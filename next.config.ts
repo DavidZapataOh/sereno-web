@@ -2,6 +2,17 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   devIndicators: false,
+  // PostHog servido desde nuestro dominio (/ingest), como hace Tributi con wire.tributi.com.
+  skipTrailingSlashRedirect: true,
+  async rewrites() {
+    const host = process.env.POSTHOG_INGEST_HOST ?? "https://us.i.posthog.com";
+    const assets = host.replace("://us.i.", "://us-assets.i.").replace("://eu.i.", "://eu-assets.i.");
+    return [
+      { source: "/ingest/static/:path*", destination: `${assets}/static/:path*` },
+      { source: "/ingest/array/:path*", destination: `${assets}/array/:path*` },
+      { source: "/ingest/:path*", destination: `${host}/:path*` },
+    ];
+  },
   async redirects() {
     return [
       {

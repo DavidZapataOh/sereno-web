@@ -8,4 +8,4 @@ export function sql() {
 }
 
 /** Versión del aviso de privacidad que la persona acepta al dejar su número. Cambiarla si cambia el texto. */
-export const AVISO_VERSION = "2026-11-16.2";
+export const AVISO_VERSION = "2026-11-16.3";
