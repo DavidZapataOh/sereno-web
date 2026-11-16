@@ -12,7 +12,7 @@ import {
 import poster0 from "../../assets/rive/chat-poster-0.webp";
 import poster1 from "../../assets/rive/chat-poster-1.webp";
 import poster2 from "../../assets/rive/chat-poster-2.webp";
-import { chatBindings } from "@/lib/rive-bindings";
+import { applyBindings, chatBindings } from "@/lib/rive-bindings";
 import { isCapableDevice } from "@/lib/device-capability";
 import s from "./Conversation.module.css";
 
@@ -52,14 +52,7 @@ function Phone({ active, visible }: { active: number; visible: boolean }) {
     const vmi = rive?.viewModelInstance;
     if (!rive || !vmi || started.current) return;
     started.current = true;
-    for (const [k, value] of Object.entries(chatBindings.strings)) {
-      const prop = vmi.string(k);
-      if (prop) prop.value = value;
-    }
-    for (const [k, value] of Object.entries(chatBindings.numbers)) {
-      const prop = vmi.number(k);
-      if (prop) prop.value = value;
-    }
+    applyBindings(vmi, chatBindings);
   }, [rive]);
 
   // Each question change passes through the blank state so the scene replays in full.

@@ -8,7 +8,7 @@ import {
   Alignment,
   RuntimeLoader,
 } from "@rive-app/react-canvas";
-import { splitBindings } from "@/lib/rive-bindings";
+import { applyBindings, splitBindings } from "@/lib/rive-bindings";
 import { isCapableDevice } from "@/lib/device-capability";
 import { Split } from "./Split";
 import s from "./Sections.module.css";
@@ -41,10 +41,7 @@ function Scene({ host }: { host: React.RefObject<HTMLDivElement | null> }) {
     const el = host.current;
     if (!rive || !vmi || !el || started.current) return;
     started.current = true;
-    for (const [k, v] of Object.entries(strings)) {
-      const prop = vmi.string(k);
-      if (prop) prop.value = v;
-    }
+    applyBindings(vmi, splitBindings);
     const prog = vmi.number(PROGRESS);
     if (!prog) return;
     let raf = 0;

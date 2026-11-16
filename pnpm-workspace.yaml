@@ -10,6 +10,8 @@ catalog:
   "@playwright/test": 1.64.1
 
 saveExact: true
+# Turbopack inlines Next's own install path into the client bundle; short store folder names keep it small.
+virtualStoreDirMaxLength: 40
 minimumReleaseAge: 20160
 
 # Versions already running in production, published less than 14 days before the move.

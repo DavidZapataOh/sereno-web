@@ -8,7 +8,7 @@ import {
   Alignment,
   RuntimeLoader,
 } from "@rive-app/react-canvas";
-import { heroBindings } from "@/lib/rive-bindings";
+import { applyBindings, heroBindings } from "@/lib/rive-bindings";
 import { isCapableDevice } from "@/lib/device-capability";
 import s from "./Hero.module.css";
 
@@ -34,14 +34,7 @@ function Scene({ onReady }: { onReady: () => void }) {
     const vmi = rive?.viewModelInstance;
     if (!rive || !vmi || started.current) return;
     started.current = true;
-    for (const [k, v] of Object.entries(heroBindings.strings)) {
-      const prop = vmi.string(k);
-      if (prop) prop.value = v;
-    }
-    for (const [k, v] of Object.entries(heroBindings.numbers)) {
-      const prop = vmi.number(k);
-      if (prop) prop.value = v;
-    }
+    applyBindings(vmi, heroBindings);
     let t = 0;
     const raf = requestAnimationFrame(() =>
       requestAnimationFrame(() => {

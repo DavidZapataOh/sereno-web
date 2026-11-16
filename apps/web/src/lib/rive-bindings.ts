@@ -7,15 +7,45 @@ type Bindings<S extends string, N extends string> = {
   numbers: Record<N, number>;
 };
 
+/** The part of a Rive view-model instance the bindings write to. */
+type ViewModelTarget = {
+  string(name: string): { value: string } | null;
+  number(name: string): { value: number } | null;
+};
+
+/** Writes every binding the scene declares; names the .riv does not have are skipped. */
+export function applyBindings(
+  vmi: ViewModelTarget,
+  { strings, numbers }: Bindings<string, string>,
+) {
+  for (const [k, v] of Object.entries(strings)) {
+    const prop = vmi.string(k);
+    if (prop) prop.value = v;
+  }
+  for (const [k, v] of Object.entries(numbers)) {
+    const prop = vmi.number(k);
+    if (prop) prop.value = v;
+  }
+}
+
 const { contribution, threshold } = SAMPLE;
+
+// Figures shown in more than one scene are formatted once so every scene reads the same text.
+const income = formatCop(SAMPLE.income);
+const contributionTotal = formatCop(contribution.total);
+const health = formatCop(contribution.health);
+const pension = formatCop(contribution.pension);
+const arl = formatCop(contribution.arl);
+const tax = formatCop(PAYMENT_SPLIT.tax);
+const goal = formatCop(PAYMENT_SPLIT.goal);
 
 export const heroBindings: Bindings<
   "contribution" | "breakdown" | "progressText" | "remaining" | "source",
   "progress"
 > = {
   strings: {
-    contribution: formatCop(contribution.total),
-    breakdown: `Salud ${formatCop(contribution.health)} · Pensión ${formatCop(contribution.pension)} · ARL ${formatCop(contribution.arl)}`,
+    contribution: contributionTotal,
+    breakdown: `Salud ${health} · Pensión ${pension} · ARL ${arl}`,
     progressText: formatPercent(threshold.progress),
     remaining: `Te faltan ${formatCop(threshold.remaining)}`,
     source: `UVT 2026 = ${formatCop(UVT_2026)}`,
@@ -29,11 +59,11 @@ export const splitBindings: Bindings<
   "progress"
 > = {
   strings: {
-    total: formatCop(SAMPLE.income),
+    total: income,
     yours: formatCop(PAYMENT_SPLIT.yours),
-    contribution: formatCop(PAYMENT_SPLIT.contribution),
-    tax: formatCop(PAYMENT_SPLIT.tax),
-    goal: formatCop(PAYMENT_SPLIT.goal),
+    contribution: contributionTotal,
+    tax,
+    goal,
   },
   numbers: { progress: 0 },
 };
@@ -80,14 +110,14 @@ export const chatBindings: Bindings<
   "question" | "goalProgress"
 > = {
   strings: {
-    income: formatCop(SAMPLE.income),
-    contribution: formatCop(contribution.total),
-    health: formatCop(contribution.health),
-    pension: formatCop(contribution.pension),
-    arl: formatCop(contribution.arl),
-    tax: formatCop(PAYMENT_SPLIT.tax),
+    income,
+    contribution: contributionTotal,
+    health,
+    pension,
+    arl,
+    tax,
     earned: formatCop(SAMPLE.income - contribution.total - PAYMENT_SPLIT.tax),
-    goalMonthly: formatCop(GOAL.monthly),
+    goalMonthly: goal,
     goalSaved: formatCop(goalSaved),
     goalTotal: formatCop(GOAL.total),
     goalPercent: formatPercent(goalSaved / GOAL.total),
