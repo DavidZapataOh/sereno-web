@@ -12,67 +12,29 @@ import {
 import poster0 from "../../assets/rive/chat-poster-0.webp";
 import poster1 from "../../assets/rive/chat-poster-1.webp";
 import poster2 from "../../assets/rive/chat-poster-2.webp";
-import { SAMPLE, formatCop, formatPercent } from "@/lib/tax-rules";
-import { PAYMENT_SPLIT } from "./Split";
+import { chatBindings } from "@/lib/rive-bindings";
 import { isCapableDevice } from "@/lib/device-capability";
 import s from "./Conversation.module.css";
 
 RuntimeLoader.setWasmUrl("/rive/rive.wasm");
 
-const { contribution: p } = SAMPLE;
 const QUESTIONS = [
   "¿Cuánto es mi planilla este mes?",
   "¿Cuánto me gané de verdad este mes?",
   "¿Cuánto llevo para la moto?",
 ];
 
-/** Sample goal: the monthly set-aside from the split, seven months in a row, towards a motorbike. */
-const GOAL = { total: 8_000_000, monthly: PAYMENT_SPLIT.goal, months: 7 };
-const goalSaved = GOAL.monthly * GOAL.months;
-const MONTH_NAMES = [
-  "enero",
-  "febrero",
-  "marzo",
-  "abril",
-  "mayo",
-  "junio",
-  "julio",
-  "agosto",
-  "septiembre",
-  "octubre",
-  "noviembre",
-  "diciembre",
-];
-/** Month the goal is reached at the same pace, counting from November 2026. */
-function goalDate() {
-  const remaining = Math.ceil((GOAL.total - goalSaved) / GOAL.monthly);
-  const m = 10 + remaining;
-  return `${MONTH_NAMES[m % 12]} de ${2026 + Math.floor(m / 12)}`;
-}
 const POSTERS = [poster0, poster1, poster2];
 const CYCLE_MS = 7600;
 
-/** Every figure the phone shows comes from the tax rules. */
-const VIEW_MODEL: Record<string, string> = {
-  ["ingreso"]: formatCop(SAMPLE.income),
-  ["planilla"]: formatCop(p.total),
-  ["salud"]: formatCop(p.health),
-  pension: formatCop(p.pension),
-  arl: formatCop(p.arl),
-  dian: formatCop(PAYMENT_SPLIT.tax),
-  ["ganado"]: formatCop(SAMPLE.income - p.total - PAYMENT_SPLIT.tax),
-  ["metaMes"]: formatCop(GOAL.monthly),
-  ["metaLleva"]: formatCop(goalSaved),
-  metaTotal: formatCop(GOAL.total),
-  metaPct: formatPercent(goalSaved / GOAL.total),
-  ["metaFecha"]: goalDate(),
-};
+const { strings: v } = chatBindings;
+const QUESTION: keyof typeof chatBindings.numbers = "question";
 
 /** Accessible text for each answer (the canvas is not read aloud). */
 const ANSWERS = [
-  `Con ${VIEW_MODEL["ingreso"]} de honorarios, tu planilla de noviembre es ${VIEW_MODEL["planilla"]}: salud ${VIEW_MODEL["salud"]}, pensión ${VIEW_MODEL.pension} y ARL ${VIEW_MODEL.arl}.`,
-  `En noviembre entraron ${VIEW_MODEL["ingreso"]}. Menos la planilla, ${VIEW_MODEL["planilla"]}, y lo de la DIAN, ${VIEW_MODEL.dian}, te ganaste de verdad ${VIEW_MODEL["ganado"]}. De ahí, ${VIEW_MODEL["metaMes"]} van a tu moto.`,
-  `Este mes apartaste ${VIEW_MODEL["metaMes"]} para la moto. Llevas ${VIEW_MODEL["metaLleva"]} de ${VIEW_MODEL.metaTotal} (${VIEW_MODEL.metaPct}). A este ritmo, la tienes en ${VIEW_MODEL["metaFecha"]}.`,
+  `Con ${v.income} de honorarios, tu planilla de noviembre es ${v.contribution}: salud ${v.health}, pensión ${v.pension} y ARL ${v.arl}.`,
+  `En noviembre entraron ${v.income}. Menos la planilla, ${v.contribution}, y lo de la DIAN, ${v.tax}, te ganaste de verdad ${v.earned}. De ahí, ${v.goalMonthly} van a tu moto.`,
+  `Este mes apartaste ${v.goalMonthly} para la moto. Llevas ${v.goalSaved} de ${v.goalTotal} (${v.goalPercent}). A este ritmo, la tienes en ${v.goalDate}.`,
 ];
 
 function Phone({ active, visible }: { active: number; visible: boolean }) {
@@ -90,19 +52,19 @@ function Phone({ active, visible }: { active: number; visible: boolean }) {
     const vmi = rive?.viewModelInstance;
     if (!rive || !vmi || started.current) return;
     started.current = true;
-    for (const [k, v] of Object.entries(VIEW_MODEL)) {
+    for (const [k, value] of Object.entries(chatBindings.strings)) {
       const prop = vmi.string(k);
-      if (prop) prop.value = v;
+      if (prop) prop.value = value;
     }
-    const progress = vmi.number("metaAvance");
-    if (progress) progress.value = goalSaved / GOAL.total;
-    const q = vmi.number("pregunta");
-    if (q) q.value = -1;
+    for (const [k, value] of Object.entries(chatBindings.numbers)) {
+      const prop = vmi.number(k);
+      if (prop) prop.value = value;
+    }
   }, [rive]);
 
   // Each question change passes through the blank state so the scene replays in full.
   useEffect(() => {
-    const q = rive?.viewModelInstance?.number("pregunta");
+    const q = rive?.viewModelInstance?.number(QUESTION);
     if (!rive || !q || !visible) return;
     rive.play();
     q.value = -1;

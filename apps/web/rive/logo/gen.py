@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Genera scene.rml del logo animado: las dos lunas se juntan en la S y el farol respira.
-Geometría exacta del SVG maestro (brand/logo/final/sereno-symbol.svg), arcos convertidos a Bézier."""
+"""Writes scene.rml for the animated logo: the two moons join into the S and the lantern breathes.
+Exact geometry from the master SVG (brand/logo/final/sereno-symbol.svg), arcs converted to Béziers."""
 import math, os
 
 DEBUG = os.environ.get("DEBUG") == "1"
@@ -21,9 +21,9 @@ ids = {k: nid() for k in ["art", "artStyle", "sm", "font", "vm", "vmi", "p_hover
 VM = ids["vm"]
 
 
-# ---------- arcos SVG → cúbicas ----------
+# ---------- SVG arcs → cubics ----------
 def arc_to_beziers(p0, p1, r, large, sweep):
-    """Arco circular SVG (rx=ry=r, sin rotación) de p0 a p1 → lista de (c1, c2, p) absolutos."""
+    """SVG circular arc (rx=ry=r, no rotation) from p0 to p1 → list of absolute (c1, c2, p)."""
     (x1, y1), (x2, y2) = p0, p1
     dx, dy = (x1 - x2) / 2, (y1 - y2) / 2
     d2 = dx * dx + dy * dy
@@ -59,7 +59,7 @@ def crescent(p0, p1, r_out, la1, sw1, r_in, la2, sw2):
 
 
 def points_path(start, segs, ox, oy, pid=None):
-    """Vértices CubicDetached: cada vértice lleva el handle de entrada (segmento anterior) y el de salida (siguiente)."""
+    """CubicDetached vertices: each vertex carries the in handle (previous segment) and the out handle (next one)."""
     pts = [start] + [s[2] for s in segs[:-1]]
     n = len(segs)
     verts = ""
@@ -77,14 +77,14 @@ def points_path(start, segs, ox, oy, pid=None):
     return f'<PointsPath isClosed="true" isClockwise="true" name="P"{i}>{verts}</PointsPath>'
 
 
-# Lunas del SVG maestro (espacio 256x256)
+# Moons from the master SVG (256x256 space)
 A_start, A_segs = crescent((170.75, 41.52), (170.75, 130.12), 61.56, 1, 0, 45.6, 1, 1)
 B_start, B_segs = crescent((85.25, 125.88), (85.25, 214.48), 61.56, 1, 1, 45.6, 1, 0)
-# centros visuales de cada luna (para rotarlas sobre sí mismas)
+# visual centre of each moon (to rotate it in place)
 CA, CB = (128.75, 85.82), (127.25, 170.18)
 
-S = 200 / 256  # escala del símbolo en el lockup
-SYM_X, SYM_Y = 20 + 128 * S, 28 + 128 * S  # centro del símbolo en el artboard
+S = 200 / 256  # symbol scale in the lockup
+SYM_X, SYM_Y = 20 + 128 * S, 28 + 128 * S  # symbol centre on the artboard
 
 
 def moon(mid, start, segs, c, name):
@@ -100,7 +100,7 @@ symbol = (f'<Node x="{SYM_X}" y="{SYM_Y}" scaleX="{S}" scaleY="{S}" name="Symbol
           f'<Fill fillRule="clockwise" name="F"><SolidColor colorValue="FFFFD27A" name="C"/><Feather strength="64" name="Fe"/></Fill></Shape>'
           + '</Node>')
 
-# wordmark: Figtree 600, 150 px, tracking -1 %, línea base en y=165.5 (igual que make_final.py)
+# wordmark: Figtree 600, 150 px, tracking -1 %, baseline at y=165.5 (same as make_final.py)
 wsid = nid()
 word = (f'<Text x="192" y="165.5" originValue="baseline" sizingValue="autoWidth" name="Wordmark" id="{ids["word"]}">'
         f'<TextStylePaint fontSize="150" letterSpacing="-1.5" fontAssetId="{ids["font"]}" familyName="Figtree" styleName="SemiBold" name="W" id="{wsid}">'
@@ -123,11 +123,11 @@ def keyed(obj, key, frames):
     return f'<KeyedObject objectId="{obj}"><KeyedProperty propertyKey="{key}">{"".join(frames)}</KeyedProperty></KeyedObject>'
 
 
-# ---------- animaciones ----------
+# ---------- animations ----------
 ax, ay = CA[0] - 128, CA[1] - 128
 bx, by = CB[0] - 128, CB[1] - 128
 intro = ""
-# luna de arriba llega desde arriba-derecha girando; la de abajo desde abajo-izquierda
+# the top moon spins in from the top right; the bottom one from the bottom left
 intro += keyed(ids["moonA"], 13, [kf(ax + 46, 0, EXHALE), kf(ax, 66)])
 intro += keyed(ids["moonA"], 14, [kf(ay - 38, 0, EXHALE), kf(ay, 66)])
 intro += keyed(ids["moonA"], 15, [kf(0.9, 0, EXHALE), kf(0, 66)])
@@ -136,11 +136,11 @@ intro += keyed(ids["moonB"], 13, [kf(bx - 46, 0), kf(bx - 46, 6, EXHALE), kf(bx,
 intro += keyed(ids["moonB"], 14, [kf(by + 38, 0), kf(by + 38, 6, EXHALE), kf(by, 72)])
 intro += keyed(ids["moonB"], 15, [kf(0.9, 0), kf(0.9, 6, EXHALE), kf(0, 72)])
 intro += keyed(ids["moonB"], 18, [kf(0, 0), kf(0, 6, EXHALE), kf(1, 36)])
-# al encontrarse, un pulso del farol
+# as they meet, the lantern pulses
 intro += keyed(ids["halo"], 18, [kf(0, 0), kf(0, 52, EXHALE), kf(0.5, 76, INOUT), kf(0.16, 120)])
 intro += keyed(ids["sym"], 16, [kf(S, 0), kf(S, 60, EXHALE), kf(S * 1.06, 74, INOUT), kf(S, 100)])
 intro += keyed(ids["sym"], 17, [kf(S, 0), kf(S, 60, EXHALE), kf(S * 1.06, 74, INOUT), kf(S, 100)])
-# las letras suben una a una
+# the letters rise one by one
 intro += (f'<KeyedObject objectId="{ids["wordRange"]}"><KeyedProperty propertyKey="327">{kf(-0.35, 0)}{kf(-0.35, 34, EXHALE)}{kf(1.2, 100)}</KeyedProperty>'
           f'<KeyedProperty propertyKey="336">{kf(1.6, 0)}</KeyedProperty>'
           f'<KeyedProperty propertyKey="317">{kf(0.0, 0)}{kf(0.0, 34, EXHALE)}{kf(1.6, 100)}</KeyedProperty>'

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Genera scene.rml del «reparto del pago»: una barra que se parte en tuya, planilla, DIAN y meta.
-La página fija `progreso` (0-1) desde el scroll; un Joystick recorre la línea de tiempo con ese valor."""
+"""Writes scene.rml for the payment split: one bar that splits into yours, contribution, tax and goal.
+The page sets `progress` (0-1) from the scroll; a Joystick scrubs the timeline with that value."""
 import os
 
 DEBUG = os.environ.get("DEBUG") == "1"
@@ -17,12 +17,12 @@ NEUTRAL = "FFCDD3EA"
 EXHALE = (0.16, 1, 0.3, 1)
 INOUT = (0.65, 0, 0.35, 1)
 AW, AH = 1140, 470
-CX, CY = 30, 20           # tarjeta
+CX, CY = 30, 20           # card
 BX, BY, BW, BH = 52, 190, 976, 72
-ids = {k: nid() for k in ["art", "artStyle", "sm", "font", "vm", "vmi", "p_progreso", "cv_map", "cv_ease", "cv_group",
+ids = {k: nid() for k in ["art", "artStyle", "sm", "font", "vm", "vmi", "p_progress", "cv_map", "cv_ease", "cv_group",
                           "scrub", "dummy", "whole"]}
 VM = ids["vm"]
-STRS = {"total": "$4.800.000", "tuya": "$3.642.700", "planilla": "$557.300", "dian": "$300.000", "meta": "$300.000"}
+STRS = {"total": "$4.800.000", "yours": "$3.642.700", "contribution": "$557.300", "tax": "$300.000", "goal": "$300.000"}
 for k in STRS:
     ids["p_" + k] = nid()
 
@@ -59,12 +59,12 @@ def keyed(obj, key, frames):
     return f'<KeyedObject objectId="{obj}"><KeyedProperty propertyKey="{key}">{"".join(frames)}</KeyedProperty></KeyedObject>'
 
 
-# ---------- segmentos ----------
-PARTS = [  # clave, etiqueta, nota, color final, fracción del pago
-    ("tuya", "Tuya, para vivir", "Lo que de verdad puedes gastar", "FFE4E8F7", 0.7589),
-    ("planilla", "Planilla", "Salud, pensión y ARL de este mes", "FF5BB8F0", 0.1161),
-    ("dian", "Para la DIAN", "Lo que decides apartar para la renta", "FFE58BC0", 0.0625),
-    ("meta", "Meta: moto", "Plata con nombre, que no se esfuma", "FFF7B538", 0.0625),
+# ---------- segments ----------
+PARTS = [  # key, label, note, final colour, share of the payment
+    ("yours", "Tuya, para vivir", "Lo que de verdad puedes gastar", "FFE4E8F7", 0.7589),
+    ("contribution", "Planilla", "Salud, pensión y ARL de este mes", "FF5BB8F0", 0.1161),
+    ("tax", "Para la DIAN", "Lo que decides apartar para la renta", "FFE58BC0", 0.0625),
+    ("goal", "Meta: moto", "Plata con nombre, que no se esfuma", "FFF7B538", 0.0625),
 ]
 GAP = 10
 start_w = [round(BW * f) for *_, f in PARTS]
@@ -80,7 +80,7 @@ segs, scrub = "", ""
 for i, (k, *_rest) in enumerate(PARTS):
     color = PARTS[i][3]
     shp, rct, col = nid(), nid(), nid()
-    stroke = f'<Stroke thickness="1" name="S"><SolidColor colorValue="1A0F1430" name="C"/></Stroke>' if k == "tuya" else ""
+    stroke = f'<Stroke thickness="1" name="S"><SolidColor colorValue="1A0F1430" name="C"/></Stroke>' if k == "yours" else ""
     segs += (f'<Shape x="{start_x[i]}" y="{BY}" name="Seg {k}" id="{shp}">'
              f'<Rectangle originX="0" originY="0" width="{start_w[i]}" height="{BH}" cornerRadiusTL="16" name="P" id="{rct}"/>'
              f'<Fill name="F"><SolidColor colorValue="{NEUTRAL}" name="C" id="{col}"/></Fill>{stroke}</Shape>')
@@ -92,22 +92,22 @@ whole = (f'<Shape x="{BX}" y="{BY}" name="Whole" id="{ids["whole"]}"><Rectangle 
          f'<Fill name="F"><SolidColor colorValue="{NEUTRAL}" name="C"/></Fill></Shape>')
 scrub += keyed(ids["whole"], 18, [kf(1, 0), kf(1, 12, INOUT), kf(0, 30)])
 
-# ---------- leyendas ----------
+# ---------- legends ----------
 LX = [BX, BX + 400, BX + 600, BX + 800]
 legend = ""
 for i, (k, lab, note, color, _f) in enumerate(PARTS):
     lid = nid()
-    dot_stroke = f'<Stroke thickness="1" name="S"><SolidColor colorValue="330F1430" name="C"/></Stroke>' if k == "tuya" else ""
+    dot_stroke = f'<Stroke thickness="1" name="S"><SolidColor colorValue="330F1430" name="C"/></Stroke>' if k == "yours" else ""
     inner = (f'<Shape x="5" y="11" name="Dot"><Ellipse width="11" height="11" name="P"/><Fill name="F"><SolidColor colorValue="{color}" name="C"/></Fill>{dot_stroke}</Shape>'
              + text(20, 0, lab, 16, 500, INK2)
              + text(20, 26, "", 27, 700, NAVY, bind=k)
-             + text(20, 64, note, 14, 400, INK3, width=160 if k != "tuya" else 300))
+             + text(20, 64, note, 14, 400, INK3, width=160 if k != "yours" else 300))
     legend += f'<Node x="{LX[i]}" y="292" opacity="0" name="Legend {k}" id="{lid}">{inner}</Node>'
     s = 62 + i * 8
     scrub += keyed(lid, 18, [kf(0, 0), kf(0, s, EXHALE), kf(1, s + 14)])
     scrub += keyed(lid, 14, [kf(306, 0), kf(306, s, EXHALE), kf(292, s + 14)])
 
-# ---------- tarjeta ----------
+# ---------- card ----------
 chip = (f'<Node x="{BX + BW - 84}" y="44" name="Chip">' + text(42, 7, "Ejemplo", 13, 500, INK2, origin_x=0.5)
         + f'<Shape x="42" y="15" name="Bg"><Rectangle width="84" height="30" cornerRadiusTL="15" name="P"/>'
         f'<Fill name="F"><SolidColor colorValue="FFF6F7FB" name="C"/></Fill><Stroke thickness="1" name="S"><SolidColor colorValue="170F1430" name="C"/></Stroke></Shape></Node>')
@@ -121,7 +121,7 @@ card = (f'<Node x="{CX}" y="{CY}" name="Card">'
         + '</Node>')
 
 joystick = (f'<Joystick posX="0" posY="0" width="10" height="10" x="1" xId="{ids["scrub"]}" yId="{ids["dummy"]}" name="Scroll" id="{nid()}">'
-            f'<DataBindContext sourcePathIds="{path("progreso")}" propertyKey="299" converterId="{ids["cv_group"]}"/></Joystick>')
+            f'<DataBindContext sourcePathIds="{path("progress")}" propertyKey="299" converterId="{ids["cv_group"]}"/></Joystick>')
 
 idle = nid()
 sm = (f'<StateMachine name="Split" id="{ids["sm"]}"><StateMachineLayer name="L" id="{nid()}"><AnyState x="200" y="-120"/><ExitState x="400" y="-120"/>'
@@ -131,10 +131,10 @@ sm = (f'<StateMachine name="Split" id="{ids["sm"]}"><StateMachineLayer name="L" 
 anims = (f'<LinearAnimation loopValue="oneShot" duration="100" name="Scrub" id="{ids["scrub"]}">{scrub}</LinearAnimation>'
          f'<LinearAnimation loopValue="oneShot" duration="1" name="Idle" id="{ids["dummy"]}"/>')
 
-vm = (f'<ViewModel defaultInstanceId="{ids["vmi"]}" name="SplitData" id="{VM}"><ViewModelPropertyNumber name="progreso" id="{ids["p_progreso"]}"/>'
+vm = (f'<ViewModel defaultInstanceId="{ids["vmi"]}" name="SplitData" id="{VM}"><ViewModelPropertyNumber name="progress" id="{ids["p_progress"]}"/>'
       + "".join(f'<ViewModelPropertyString name="{k}" id="{ids["p_"+k]}"/>' for k in STRS)
       + f'<ViewModelInstance exports="true" name="Default" id="{ids["vmi"]}">'
-      f'<ViewModelInstanceNumber propertyValue="{os.environ.get("P", "1")}" viewModelPropertyId="{ids["p_progreso"]}"/>'
+      f'<ViewModelInstanceNumber propertyValue="{os.environ.get("P", "1")}" viewModelPropertyId="{ids["p_progress"]}"/>'
       + "".join(f'<ViewModelInstanceString propertyValue="{v}" viewModelPropertyId="{ids["p_"+k]}"/>' for k, v in STRS.items())
       + '</ViewModelInstance></ViewModel>')
 

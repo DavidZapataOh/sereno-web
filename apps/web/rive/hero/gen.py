@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Genera scene.rml del hero de Sereno (tarjetas en órbita) para el CLI de Rive.
-Medidas tomadas de la previsualización aprobada (.impeccable/mocks/decision2/a2.png),
-caja de tarjetas en el comp: origen (770,110), 640x570. OX/OY dan margen a las sombras."""
+"""Writes scene.rml for the Sereno hero (cards in orbit) for the Rive CLI.
+Measurements come from the approved preview (.impeccable/mocks/decision2/a2.png),
+card box in the comp: origin (770,110), 640x570. OX/OY leave room for the shadows."""
 
 import os
 DEBUG = os.environ.get("DEBUG") == "1"
@@ -24,7 +24,7 @@ INOUT = (0.45, 0, 0.55, 1)
 
 ids = {k: nid() for k in [
     "art", "artStyle", "sm", "font", "vm", "vmi",
-    "p_planilla", "p_desglose", "p_avance", "p_avanceTexto", "p_faltan", "p_fuente",
+    "p_contribution", "p_breakdown", "p_progress", "p_progressText", "p_remaining", "p_source",
     "p_h1", "p_h2", "p_h3",
     "cv_map", "cv_ease", "cv_group",
         "orbitNode", "orbitShape", "orbitTrim", "dotNode",
@@ -80,7 +80,7 @@ def style_el(sid, size, weight, color, tnum=True, spacing=0.0):
 
 
 def card_bg(w, h, sid, r=22):
-    """Tarjeta: sombra marina difusa + cuerpo translúcido + borde blanco."""
+    """Card: soft navy shadow + translucent body + white border."""
     return (f'<Shape name="Card" id="{sid}">'
             f'<Rectangle width="{w}" height="{h}" cornerRadiusTL="{r}" name="Path"/>'
             f'<Fill fillRule="clockwise" name="Shadow"><SolidColor colorValue="4D0F1430" name="C"/>'
@@ -103,7 +103,7 @@ def chip(x_right, y):
             f'</Node>')
 
 
-# ---------- tarjetas ----------
+# ---------- cards ----------
 CARDS = [
     # (key, x, y, w, h)
     ("c1", 5, 60, 450, 198),
@@ -124,11 +124,11 @@ def card_content(k, w, h):
     if k == "c1":
         return (text(28, 24, "st_title", "Planilla de noviembre", name="Title")
                 + chip(w - 26, 22)
-                + text(28, 60, "st_amount", "$557.300", bind="planilla", name="Amount", modifier=(f'<TextModifierGroup modifyOpacity="true" modifyTranslation="true" invertOpacity="true" opacity="0" y="26" name="Rise">'
+                + text(28, 60, "st_amount", "$557.300", bind="contribution", name="Amount", modifier=(f'<TextModifierGroup modifyOpacity="true" modifyTranslation="true" invertOpacity="true" opacity="0" y="26" name="Rise">'
                   f'<TextModifierRange modifyFrom="1.2" modifyTo="1.4" falloffFrom="1.4" falloffTo="1.4" name="Sweep" id="{ids["amtRange"]}"/></TextModifierGroup>'))
                 + f'<Shape x="{w/2}" y="138" name="Divider"><Rectangle width="{w-56}" height="1" name="Path"/>'
                 f'<Fill name="F"><SolidColor colorValue="1F0F1430" name="C"/></Fill></Shape>'
-                + text(28, 152, "st_body", "Salud $240.000 · Pensión $307.200 · ARL $10.100", bind="desglose", name="Desglose"))
+                + text(28, 152, "st_body", "Salud $240.000 · Pensión $307.200 · ARL $10.100", bind="breakdown", name="Breakdown"))
     if k == "c2":
         track_w = 386
         return (text(28, 22, "st_title", "Tope DIAN 2026", name="Title")
@@ -140,22 +140,22 @@ def card_content(k, w, h):
                 f'<GradientStop colorValue="00FFFFFF" position="0"/><GradientStop colorValue="8CFFFFFF" position="0.5"/><GradientStop colorValue="00FFFFFF" position="1"/>'
                 f'</LinearGradient></Fill><ClippingShape sourceId="{ids["barShape"]}" name="Clip"/></Shape>'
                 f'<Shape name="Bar" id="{ids["barShape"]}"><Rectangle originX="0" originY="0" width="303" height="24" cornerRadiusTL="12" name="Path" id="{ids["meterRect"]}">'
-                f'<DataBindContext sourcePathIds="{path("avance")}" propertyKey="20" converterId="{ids["cv_group"]}"/></Rectangle>'
+                f'<DataBindContext sourcePathIds="{path("progress")}" propertyKey="20" converterId="{ids["cv_group"]}"/></Rectangle>'
                 f'<Fill name="F"><LinearGradient startX="0" startY="0" endX="{track_w}" endY="0" name="G">'
                 f'<GradientStop colorValue="{TEAL_A}" position="0"/><GradientStop colorValue="{TEAL_B}" position="1"/>'
                 f'</LinearGradient></Fill></Shape></Node>'
                 f'<Shape name="Track"><Rectangle originX="0" originY="0" width="{track_w}" height="24" cornerRadiusTL="12" name="Path"/>'
                 f'<Fill name="F"><SolidColor colorValue="140F1430" name="C"/></Fill></Shape>'
                 f'</Node>'
-                + text(w - 28, 68, "st_pct", "79%", bind="avanceTexto", name="Pct", origin_x=1.0)
-                + text(28, 106, "st_body_lg", "Te faltan $15.723.600", bind="faltan", name="Faltan"))
+                + text(w - 28, 68, "st_pct", "79%", bind="progressText", name="Pct", origin_x=1.0)
+                + text(28, 106, "st_body_lg", "Te faltan $15.723.600", bind="remaining", name="Remaining"))
     return (text(28, 20, "st_title_sm", "Cada cifra, con su fuente", name="Title")
             + chip(w - 26, 17)
-            + text(28, 54, "st_body_lg", "UVT 2026 = $52.374", bind="fuente", name="Fuente"))
+            + text(28, 54, "st_body_lg", "UVT 2026 = $52.374", bind="source", name="Source"))
 
 
 cards_xml = ""
-for k, x, y, w, h in reversed(CARDS):  # la última tarjeta se dibuja encima (primero declarada)
+for k, x, y, w, h in reversed(CARDS):  # declared first, so the last card draws on top
     cards_xml += (
         f'<Node x="{OX + x}" y="{OY + y}" name="{k} float" id="{ids[k+"_float"]}">'
         f'<Node x="{w/2}" y="{h/2}" name="{k} hover" id="{ids[k+"_hover"]}">'
@@ -165,7 +165,7 @@ for k, x, y, w, h in reversed(CARDS):  # la última tarjeta se dibuja encima (pr
         + f'<Node x="{w/2}" y="{h/2}" name="bgpos">{card_bg(w, h, ids[k+"_bg"])}</Node>'
         + '</Node></Node></Node></Node>')
 
-# ---------- órbita ----------
+# ---------- orbit ----------
 ORX, ORY, OCX, OCY = 248, 283, 272, 285
 orbit_xml = (
     f'<Node x="{OX + OCX}" y="{OY + OCY}" name="Orbit" id="{ids["orbitNode"]}">'
@@ -182,7 +182,7 @@ orbit_xml = (
     f'</Stroke></Shape>'
     f'</Node>')
 
-# ---------- animaciones ----------
+# ---------- animations ----------
 anims = {}
 
 
@@ -218,7 +218,7 @@ for k, x, y, w, h in CARDS:
     hover_anims += anim(f"{k} rest", 1, "oneShot", keyed(ids[k + "_hover"], 14, [kf(h / 2, 0)]) + keyed(ids[k + "_hover"], 16, [kf(1, 0)]) + keyed(ids[k + "_hover"], 17, [kf(1, 0)]))
     hover_anims += anim(f"{k} lift", 1, "oneShot", keyed(ids[k + "_hover"], 14, [kf(h / 2 - 7, 0)]) + keyed(ids[k + "_hover"], 16, [kf(1.015, 0)]) + keyed(ids[k + "_hover"], 17, [kf(1.015, 0)]))
 
-# ---------- máquina de estados ----------
+# ---------- state machine ----------
 def layer(name, entry_anim, extra_states="", entry_id=None):
     sid = entry_id or nid()
     return (f'<StateMachineLayer name="{name}" id="{nid()}"><AnyState x="400" y="-120"/><ExitState x="600" y="-120"/>'
@@ -262,14 +262,14 @@ sm = (f'<StateMachine name="Hero" id="{ids["sm"]}">'
       + '</StateMachine>')
 
 vm = (f'<ViewModel defaultInstanceId="{ids["vmi"]}" name="HeroData" id="{VM}">'
-      + "".join(f'<ViewModelPropertyString name="{p}" id="{ids["p_"+p]}"/>' for p in ["planilla", "desglose", "avanceTexto", "faltan", "fuente"])
-      + f'<ViewModelPropertyNumber name="avance" id="{ids["p_avance"]}"/>'
+      + "".join(f'<ViewModelPropertyString name="{p}" id="{ids["p_"+p]}"/>' for p in ["contribution", "breakdown", "progressText", "remaining", "source"])
+      + f'<ViewModelPropertyNumber name="progress" id="{ids["p_progress"]}"/>'
       + "".join(f'<ViewModelPropertyBoolean name="h{i}" id="{ids[f"p_h{i}"]}"/>' for i in (1, 2, 3))
       + f'<ViewModelInstance exports="true" name="Default" id="{ids["vmi"]}">'
       + "".join(f'<ViewModelInstanceString propertyValue="{v}" viewModelPropertyId="{ids["p_"+p]}"/>' for p, v in [
-          ("planilla", "$557.300"), ("desglose", "Salud $240.000 · Pensión $307.200 · ARL $10.100"),
-          ("avanceTexto", "79%"), ("faltan", "Te faltan $15.723.600"), ("fuente", "UVT 2026 = $52.374")])
-      + f'<ViewModelInstanceNumber propertyValue="0.786" viewModelPropertyId="{ids["p_avance"]}"/>'
+          ("contribution", "$557.300"), ("breakdown", "Salud $240.000 · Pensión $307.200 · ARL $10.100"),
+          ("progressText", "79%"), ("remaining", "Te faltan $15.723.600"), ("source", "UVT 2026 = $52.374")])
+      + f'<ViewModelInstanceNumber propertyValue="0.786" viewModelPropertyId="{ids["p_progress"]}"/>'
       + "".join(f'<ViewModelInstanceBoolean propertyValue="false" viewModelPropertyId="{ids[f"p_h{i}"]}"/>' for i in (1, 2, 3))
       + '</ViewModelInstance></ViewModel>')
 

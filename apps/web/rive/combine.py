@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Une las cuatro escenas (hero, chat, split, logo) en un solo proyecto Rive -> un solo .riv.
-Renumera los ids de cada escena para que no choquen y deja una sola fuente Figtree compartida."""
+"""Joins the four scenes (hero, chat, split, logo) into one Rive project -> one .riv.
+Renumbers each scene's ids so they do not collide and keeps a single shared Figtree font."""
 import re, shutil, subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).parent
 OUT = ROOT / "all"
-SCENES = ["hero", "chat", "split", "logo"]  # el primero es el artboard principal
+SCENES = ["hero", "chat", "split", "logo"]  # the first one is the main artboard
 
 if OUT.exists():
     shutil.rmtree(OUT)
@@ -29,7 +29,7 @@ for i, name in enumerate(SCENES):
         shared_font = font_id
     else:
         rml = FONT.sub("", rml).replace(f'"{font_id}"', f'"{shared_font}"')
-    # separa los artboards en el escenario del editor
+    # spreads the artboards out on the editor stage
     rml = re.sub(r"<Artboard ", f'<Artboard x="{x}" y="0" ', rml, count=1)
     w = int(re.search(r'<Artboard [^>]*width="(\d+)', rml).group(1))
     x += w + 200

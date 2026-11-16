@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Genera scene.rml de la pieza «Así te contesta Sereno»: un teléfono con tres conversaciones
-(planilla, lo que te ganaste de verdad y la meta).
-La página fija `pregunta` (0, 1, 2; -1 = en blanco) y todos los textos con cifras."""
+"""Writes scene.rml for the "Así te contesta Sereno" piece: a phone with three conversations
+(the contribution, what you really earned and the goal).
+The page sets `question` (0, 1, 2; -1 = blank) and every text that holds a figure."""
 import os
 
 DEBUG = os.environ.get("DEBUG") == "1"
@@ -14,22 +14,22 @@ def nid():
 
 
 NAVY, INK2, INK3 = "FF0F1430", "FF3A4170", "FF5A6190"
-MIST, PERI, WHITE = "FFEEF0F7", "FFDCE3FB", "FFFFFFFF"
+MIST, PERIWINKLE, WHITE = "FFEEF0F7", "FFDCE3FB", "FFFFFFFF"
 AMBER, SKY, TEAL = "FFF7B538", "FF5BB8F0", "FF3FCFA6"
 EXHALE = (0.16, 1, 0.3, 1)
 INOUT = (0.45, 0, 0.55, 1)
 
 AW, AH = 440, 860          # artboard
-PX, PY = 30, 30            # marco del teléfono
-SX, SY = PX + 10, PY + 10  # pantalla
+PX, PY = 30, 30            # phone frame
+SX, SY = PX + 10, PY + 10  # screen
 SW, SH = 360, 780
-ids = {k: nid() for k in ["art", "artStyle", "sm", "font", "vm", "vmi", "p_pregunta", "p_metaAvance", "cv_meter", "sym"]}
+ids = {k: nid() for k in ["art", "artStyle", "sm", "font", "vm", "vmi", "p_question", "p_goalProgress", "cv_meter", "sym"]}
 VM = ids["vm"]
 STRS = {
-    "ingreso": "$4.800.000", "planilla": "$557.300", "salud": "$240.000", "pension": "$307.200",
-    "arl": "$10.100", "dian": "$300.000", "ganado": "$3.942.700",
-    "metaMes": "$300.000", "metaLleva": "$2.100.000", "metaTotal": "$8.000.000", "metaPct": "26%",
-    "metaFecha": "julio de 2028",
+    "income": "$4.800.000", "contribution": "$557.300", "health": "$240.000", "pension": "$307.200",
+    "arl": "$10.100", "tax": "$300.000", "earned": "$3.942.700",
+    "goalMonthly": "$300.000", "goalSaved": "$2.100.000", "goalTotal": "$8.000.000", "goalPercent": "26%",
+    "goalDate": "julio de 2028",
 }
 for k in STRS:
     ids["p_" + k] = nid()
@@ -49,7 +49,7 @@ def style_el(sid, size, weight, color, tnum=True, spacing=0.0):
 
 
 def text(x, y, runs, size=15, weight=400, color=NAVY, width=None, origin_x=0.0, name="Text", line=None, align="left"):
-    """runs: lista de (texto, prop_o_None, peso_o_None)."""
+    """runs: list of (text, prop or None, weight or None)."""
     styles, body = "", ""
     cache = {}
     for t, prop, w in runs:
@@ -98,7 +98,7 @@ def keyed(obj, prop_key, frames):
 
 
 def enter(obj, start, dy=10, dx=0, dur=26):
-    """Aparición: opacidad 0→1 y desplazamiento a 0, con la curva exhalar."""
+    """Entrance: opacity 0→1 and offset to 0, on the exhale curve."""
     out = keyed(obj, 18, [kf(0, 0), kf(0, start, EXHALE), kf(1, start + dur)])
     if dy:
         out += keyed(obj, 14, [kf(BASE[obj][1] + dy, 0), kf(BASE[obj][1] + dy, start, EXHALE), kf(BASE[obj][1], start + dur)])
@@ -107,7 +107,7 @@ def enter(obj, start, dy=10, dx=0, dur=26):
     return out
 
 
-BASE = {}  # id de nodo -> (x, y) base, para animar posiciones absolutas
+BASE = {}  # node id -> base (x, y), to animate absolute positions
 
 
 def anode(x, y, inner, name):
@@ -123,18 +123,18 @@ def checks(x, y, cid):
             f'<Stroke thickness="1.5" cap="round" join="round" name="S"><SolidColor colorValue="{INK3}" name="C" id="{cid}"/></Stroke></Shape>')
 
 
-# ---------------- conversaciones ----------------
+# ---------------- conversations ----------------
 CONVS = []
 anims_body = {}
 
 
-def user_bubble(q, hora, w):
+def user_bubble(q, time, w):
     cid = nid()
     h = 54
     inner = (text(14, 9, [(q, None, None)], size=15)
-             + text(w - 30, h - 20, [(hora, None, None)], size=11, color=INK3, origin_x=1.0)
+             + text(w - 30, h - 20, [(time, None, None)], size=11, color=INK3, origin_x=1.0)
              + checks(w - 24, h - 17, cid)
-             + rect(0, 0, w, h, PERI, r=18, feather=("140F1430", 6, 2)))
+             + rect(0, 0, w, h, PERIWINKLE, r=18, feather=("140F1430", 6, 2)))
     x = SW - 16 - w
     bid, xml = anode(x, 168, inner, "User bubble")
     return bid, xml, cid
@@ -166,15 +166,15 @@ def replies(y, labels):
 
 def build_conv(k):
     if k == 0:
-        q, uw, hora = "¿Cuánto es mi planilla este mes?", 268, "7:42"
+        q, uw, time = "¿Cuánto es mi planilla este mes?", 268, "7:42"
     elif k == 1:
-        q, uw, hora = "¿Cuánto me gané de verdad este mes?", 292, "7:43"
+        q, uw, time = "¿Cuánto me gané de verdad este mes?", 292, "7:43"
     else:
-        q, uw, hora = "¿Cuánto llevo para la moto?", 236, "7:44"
-    ub, ub_xml, chk = user_bubble(q, hora, uw)
+        q, uw, time = "¿Cuánto llevo para la moto?", 236, "7:44"
+    ub, ub_xml, chk = user_bubble(q, time, uw)
     ty, ty_xml, dots = typing()
     parts, body = [], ""
-    AW_ = 298  # ancho de la burbuja de respuesta
+    AW_ = 298  # answer bubble width
     if k == 0:
         segs = []
         tot = 557300
@@ -190,19 +190,19 @@ def build_conv(k):
             segs.append(s)
             x += w + 2
         legend, rows = "", []
-        for i, (lab, prop, c) in enumerate((("Salud", "salud", SKY), ("Pensión", "pension", TEAL), ("ARL", "arl", AMBER))):
+        for i, (lab, prop, c) in enumerate((("Salud", "health", SKY), ("Pensión", "pension", TEAL), ("ARL", "arl", AMBER))):
             r, rx = anode(0, 0 + i * 22, (f'<Shape x="5" y="9" name="D"><Ellipse width="8" height="8" name="P"/><Fill name="F"><SolidColor colorValue="{c}" name="C"/></Fill></Shape>'
                                          + text(16, 0, [(lab + " ", None, None), ("", prop, 600)], size=13, color=INK2)), "Legend row")
             legend += rx
             rows.append(r)
-        card = (text(14, 12, [("", "planilla", None)], size=30, weight=700)
+        card = (text(14, 12, [("", "contribution", None)], size=30, weight=700)
                 + node(14, 56, seg_xml, "Stack")
                 + node(14, 80, legend, "Legend")
-                + text(14, 150, [("Base: 40% de ", None, None), ("", "ingreso", None), (" · norma 2026", None, None)], size=11, color=INK3)
+                + text(14, 150, [("Base: 40% de ", None, None), ("", "income", None), (" · norma 2026", None, None)], size=11, color=INK3)
                 + rect(0, 0, AW_ - 24, 172, "FFF4F6FC", r=14))
-        inner = (text(14, 11, [("Con ", None, None), ("", "ingreso", None), (" de honorarios, tu planilla de noviembre es:", None, None)], size=15, width=AW_ - 28)
+        inner = (text(14, 11, [("Con ", None, None), ("", "income", None), (" de honorarios, tu planilla de noviembre es:", None, None)], size=15, width=AW_ - 28)
                  + node(12, 58, card, "Card")
-                 + text(AW_ - 14, 242, [(hora, None, None)], size=11, color=INK3, origin_x=1.0)
+                 + text(AW_ - 14, 242, [(time, None, None)], size=11, color=INK3, origin_x=1.0)
                  + rect(0, 0, AW_, 262, WHITE, r=18, feather=("1A0F1430", 8, 3)))
         ab, ab_xml = anode(16, 234, inner, "Answer")
         rp, rp_xml = replies(234 + 262 + 10, ["¿De dónde sale?", "Recuérdame el próximo mes"])
@@ -215,9 +215,9 @@ def build_conv(k):
         A += enter(rp, 196, dy=8)
         dur = 260
     elif k == 1:
-        # lo que te ganaste de verdad: lo que entró menos lo que no es tuyo
+        # what you really earned: what came in minus what is not yours
         cw = AW_ - 24
-        rows_def = [("Entró", "", "ingreso"), ("Planilla", "−", "planilla"), ("Para la DIAN", "−", "dian")]
+        rows_def = [("Entró", "", "income"), ("Planilla", "−", "contribution"), ("Para la DIAN", "−", "tax")]
         rows_xml, rows = "", []
         for i, (lab, sign, val) in enumerate(rows_def):
             r, rx = anode(0, 12 + i * 24, text(14, 0, [(lab, None, None)], size=13, color=INK2)
@@ -226,16 +226,16 @@ def build_conv(k):
             rows.append(r)
         ty_ = 12 + 3 * 24 + 8
         tot, tx = anode(0, ty_, rect(14, 0, cw - 28, 1, "260F1430") + text(14, 9, [("Te ganaste", None, None)], size=14, weight=700)
-                        + text(cw - 14, 7, [("", "ganado", 700)], size=17, origin_x=1.0), "Total")
+                        + text(cw - 14, 7, [("", "earned", 700)], size=17, origin_x=1.0), "Total")
         ch = ty_ + 40
         card = rows_xml + tx + rect(0, 0, cw, ch, "FFF4F6FC", r=14)
         inner = (text(14, 11, [("Esto es lo que te quedó de verdad en noviembre:", None, None)], size=15, width=AW_ - 28)
                  + node(12, 58, card, "Card")
-                 + text(AW_ - 14, 58 + ch + 8, [(hora, None, None)], size=11, color=INK3, origin_x=1.0)
+                 + text(AW_ - 14, 58 + ch + 8, [(time, None, None)], size=11, color=INK3, origin_x=1.0)
                  + rect(0, 0, AW_, 58 + ch + 28, WHITE, r=18, feather=("1A0F1430", 8, 3)))
         ah = 58 + ch + 28
         ab, ab_xml = anode(16, 234, inner, "Answer")
-        b2_inner = (text(14, 11, [("De ahí, ", None, None), ("", "metaMes", 600), (" van a tu moto.", None, None)], size=15)
+        b2_inner = (text(14, 11, [("De ahí, ", None, None), ("", "goalMonthly", 600), (" van a tu moto.", None, None)], size=15)
                     + rect(0, 0, 252, 42, WHITE, r=18, feather=("1A0F1430", 8, 3)))
         b2, b2_xml = anode(16, 234 + ah + 8, b2_inner, "Answer 2")
         rp, rp_xml = replies(234 + ah + 8 + 42 + 10, ["¿Y el mes pasado?", "¿En qué se me fue?"])
@@ -246,24 +246,24 @@ def build_conv(k):
         A += enter(b2, 200, dy=10) + enter(rp, 232, dy=8)
         dur = 290
     else:
-        # la meta: cuánto llevas, apartado de lo que gastas
+        # the goal: how much is saved, kept apart from spending
         fill = nid()
         meter = (f'<Node x="0" y="0" scaleX="0" name="Fill" id="{fill}">'
                  f'<Shape name="Bar"><Rectangle originX="0" originY="0" width="64" height="10" cornerRadiusTL="5" name="P">'
-                 f'<DataBindContext sourcePathIds="{path("metaAvance")}" propertyKey="20" converterId="{ids["cv_meter"]}"/></Rectangle>'
+                 f'<DataBindContext sourcePathIds="{path("goalProgress")}" propertyKey="20" converterId="{ids["cv_meter"]}"/></Rectangle>'
                  f'<Fill name="F"><SolidColor colorValue="{TEAL}" name="C"/></Fill></Shape></Node>'
                  + rect(0, 0, 246, 10, "140F1430", r=5))
         card = (text(14, 12, [("Meta: moto", None, None)], size=13, weight=600, color=INK2)
-                + text(AW_ - 24 - 14, 10, [("", "metaPct", None)], size=16, weight=700, origin_x=1.0)
+                + text(AW_ - 24 - 14, 10, [("", "goalPercent", None)], size=16, weight=700, origin_x=1.0)
                 + node(14, 40, meter, "Meter")
-                + text(14, 60, [("Llevas ", None, None), ("", "metaLleva", 600), (" de ", None, None), ("", "metaTotal", None), (".", None, None)], size=12, color=INK2, width=AW_ - 24 - 28)
+                + text(14, 60, [("Llevas ", None, None), ("", "goalSaved", 600), (" de ", None, None), ("", "goalTotal", None), (".", None, None)], size=12, color=INK2, width=AW_ - 24 - 28)
                 + rect(0, 0, AW_ - 24, 86, "FFF4F6FC", r=14))
-        inner = (text(14, 11, [("Vas bien. Este mes apartaste ", None, None), ("", "metaMes", 600), (" para la moto.", None, None)], size=15, width=AW_ - 28)
+        inner = (text(14, 11, [("Vas bien. Este mes apartaste ", None, None), ("", "goalMonthly", 600), (" para la moto.", None, None)], size=15, width=AW_ - 28)
                  + node(12, 58, card, "Card")
-                 + text(AW_ - 14, 156, [(hora, None, None)], size=11, color=INK3, origin_x=1.0)
+                 + text(AW_ - 14, 156, [(time, None, None)], size=11, color=INK3, origin_x=1.0)
                  + rect(0, 0, AW_, 176, WHITE, r=18, feather=("1A0F1430", 8, 3)))
         ab, ab_xml = anode(16, 234, inner, "Answer")
-        b2_inner = (text(14, 11, [("A este ritmo, la tienes en ", None, None), ("", "metaFecha", None), (".", None, None)], size=15)
+        b2_inner = (text(14, 11, [("A este ritmo, la tienes en ", None, None), ("", "goalDate", None), (".", None, None)], size=15)
                     + rect(0, 0, 290, 42, WHITE, r=18, feather=("1A0F1430", 8, 3)))
         b2, b2_xml = anode(16, 234 + 176 + 8, b2_inner, "Answer 2")
         rp, rp_xml = replies(234 + 176 + 8 + 42 + 10, ["Apartar más", "Ver mis metas"])
@@ -274,7 +274,7 @@ def build_conv(k):
         dur = 290
     gid = nid()
     CONVS.append((gid, A, dur))
-    # las respuestas rápidas se dibujan encima de todo; el orden de declaración ya lo cumple
+    # quick replies draw on top of everything; declaration order already does that
     return f'<Node x="0" y="0" name="Conv {k}" id="{gid}" opacity="0">{body}</Node>'
 
 
@@ -295,9 +295,9 @@ def ticks(cid):
 
 
 convs_xml = build_conv(2) + build_conv(1) + build_conv(0)
-CONVS.reverse()  # orden 0,1,2
+CONVS.reverse()  # order 0, 1, 2
 
-# ---------------- teléfono ----------------
+# ---------------- phone ----------------
 def status_bar():
     return (text(28, 15, [("7:44", None, None)], size=15, weight=600)
             + f'<Shape x="{SW/2}" y="26" name="Island"><Rectangle width="104" height="30" cornerRadiusTL="15" name="P"/><Fill name="F"><SolidColor colorValue="FF05070F" name="C"/></Fill></Shape>'
@@ -306,7 +306,7 @@ def status_bar():
 
 
 def symbol(x, y, size):
-    """La S de dos lunas como imagen (PNG a 4x desde el SVG maestro de la marca)."""
+    """The two-moon S as an image (4x PNG from the master brand SVG)."""
     return f'<Image x="{x}" y="{y}" scaleX="{size/104}" scaleY="{size/104}" assetId="{ids["sym"]}" name="Symbol"/>'
 
 
@@ -353,7 +353,7 @@ frame = (f'<Shape x="{PX}" y="{PY}" name="Frame"><Rectangle width="{SW+20}" heig
          f'<GradientStop colorValue="FF3A4060" position="0"/><GradientStop colorValue="FF141A30" position="0.45"/><GradientStop colorValue="FF2C3352" position="1"/></LinearGradient></Fill>'
          f'<Stroke thickness="1.5" name="Edge"><SolidColor colorValue="40FFFFFF" name="C"/></Stroke></Shape>')
 
-# ---------------- animaciones y máquina ----------------
+# ---------------- animations and state machine ----------------
 anims = ""
 state_ids = [nid() for _ in range(4)]  # blank, c0, c1, c2
 anim_ids = []
@@ -369,7 +369,7 @@ anims = (f'<LinearAnimation loopValue="oneShot" duration="1" name="Blank" id="{b
 
 def cond(val):
     return (f'<TransitionViewModelCondition><TransitionPropertyViewModelComparator><BindablePropertyNumber>'
-            f'<DataBindContext sourcePathIds="{path("pregunta")}" propertyKey="636"/></BindablePropertyNumber>'
+            f'<DataBindContext sourcePathIds="{path("question")}" propertyKey="636"/></BindablePropertyNumber>'
             f'</TransitionPropertyViewModelComparator><TransitionValueNumberComparator value="{val}"/></TransitionViewModelCondition>')
 
 
@@ -378,16 +378,16 @@ for si, (sid, aid, idx) in enumerate(zip(state_ids, [blank_id] + anim_ids, [-1, 
     trans = "".join(f'<StateTransition stateToId="{state_ids[j]}" duration="0">{cond([-1,0,1,2][j])}</StateTransition>'
                     for j in range(4) if j != si)
     states += f'<AnimationState x="{200 + si * 200}" y="0" reset="true" animationId="{aid}" id="{sid}">{trans}</AnimationState>'
-sm = (f'<StateMachine name="Chat" id="{ids["sm"]}"><StateMachineLayer name="Conversación" id="{nid()}">'
+sm = (f'<StateMachine name="Chat" id="{ids["sm"]}"><StateMachineLayer name="Conversation" id="{nid()}">'
       f'<AnyState x="200" y="-160"/><ExitState x="400" y="-160"/>'
       f'<EntryState x="0" y="0"><StateTransition stateToId="{state_ids[1]}"/></EntryState>{states}</StateMachineLayer></StateMachine>')
 
 vm = (f'<ViewModel defaultInstanceId="{ids["vmi"]}" name="ChatData" id="{VM}">'
-      f'<ViewModelPropertyNumber name="pregunta" id="{ids["p_pregunta"]}"/><ViewModelPropertyNumber name="metaAvance" id="{ids["p_metaAvance"]}"/>'
+      f'<ViewModelPropertyNumber name="question" id="{ids["p_question"]}"/><ViewModelPropertyNumber name="goalProgress" id="{ids["p_goalProgress"]}"/>'
       + "".join(f'<ViewModelPropertyString name="{k}" id="{ids["p_"+k]}"/>' for k in STRS)
       + f'<ViewModelInstance exports="true" name="Default" id="{ids["vmi"]}">'
-      f'<ViewModelInstanceNumber propertyValue="{os.environ.get("PREGUNTA", "0")}" viewModelPropertyId="{ids["p_pregunta"]}"/>'
-      f'<ViewModelInstanceNumber propertyValue="0.2625" viewModelPropertyId="{ids["p_metaAvance"]}"/>'
+      f'<ViewModelInstanceNumber propertyValue="{os.environ.get("QUESTION", "0")}" viewModelPropertyId="{ids["p_question"]}"/>'
+      f'<ViewModelInstanceNumber propertyValue="0.2625" viewModelPropertyId="{ids["p_goalProgress"]}"/>'
       + "".join(f'<ViewModelInstanceString propertyValue="{v}" viewModelPropertyId="{ids["p_"+k]}"/>' for k, v in STRS.items())
       + '</ViewModelInstance></ViewModel>')
 

@@ -8,20 +8,15 @@ import {
   Alignment,
   RuntimeLoader,
 } from "@rive-app/react-canvas";
-import { SAMPLE, formatCop } from "@/lib/tax-rules";
+import { splitBindings } from "@/lib/rive-bindings";
 import { isCapableDevice } from "@/lib/device-capability";
-import { Split, PAYMENT_SPLIT } from "./Split";
+import { Split } from "./Split";
 import s from "./Sections.module.css";
 
 RuntimeLoader.setWasmUrl("/rive/rive.wasm");
 
-const VIEW_MODEL: Record<string, string> = {
-  total: formatCop(SAMPLE.income),
-  ["tuya"]: formatCop(PAYMENT_SPLIT.yours),
-  ["planilla"]: formatCop(PAYMENT_SPLIT.contribution),
-  dian: formatCop(PAYMENT_SPLIT.tax),
-  meta: formatCop(PAYMENT_SPLIT.goal),
-};
+const { strings } = splitBindings;
+const PROGRESS: keyof typeof splitBindings.numbers = "progress";
 
 /** 0-1: starts once the whole card is in view and ends when its top edge reaches 20% of the viewport. */
 function progressOf(el: HTMLElement) {
@@ -46,11 +41,11 @@ function Scene({ host }: { host: React.RefObject<HTMLDivElement | null> }) {
     const el = host.current;
     if (!rive || !vmi || !el || started.current) return;
     started.current = true;
-    for (const [k, v] of Object.entries(VIEW_MODEL)) {
+    for (const [k, v] of Object.entries(strings)) {
       const prop = vmi.string(k);
       if (prop) prop.value = v;
     }
-    const prog = vmi.number("progreso");
+    const prog = vmi.number(PROGRESS);
     if (!prog) return;
     let raf = 0;
     const update = () => {
@@ -95,7 +90,7 @@ export function SplitRive() {
         <Scene host={host} />
       </div>
       <p className="sr-only">
-        {`Te pagaron ${VIEW_MODEL.total}: tuya ${VIEW_MODEL["tuya"]}, planilla ${VIEW_MODEL["planilla"]}, para la DIAN ${VIEW_MODEL.dian} y meta ${VIEW_MODEL.meta}.`}
+        {`Te pagaron ${strings.total}: tuya ${strings.yours}, planilla ${strings.contribution}, para la DIAN ${strings.tax} y meta ${strings.goal}.`}
       </p>
       <figcaption className={s.splitCaption}>
         La planilla sale de la norma 2026. Lo de la DIAN y la meta lo decides

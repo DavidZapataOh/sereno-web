@@ -8,22 +8,11 @@ import {
   Alignment,
   RuntimeLoader,
 } from "@rive-app/react-canvas";
-import { SAMPLE, UVT_2026, formatCop, formatPercent } from "@/lib/tax-rules";
+import { heroBindings } from "@/lib/rive-bindings";
 import { isCapableDevice } from "@/lib/device-capability";
 import s from "./Hero.module.css";
 
 RuntimeLoader.setWasmUrl("/rive/rive.wasm");
-
-const { contribution: p, threshold } = SAMPLE;
-
-/** Values the scene shows: computed from the tax rules, never typed into the .riv. */
-const VIEW_MODEL: Record<string, string> = {
-  ["planilla"]: formatCop(p.total),
-  ["desglose"]: `Salud ${formatCop(p.health)} · Pensión ${formatCop(p.pension)} · ARL ${formatCop(p.arl)}`,
-  ["avanceTexto"]: formatPercent(threshold.progress),
-  ["faltan"]: `Te faltan ${formatCop(threshold.remaining)}`,
-  ["fuente"]: `UVT 2026 = ${formatCop(UVT_2026)}`,
-};
 
 function Scene({ onReady }: { onReady: () => void }) {
   const { rive, RiveComponent } = useRive({
@@ -45,12 +34,14 @@ function Scene({ onReady }: { onReady: () => void }) {
     const vmi = rive?.viewModelInstance;
     if (!rive || !vmi || started.current) return;
     started.current = true;
-    for (const [k, v] of Object.entries(VIEW_MODEL)) {
+    for (const [k, v] of Object.entries(heroBindings.strings)) {
       const prop = vmi.string(k);
       if (prop) prop.value = v;
     }
-    const progress = vmi.number("avance");
-    if (progress) progress.value = threshold.progress;
+    for (const [k, v] of Object.entries(heroBindings.numbers)) {
+      const prop = vmi.number(k);
+      if (prop) prop.value = v;
+    }
     let t = 0;
     const raf = requestAnimationFrame(() =>
       requestAnimationFrame(() => {
