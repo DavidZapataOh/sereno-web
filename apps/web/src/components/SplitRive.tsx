@@ -9,28 +9,28 @@ import {
   RuntimeLoader,
 } from "@rive-app/react-canvas";
 import { SAMPLE, formatCop } from "@/lib/tax-rules";
-import { equipoCapaz } from "@/lib/capaz";
-import { Split, REPARTO } from "./Split";
+import { isCapableDevice } from "@/lib/device-capability";
+import { Split, PAYMENT_SPLIT } from "./Split";
 import s from "./Sections.module.css";
 
 RuntimeLoader.setWasmUrl("/rive/rive.wasm");
 
-const DATOS: Record<string, string> = {
+const VIEW_MODEL: Record<string, string> = {
   total: formatCop(SAMPLE.income),
-  tuya: formatCop(REPARTO.tuya),
-  planilla: formatCop(REPARTO.planilla),
-  dian: formatCop(REPARTO.dian),
-  meta: formatCop(REPARTO.meta),
+  ["tuya"]: formatCop(PAYMENT_SPLIT.yours),
+  ["planilla"]: formatCop(PAYMENT_SPLIT.contribution),
+  dian: formatCop(PAYMENT_SPLIT.tax),
+  meta: formatCop(PAYMENT_SPLIT.goal),
 };
 
-/** Progreso 0-1: empieza con la tarjeta ya entera a la vista y termina cuando su borde superior llega al 20% de la ventana. */
-function progresoDe(el: HTMLElement) {
+/** 0-1: starts once the whole card is in view and ends when its top edge reaches 20% of the viewport. */
+function progressOf(el: HTMLElement) {
   const r = el.getBoundingClientRect();
   const vh = window.innerHeight;
   return Math.min(1, Math.max(0, (vh * 0.62 - r.top) / (vh * 0.42)));
 }
 
-function Escena({ host }: { host: React.RefObject<HTMLDivElement | null> }) {
+function Scene({ host }: { host: React.RefObject<HTMLDivElement | null> }) {
   const { rive, RiveComponent } = useRive({
     src: "/rive/sereno.riv",
     artboard: "Split",
@@ -39,14 +39,14 @@ function Escena({ host }: { host: React.RefObject<HTMLDivElement | null> }) {
     autoBind: true,
     layout: new Layout({ fit: Fit.Contain, alignment: Alignment.Center }),
   });
-  const listo = useRef(false);
+  const started = useRef(false);
 
   useEffect(() => {
     const vmi = rive?.viewModelInstance;
     const el = host.current;
-    if (!rive || !vmi || !el || listo.current) return;
-    listo.current = true;
-    for (const [k, v] of Object.entries(DATOS)) {
+    if (!rive || !vmi || !el || started.current) return;
+    started.current = true;
+    for (const [k, v] of Object.entries(VIEW_MODEL)) {
       const prop = vmi.string(k);
       if (prop) prop.value = v;
     }
@@ -55,7 +55,7 @@ function Escena({ host }: { host: React.RefObject<HTMLDivElement | null> }) {
     let raf = 0;
     const update = () => {
       raf = 0;
-      prog.value = progresoDe(el);
+      prog.value = progressOf(el);
     };
     const onScroll = () => {
       if (!raf) raf = requestAnimationFrame(update);
@@ -73,30 +73,29 @@ function Escena({ host }: { host: React.RefObject<HTMLDivElement | null> }) {
   return <RiveComponent className={s.splitCanvas} aria-hidden="true" />;
 }
 
-/** El reparto del pago: en Rive y guiado por el scroll en equipos capaces; en HTML en los demás. */
+/** The payment split: Rive driven by scroll on capable devices, HTML elsewhere. */
 export function SplitRive() {
-  const [rico, setRico] = useState(false);
+  const [rich, setRich] = useState(false);
   const host = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const id = requestAnimationFrame(() =>
-      setRico(equipoCapaz({ permitirMovil: false })),
+      setRich(isCapableDevice({ allowMobile: false })),
     );
     return () => cancelAnimationFrame(id);
   }, []);
 
-  if (!rico) return <Split />;
+  if (!rich) return <Split />;
   return (
     <figure
       className={s.splitRive}
       aria-label="Ejemplo de cómo se reparte un pago"
     >
       <div ref={host} className={s.splitStage}>
-        <Escena host={host} />
+        <Scene host={host} />
       </div>
       <p className="sr-only">
-        Te pagaron {DATOS.total}: tuya {DATOS.tuya}, planilla {DATOS.planilla},
-        para la DIAN {DATOS.dian} y meta {DATOS.meta}.
+        {`Te pagaron ${VIEW_MODEL.total}: tuya ${VIEW_MODEL["tuya"]}, planilla ${VIEW_MODEL["planilla"]}, para la DIAN ${VIEW_MODEL.dian} y meta ${VIEW_MODEL.meta}.`}
       </p>
       <figcaption className={s.splitCaption}>
         La planilla sale de la norma 2026. Lo de la DIAN y la meta lo decides

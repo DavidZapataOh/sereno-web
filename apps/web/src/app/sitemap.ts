@@ -1,26 +1,25 @@
 import type { MetadataRoute } from "next";
 
-/** Mapa del sitio para Google Search Console y Bing. */
 export default function sitemap(): MetadataRoute.Sitemap {
   const base = "https://sereno.finance";
-  const hoy = new Date();
+  const today = new Date();
   return [
-    { url: base, lastModified: hoy, changeFrequency: "weekly", priority: 1 },
+    { url: base, lastModified: today, changeFrequency: "weekly", priority: 1 },
     {
       url: `${base}/medidor`,
-      lastModified: hoy,
+      lastModified: today,
       changeFrequency: "monthly",
       priority: 0.9,
     },
     {
       url: `${base}/calendario-tributario-2027`,
-      lastModified: hoy,
+      lastModified: today,
       changeFrequency: "weekly",
       priority: 0.9,
     },
     {
       url: `${base}/datos`,
-      lastModified: hoy,
+      lastModified: today,
       changeFrequency: "yearly",
       priority: 0.3,
     },

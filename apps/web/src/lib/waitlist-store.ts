@@ -17,11 +17,11 @@ export async function saveWaitlistEntry(
                set recordar_renta = lista_espera.recordar_renta or excluded.recordar_renta,
                    nit_digitos = coalesce(excluded.nit_digitos, lista_espera.nit_digitos),
                    aviso_version = case when excluded.recordar_renta then excluded.aviso_version else lista_espera.aviso_version end
-             returning id, (xmax = 0) as nuevo`) as {
+             returning id, (xmax = 0) as created`) as {
       id: string;
-      nuevo: boolean;
+      created: boolean;
     }[];
   const row = rows[0];
   if (!row) throw new Error("waitlist upsert returned no row");
-  return { id: String(row.id), created: row.nuevo };
+  return { id: String(row.id), created: row.created };
 }

@@ -69,14 +69,14 @@
 }
 
 .q[aria-pressed="true"] {
-  border-color: var(--farol-400);
+  border-color: var(--lantern-400);
   box-shadow:
     0 0 0 3px rgb(247 181 56 / 0.25),
     0 10px 24px -14px rgb(15 20 48 / 0.35);
 }
 
 .q[aria-pressed="true"] svg {
-  color: var(--farol-600);
+  color: var(--lantern-600);
 }
 
 .note {
@@ -88,7 +88,7 @@
 .phone {
   position: relative;
   justify-self: center;
-  /* cabe entero en una pantalla de portátil: alto máximo ~ 78% de la ventana */
+  /* fits whole on a laptop screen: max height ~78% of the viewport */
   inline-size: min(100%, 400px, calc(78svh * 440 / 860));
   aspect-ratio: 440 / 860;
 }

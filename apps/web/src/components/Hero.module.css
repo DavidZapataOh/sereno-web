@@ -1,4 +1,4 @@
-/* Hero medido contra .impeccable/mocks/decision2/a2.png (marco 1536 x 1024). --u = 1px del comp. */
+/* Measured against .impeccable/mocks/decision2/a2.png (1536 x 1024 frame). --u = 1 comp px. */
 .hero {
   --u: calc(min(100vw, 1920px) / 1536);
   position: relative;
@@ -6,18 +6,18 @@
   min-block-size: calc(1024 * var(--u));
   color: #fff;
   overflow: clip;
-  background: var(--hora-azul);
+  background: var(--blue-hour);
 }
 
 .sky {
   object-fit: cover;
   object-position: 50% 100%;
   z-index: -2;
-  /* el pueblo con luces queda justo encima de la banda que sube */
+  /* keeps the lit village just above the rising band */
   block-size: calc(100% - 90 * var(--u)) !important;
 }
 
-/* Sombra muy leve a la izquierda para que el texto blanco lea en cualquier recorte del cielo. */
+/* Faint shade on the left so white text reads on any crop of the sky. */
 .veil {
   position: absolute;
   inset: 0;
@@ -28,7 +28,7 @@
   pointer-events: none;
 }
 
-/* Logo Rive encima del SVG del menú; mismo tamaño que el lockup (669 x 256) */
+/* Rive logo over the menu SVG; same size as the lockup (669 x 256) */
 .logoRive {
   position: absolute;
   inset: 0;
@@ -41,8 +41,8 @@
   align-items: center;
   justify-content: center;
   border-radius: 999px;
-  background: var(--farol-400);
-  color: var(--noche-900);
+  background: var(--lantern-400);
+  color: var(--night-900);
   font-weight: 600;
   text-decoration: none;
   white-space: nowrap;
@@ -56,7 +56,7 @@
 }
 
 .cta:hover {
-  background: var(--farol-300);
+  background: var(--lantern-300);
   transform: translateY(-1px);
   box-shadow:
     0 1px 0 rgb(255 255 255 / 0.5) inset,
@@ -67,7 +67,7 @@
   transform: translateY(0);
 }
 
-/* ---------- Contenido ---------- */
+/* ---------- Content ---------- */
 .inner {
   position: relative;
   display: grid;
@@ -128,7 +128,7 @@
   text-decoration-thickness: 2.5px;
 }
 
-/* ---------- Tarjetas en órbita ---------- */
+/* ---------- Orbiting cards ---------- */
 .stack {
   position: relative;
   inline-size: calc(640 * var(--u));
@@ -195,7 +195,7 @@
   border: 1px solid rgb(15 20 48 / 0.08);
 }
 
-.cardPlanilla {
+.cardContribution {
   inset-inline-start: calc(5 * var(--u));
   inset-block-start: calc(60 * var(--u));
   inline-size: calc(450 * var(--u));
@@ -218,7 +218,7 @@
   color: var(--ink-2);
 }
 
-.cardTope {
+.cardThreshold {
   inset-inline-start: calc(100 * var(--u));
   inset-block-start: calc(267 * var(--u));
   padding-block: calc(18 * var(--u)) calc(20 * var(--u));
@@ -244,7 +244,7 @@
   display: block;
   block-size: 100%;
   border-radius: inherit;
-  background: linear-gradient(90deg, #36c79c, var(--agua));
+  background: linear-gradient(90deg, #36c79c, var(--water));
 }
 
 .pct {
@@ -252,30 +252,30 @@
   font-weight: 700;
 }
 
-.faltan {
+.remaining {
   margin-block-start: calc(12 * var(--u));
   font-size: calc(22 * var(--u));
   color: var(--ink-2);
 }
 
-.cardFuente {
+.cardSource {
   inset-inline-start: calc(228 * var(--u));
   inset-block-start: calc(445 * var(--u));
   inline-size: calc(399 * var(--u));
   padding-block: calc(20 * var(--u));
 }
 
-.cardFuente .cardTitle {
+.cardSource .cardTitle {
   font-size: calc(21 * var(--u));
 }
 
-.fuente {
+.source {
   margin-block-start: calc(6 * var(--u));
   font-size: calc(21 * var(--u));
   color: var(--ink-2);
 }
 
-/* ---------- Capa Rive: reemplaza tarjetas y órbita HTML cuando está lista ---------- */
+/* ---------- Rive layer: replaces the HTML cards and orbit once ready ---------- */
 .riveLayer {
   position: absolute;
   inset-inline-start: calc(-24 * var(--u));
@@ -305,7 +305,7 @@
   pointer-events: none;
 }
 
-/* ---------- Entrada: el titular pinta en el primer frame; el resto se asienta ---------- */
+/* ---------- Entrance: the headline paints on the first frame; the rest settles ---------- */
 @media (prefers-reduced-motion: no-preference) {
   .sub,
   .actions,
@@ -319,13 +319,13 @@
   .actions {
     animation-delay: 140ms;
   }
-  .cardPlanilla {
+  .cardContribution {
     animation-delay: 220ms;
   }
-  .cardTope {
+  .cardThreshold {
     animation-delay: 320ms;
   }
-  .cardFuente {
+  .cardSource {
     animation-delay: 420ms;
   }
   .orbit {
@@ -363,7 +363,7 @@
   }
 }
 
-/* ---------- Móvil y tablet ---------- */
+/* ---------- Mobile and tablet ---------- */
 @media (max-width: 900px) {
   .hero {
     --u: 1px;
@@ -429,16 +429,16 @@
     inline-size: auto;
     padding: 18px 20px;
   }
-  .cardTope {
+  .cardThreshold {
     margin-inline-start: 8%;
   }
-  .cardFuente {
+  .cardSource {
     margin-inline-start: 16%;
   }
   .cardTitle {
     font-size: 1rem;
   }
-  .cardFuente .cardTitle {
+  .cardSource .cardTitle {
     font-size: 0.95rem;
   }
   .chip {
@@ -449,7 +449,7 @@
     font-size: 2.4rem;
   }
   .breakdown,
-  .fuente {
+  .source {
     font-size: 0.9rem;
     white-space: normal;
   }
@@ -457,7 +457,7 @@
     block-size: 14px;
   }
   .pct,
-  .faltan {
+  .remaining {
     font-size: 1rem;
   }
 }

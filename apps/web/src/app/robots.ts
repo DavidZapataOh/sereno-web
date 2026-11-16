@@ -1,6 +1,6 @@
 import type { MetadataRoute } from "next";
 
-/** Todo el sitio es público; la medición (/ingest) y la API no se indexan. */
+/** The whole site is public; analytics (/ingest) and the API are not indexed. */
 export default function robots(): MetadataRoute.Robots {
   return {
     rules: { userAgent: "*", allow: "/", disallow: ["/api/", "/ingest/"] },

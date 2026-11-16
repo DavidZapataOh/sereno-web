@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Figtree } from "next/font/google";
 import { SpeedInsights } from "@vercel/speed-insights/next";
-import { Analitica } from "@/components/Analitica";
+import { AnalyticsLoader } from "@/components/AnalyticsLoader";
 import "./globals.css";
 
 const figtree = Figtree({
@@ -40,14 +40,14 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="es-CO" className={figtree.variable} suppressHydrationWarning>
       <body>
-        {/* Antes de pintar: si el equipo puede con la capa rica, las tarjetas HTML esperan a Rive. */}
+        {/* Before first paint: on capable devices the HTML cards wait for Rive. */}
         <script
           dangerouslySetInnerHTML={{
             __html: `try{var m=matchMedia,n=navigator,c=n.connection||{};if(!m('(prefers-reduced-motion: reduce)').matches&&!m('(max-width: 900px)').matches&&!c.saveData&&(n.hardwareConcurrency||4)>=4&&(n.deviceMemory||4)>=4)document.documentElement.classList.add('rive-pending')}catch(e){}`,
           }}
         />
         {children}
-        <Analitica />
+        <AnalyticsLoader />
         <SpeedInsights />
       </body>
     </html>

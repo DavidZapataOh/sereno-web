@@ -8,12 +8,12 @@ import {
   Alignment,
   RuntimeLoader,
 } from "@rive-app/react-canvas";
-import { equipoCapaz } from "@/lib/capaz";
+import { isCapableDevice } from "@/lib/device-capability";
 import s from "./Hero.module.css";
 
 RuntimeLoader.setWasmUrl("/rive/rive.wasm");
 
-function Escena({ onReady }: { onReady: () => void }) {
+function Scene({ onReady }: { onReady: () => void }) {
   const { rive, RiveComponent } = useRive({
     src: "/rive/sereno.riv",
     artboard: "Logo",
@@ -22,19 +22,19 @@ function Escena({ onReady }: { onReady: () => void }) {
     autoBind: true,
     layout: new Layout({ fit: Fit.Contain, alignment: Alignment.CenterLeft }),
   });
-  const iniciado = useRef(false);
-  const avisar = useRef(onReady);
+  const started = useRef(false);
+  const notify = useRef(onReady);
   useEffect(() => {
-    avisar.current = onReady;
+    notify.current = onReady;
   }, [onReady]);
 
   useEffect(() => {
-    if (!rive || iniciado.current) return;
-    iniciado.current = true;
+    if (!rive || started.current) return;
+    started.current = true;
     let t = 0;
     const raf = requestAnimationFrame(() =>
       requestAnimationFrame(() => {
-        avisar.current();
+        notify.current();
         t = window.setTimeout(() => rive.play(), 80);
       }),
     );
@@ -47,24 +47,24 @@ function Escena({ onReady }: { onReady: () => void }) {
   return <RiveComponent className={s.riveCanvas} aria-hidden="true" />;
 }
 
-/** Logo animado: las dos lunas se juntan en la S. El SVG queda debajo como respaldo y para lectores de pantalla. */
+/** Animated logo: the two moons join into the S. The SVG stays underneath as the fallback and for screen readers. */
 export function LogoRive() {
-  const [montar, setMontar] = useState(false);
-  const [lista, setLista] = useState(false);
+  const [mount, setMount] = useState(false);
+  const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    const id = requestAnimationFrame(() => setMontar(equipoCapaz()));
+    const id = requestAnimationFrame(() => setMount(isCapableDevice()));
     return () => cancelAnimationFrame(id);
   }, []);
 
   useEffect(() => {
-    if (lista) document.documentElement.classList.add("logo-ready");
-  }, [lista]);
+    if (ready) document.documentElement.classList.add("logo-ready");
+  }, [ready]);
 
-  if (!montar) return null;
+  if (!mount) return null;
   return (
-    <span className={`${s.logoRive} ${lista ? s.riveOn : ""}`}>
-      <Escena onReady={() => setLista(true)} />
+    <span className={`${s.logoRive} ${ready ? s.riveOn : ""}`}>
+      <Scene onReady={() => setReady(true)} />
     </span>
   );
 }

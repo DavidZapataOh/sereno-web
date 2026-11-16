@@ -5,7 +5,7 @@ import { Nav } from "./Nav";
 import { SAMPLE, UVT_2026, formatCop, formatPercent } from "@/lib/tax-rules";
 import s from "./Hero.module.css";
 
-const { contribution: p, threshold: tope } = SAMPLE;
+const { contribution: p, threshold } = SAMPLE;
 
 export function Hero() {
   return (
@@ -22,7 +22,7 @@ export function Hero() {
       />
       <div className={s.veil} aria-hidden="true" />
 
-      <Nav inicio />
+      <Nav home />
 
       <div className={s.inner}>
         <div className={s.copy}>
@@ -58,7 +58,7 @@ export function Hero() {
             <ellipse cx="250" cy="285" rx="248" ry="283" pathLength="1000" />
           </svg>
 
-          <article className={`${s.card} ${s.cardPlanilla}`}>
+          <article className={`${s.card} ${s.cardContribution}`}>
             <header className={s.cardHead}>
               <h2 className={s.cardTitle}>Planilla de noviembre</h2>
               <span className={s.chip}>Ejemplo</span>
@@ -70,7 +70,7 @@ export function Hero() {
             </p>
           </article>
 
-          <article className={`${s.card} ${s.cardTope}`}>
+          <article className={`${s.card} ${s.cardThreshold}`}>
             <header className={s.cardHead}>
               <h2 className={s.cardTitle}>Tope DIAN 2026</h2>
               <span className={s.chip}>Ejemplo</span>
@@ -81,26 +81,28 @@ export function Hero() {
                 role="meter"
                 aria-valuemin={0}
                 aria-valuemax={100}
-                aria-valuenow={Math.round(tope.progress * 100)}
+                aria-valuenow={Math.round(threshold.progress * 100)}
                 aria-label="Avance hacia el tope de ingresos para declarar"
               >
-                <span style={{ inlineSize: formatPercent(tope.progress) }} />
+                <span
+                  style={{ inlineSize: formatPercent(threshold.progress) }}
+                />
               </div>
               <span className={`${s.pct} num`}>
-                {formatPercent(tope.progress)}
+                {formatPercent(threshold.progress)}
               </span>
             </div>
-            <p className={`${s.faltan} num`}>
-              Te faltan {formatCop(tope.remaining)}
+            <p className={`${s.remaining} num`}>
+              Te faltan {formatCop(threshold.remaining)}
             </p>
           </article>
 
-          <article className={`${s.card} ${s.cardFuente}`}>
+          <article className={`${s.card} ${s.cardSource}`}>
             <header className={s.cardHead}>
               <h2 className={s.cardTitle}>Cada cifra, con su fuente</h2>
               <span className={s.chip}>Ejemplo</span>
             </header>
-            <p className={`${s.fuente} num`}>
+            <p className={`${s.source} num`}>
               UVT 2026 = {formatCop(UVT_2026)}
             </p>
           </article>

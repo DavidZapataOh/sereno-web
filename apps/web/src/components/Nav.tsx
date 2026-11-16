@@ -4,31 +4,31 @@ import { LogoRive } from "./LogoRive";
 import s from "./Nav.module.css";
 
 type NavProps = {
-  /** "cielo": texto blanco sobre el cielo (portada, medidor). "claro": texto noche sobre niebla. */
-  tono?: "cielo" | "claro";
-  /** En la portada los enlaces bajan a la sección y el logo se anima con Rive. */
-  inicio?: boolean;
+  /** "sky": white text over the sky (home, meter). "light": night text over mist. */
+  tone?: "sky" | "light";
+  /** On the home page links scroll to the section and the logo animates with Rive. */
+  home?: boolean;
   className?: string;
-  /** Botón de la derecha. Por defecto lleva al medidor; en el medidor, a la lista de espera. */
-  cta?: "medidor" | "lista";
+  /** Right-hand button: the meter by default; on the meter page, the waitlist. */
+  cta?: "meter" | "waitlist";
 };
 
-/** Menú principal, el mismo en todas las páginas. */
+/** Main menu, the same on every page. */
 export function Nav({
-  tono = "cielo",
-  inicio = false,
+  tone = "sky",
+  home = false,
   className = "",
-  cta = "medidor",
+  cta = "meter",
 }: NavProps) {
-  const base = inicio ? "" : "/";
+  const base = home ? "" : "/";
   return (
-    <nav className={`${s.nav} ${s[tono]} ${className}`} aria-label="Principal">
+    <nav className={`${s.nav} ${s[tone]} ${className}`} aria-label="Principal">
       <Link href="/" className={s.brand} aria-label="Sereno, inicio">
         <Logo
-          className={`${s.logo} ${inicio ? s.logoAnim : ""}`}
-          wordmark={tono === "cielo" ? "#fff" : "var(--noche-900)"}
+          className={`${s.logo} ${home ? s.logoAnim : ""}`}
+          wordmark={tone === "sky" ? "#fff" : "var(--night-900)"}
         />
-        {inicio && <LogoRive />}
+        {home && <LogoRive />}
       </Link>
       <ul className={s.links}>
         <li>
@@ -44,7 +44,7 @@ export function Nav({
           <Link href={`${base}#preguntas`}>Preguntas</Link>
         </li>
       </ul>
-      {cta === "lista" ? (
+      {cta === "waitlist" ? (
         <Link className={s.cta} href="/#avisame">
           Avísame cuando abra
         </Link>

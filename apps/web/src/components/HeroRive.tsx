@@ -9,52 +9,52 @@ import {
   RuntimeLoader,
 } from "@rive-app/react-canvas";
 import { SAMPLE, UVT_2026, formatCop, formatPercent } from "@/lib/tax-rules";
-import { equipoCapaz } from "@/lib/capaz";
+import { isCapableDevice } from "@/lib/device-capability";
 import s from "./Hero.module.css";
 
 RuntimeLoader.setWasmUrl("/rive/rive.wasm");
 
-const { contribution: p, threshold: tope } = SAMPLE;
+const { contribution: p, threshold } = SAMPLE;
 
-/** Valores que la escena muestra: salen de la norma, nunca escritos a mano en el .riv. */
-const DATOS: Record<string, string> = {
-  planilla: formatCop(p.total),
-  desglose: `Salud ${formatCop(p.health)} · Pensión ${formatCop(p.pension)} · ARL ${formatCop(p.arl)}`,
-  avanceTexto: formatPercent(tope.progress),
-  faltan: `Te faltan ${formatCop(tope.remaining)}`,
-  fuente: `UVT 2026 = ${formatCop(UVT_2026)}`,
+/** Values the scene shows: computed from the tax rules, never typed into the .riv. */
+const VIEW_MODEL: Record<string, string> = {
+  ["planilla"]: formatCop(p.total),
+  ["desglose"]: `Salud ${formatCop(p.health)} · Pensión ${formatCop(p.pension)} · ARL ${formatCop(p.arl)}`,
+  ["avanceTexto"]: formatPercent(threshold.progress),
+  ["faltan"]: `Te faltan ${formatCop(threshold.remaining)}`,
+  ["fuente"]: `UVT 2026 = ${formatCop(UVT_2026)}`,
 };
 
-function Escena({ onReady }: { onReady: () => void }) {
+function Scene({ onReady }: { onReady: () => void }) {
   const { rive, RiveComponent } = useRive({
     src: "/rive/sereno.riv",
     artboard: "Hero",
     stateMachine: "Hero",
-    // En pausa: la entrada arranca cuando el hilo principal ya está libre, así no salta cuadros.
+    // Paused so the entrance starts once the main thread is free and does not drop frames.
     autoplay: false,
     autoBind: true,
     layout: new Layout({ fit: Fit.Contain, alignment: Alignment.TopLeft }),
   });
-  const iniciado = useRef(false);
-  const avisar = useRef(onReady);
+  const started = useRef(false);
+  const notify = useRef(onReady);
   useEffect(() => {
-    avisar.current = onReady;
+    notify.current = onReady;
   }, [onReady]);
 
   useEffect(() => {
     const vmi = rive?.viewModelInstance;
-    if (!rive || !vmi || iniciado.current) return;
-    iniciado.current = true;
-    for (const [k, v] of Object.entries(DATOS)) {
+    if (!rive || !vmi || started.current) return;
+    started.current = true;
+    for (const [k, v] of Object.entries(VIEW_MODEL)) {
       const prop = vmi.string(k);
       if (prop) prop.value = v;
     }
-    const avance = vmi.number("avance");
-    if (avance) avance.value = tope.progress;
+    const progress = vmi.number("avance");
+    if (progress) progress.value = threshold.progress;
     let t = 0;
     const raf = requestAnimationFrame(() =>
       requestAnimationFrame(() => {
-        avisar.current();
+        notify.current();
         t = window.setTimeout(() => rive.play(), 120);
       }),
     );
@@ -67,18 +67,18 @@ function Escena({ onReady }: { onReady: () => void }) {
   return <RiveComponent className={s.riveCanvas} aria-hidden="true" />;
 }
 
-/** Monta la escena Rive encima de las tarjetas HTML y las reemplaza cuando está lista. */
+/** Mounts the Rive scene over the HTML cards and replaces them once it is ready. */
 export function HeroRive() {
-  const [montar, setMontar] = useState(false);
-  const [lista, setLista] = useState(false);
+  const [mount, setMount] = useState(false);
+  const [ready, setReady] = useState(false);
 
   useEffect(() => {
     const root = document.documentElement;
-    if (!equipoCapaz()) {
+    if (!isCapableDevice()) {
       root.classList.remove("rive-pending");
       return;
     }
-    // Si Rive no está listo a tiempo, vuelven las tarjetas HTML.
+    // If Rive is not ready in time, the HTML cards come back.
     const fallback = setTimeout(
       () => root.classList.remove("rive-pending"),
       3500,
@@ -86,20 +86,20 @@ export function HeroRive() {
     const w = window as Window & {
       requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number;
     };
-    const go = () => setMontar(true);
+    const go = () => setMount(true);
     if (w.requestIdleCallback) w.requestIdleCallback(go, { timeout: 600 });
     else setTimeout(go, 200);
     return () => clearTimeout(fallback);
   }, []);
 
   useEffect(() => {
-    if (lista) document.documentElement.classList.add("rive-ready");
-  }, [lista]);
+    if (ready) document.documentElement.classList.add("rive-ready");
+  }, [ready]);
 
-  if (!montar) return null;
+  if (!mount) return null;
   return (
-    <div className={`${s.riveLayer} ${lista ? s.riveOn : ""}`}>
-      <Escena onReady={() => setLista(true)} />
+    <div className={`${s.riveLayer} ${ready ? s.riveOn : ""}`}>
+      <Scene onReady={() => setReady(true)} />
     </div>
   );
 }

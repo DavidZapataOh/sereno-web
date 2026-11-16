@@ -4,49 +4,49 @@ import Link from "next/link";
 import sky from "../../../assets/plates/sky-v2-2560.webp";
 import { Nav } from "@/components/Nav";
 import { Footer } from "@/components/Footer";
-import { BuscadorFecha } from "@/components/BuscadorFecha";
+import { DeadlineFinder } from "@/components/DeadlineFinder";
 import {
   formatShortDate,
   formatLongDate,
   incomeTaxDeadlines,
 } from "@/lib/tax-calendar";
 import { UVT_2026, formatCop } from "@/lib/tax-rules";
-import s from "./calendario.module.css";
+import s from "./tax-calendar.module.css";
 
-const ANIO = 2027;
-const PLAZOS = incomeTaxDeadlines(ANIO);
-const PRIMERA = PLAZOS[0].date;
-const ULTIMA = PLAZOS[PLAZOS.length - 1].date;
-const ACTUALIZADO = "16 de noviembre de 2026";
+const YEAR = 2027;
+const DEADLINES = incomeTaxDeadlines(YEAR);
+const FIRST = DEADLINES[0].date;
+const LAST = DEADLINES[DEADLINES.length - 1].date;
+const UPDATED = "16 de noviembre de 2026";
 
-/** Topes para declarar en 2027: se miden con la UVT del año gravable 2026. */
-const TOPES = [
-  { que: "Ingresos brutos del 2026", uvt: 1_400 },
-  { que: "Patrimonio bruto al 31 de diciembre de 2026", uvt: 4_500 },
-  { que: "Compras y consumos con tarjeta de crédito en 2026", uvt: 1_400 },
-  { que: "Compras y consumos totales en 2026", uvt: 1_400 },
-  { que: "Consignaciones, depósitos o inversiones en 2026", uvt: 1_400 },
+/** Filing thresholds for 2027, measured with the UVT of tax year 2026. */
+const THRESHOLDS = [
+  { what: "Ingresos brutos del 2026", uvt: 1_400 },
+  { what: "Patrimonio bruto al 31 de diciembre de 2026", uvt: 4_500 },
+  { what: "Compras y consumos con tarjeta de crédito en 2026", uvt: 1_400 },
+  { what: "Compras y consumos totales en 2026", uvt: 1_400 },
+  { what: "Consignaciones, depósitos o inversiones en 2026", uvt: 1_400 },
 ];
 
-const MESES = [
+const MONTHS = [
   {
-    nombre: "Agosto",
-    filas: PLAZOS.filter((p) => p.date.getUTCMonth() === 7),
+    name: "Agosto",
+    rows: DEADLINES.filter((p) => p.date.getUTCMonth() === 7),
   },
   {
-    nombre: "Septiembre",
-    filas: PLAZOS.filter((p) => p.date.getUTCMonth() === 8),
+    name: "Septiembre",
+    rows: DEADLINES.filter((p) => p.date.getUTCMonth() === 8),
   },
   {
-    nombre: "Octubre",
-    filas: PLAZOS.filter((p) => p.date.getUTCMonth() === 9),
+    name: "Octubre",
+    rows: DEADLINES.filter((p) => p.date.getUTCMonth() === 9),
   },
 ];
 
 const FAQ = [
   {
     q: "¿Cuándo empieza y cuándo termina la temporada de renta 2027?",
-    a: `Para personas naturales va del ${formatLongDate(PRIMERA)} al ${formatLongDate(ULTIMA)}. Cada persona tiene un solo día límite, según los dos últimos dígitos de su NIT.`,
+    a: `Para personas naturales va del ${formatLongDate(FIRST)} al ${formatLongDate(LAST)}. Cada persona tiene un solo día límite, según los dos últimos dígitos de su NIT.`,
   },
   {
     q: "¿Cuál es mi NIT si soy persona natural?",
@@ -73,18 +73,18 @@ const FAQ = [
 export const metadata: Metadata = {
   title:
     "Calendario tributario 2027: fechas para declarar renta por NIT · Sereno",
-  description: `Fechas de la declaración de renta 2027 para personas naturales según los dos últimos dígitos de tu NIT: del ${formatShortDate(PRIMERA)} al ${formatShortDate(ULTIMA)} de 2027. Calculadas con el Decreto 2229 de 2023, con recordatorio gratis por WhatsApp.`,
+  description: `Fechas de la declaración de renta 2027 para personas naturales según los dos últimos dígitos de tu NIT: del ${formatShortDate(FIRST)} al ${formatShortDate(LAST)} de 2027. Calculadas con el Decreto 2229 de 2023, con recordatorio gratis por WhatsApp.`,
   alternates: { canonical: "/calendario-tributario-2027" },
   openGraph: {
     title: "Calendario tributario 2027: ¿cuándo declaras renta?",
-    description: `Del ${formatShortDate(PRIMERA)} al ${formatShortDate(ULTIMA)} de 2027, según los dos últimos dígitos de tu NIT.`,
+    description: `Del ${formatShortDate(FIRST)} al ${formatShortDate(LAST)} de 2027, según los dos últimos dígitos de tu NIT.`,
     url: "/calendario-tributario-2027",
   },
 };
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 
-export default function CalendarioPage() {
+export default function TaxCalendarPage() {
   const jsonLd = {
     "@context": "https://schema.org",
     "@graph": [
@@ -110,7 +110,7 @@ export default function CalendarioPage() {
         },
         isBasedOn:
           "https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=227310",
-        temporalCoverage: `${iso(PRIMERA)}/${iso(ULTIMA)}`,
+        temporalCoverage: `${iso(FIRST)}/${iso(LAST)}`,
         spatialCoverage: "Colombia",
       },
     ],
@@ -134,15 +134,15 @@ export default function CalendarioPage() {
           Calendario tributario 2027: tu fecha para declarar renta
         </h1>
         <p className={s.sub}>
-          Del {formatShortDate(PRIMERA)} al {formatShortDate(ULTIMA)} de 2027,
-          según los dos últimos dígitos de tu NIT.
+          Del {formatShortDate(FIRST)} al {formatShortDate(LAST)} de 2027, según
+          los dos últimos dígitos de tu NIT.
         </p>
       </header>
 
       <main className={s.main}>
-        <BuscadorFecha />
+        <DeadlineFinder />
 
-        <section className={s.seccion} aria-labelledby="topes">
+        <section className={s.section} aria-labelledby="topes">
           <h2 id="topes" className={s.h2}>
             ¿Te toca declarar en 2027?
           </h2>
@@ -150,10 +150,10 @@ export default function CalendarioPage() {
             Te toca si en 2026 superaste <strong>cualquiera</strong> de estos
             topes. Se miden con la UVT de 2026 ({formatCop(UVT_2026)}).
           </p>
-          <ul className={s.topes}>
-            {TOPES.map((t) => (
-              <li key={t.que}>
-                <span>{t.que}</span>
+          <ul className={s.thresholds}>
+            {THRESHOLDS.map((t) => (
+              <li key={t.what}>
+                <span>{t.what}</span>
                 <strong className="num">{formatCop(t.uvt * UVT_2026)}</strong>
                 <small className="num">
                   {t.uvt.toLocaleString("es-CO")} UVT
@@ -161,14 +161,14 @@ export default function CalendarioPage() {
               </li>
             ))}
           </ul>
-          <p className={s.nota}>
+          <p className={s.note}>
             Si no estás seguro, el{" "}
             <Link href="/medidor">medidor gratis de Sereno</Link> te dice cuánto
             te falta para el tope de ingresos.
           </p>
         </section>
 
-        <section className={s.seccion} aria-labelledby="tabla">
+        <section className={s.section} aria-labelledby="tabla">
           <h2 id="tabla" className={s.h2}>
             Todas las fechas de renta 2027
           </h2>
@@ -176,10 +176,10 @@ export default function CalendarioPage() {
             Busca los dos últimos dígitos de tu NIT. La fecha es el último día
             para presentar y pagar.
           </p>
-          <div className={s.meses}>
-            {MESES.map((m) => (
-              <table key={m.nombre} className={s.tabla}>
-                <caption>{m.nombre} de 2027</caption>
+          <div className={s.months}>
+            {MONTHS.map((m) => (
+              <table key={m.name} className={s.table}>
+                <caption>{m.name} de 2027</caption>
                 <thead>
                   <tr>
                     <th scope="col">Dígitos</th>
@@ -187,7 +187,7 @@ export default function CalendarioPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {m.filas.map((f) => (
+                  {m.rows.map((f) => (
                     <tr key={f.from}>
                       <td className="num">
                         {f.from} y {f.to}
@@ -201,11 +201,11 @@ export default function CalendarioPage() {
           </div>
         </section>
 
-        <section className={s.seccion} aria-labelledby="fuente">
+        <section className={s.section} aria-labelledby="fuente">
           <h2 id="fuente" className={s.h2}>
             De dónde salen estas fechas
           </h2>
-          <p className={s.texto}>
+          <p className={s.text}>
             El{" "}
             <a
               href="https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=227310"
@@ -226,12 +226,12 @@ export default function CalendarioPage() {
             >
               DIAN
             </a>
-            . Actualizado el {ACTUALIZADO}. Si la DIAN o el Gobierno cambian
-            algo, lo actualizamos el mismo día.
+            . Actualizado el {UPDATED}. Si la DIAN o el Gobierno cambian algo,
+            lo actualizamos el mismo día.
           </p>
         </section>
 
-        <section className={s.seccion} aria-labelledby="preguntas-cal">
+        <section className={s.section} aria-labelledby="preguntas-cal">
           <h2 id="preguntas-cal" className={s.h2}>
             Preguntas frecuentes
           </h2>

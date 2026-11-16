@@ -1,39 +1,44 @@
 import { SAMPLE, formatCop } from "@/lib/tax-rules";
 import s from "./Sections.module.css";
 
-/** Reparto de un pago. Planilla calculada con la norma; DIAN y meta son decisiones de ejemplo del usuario. */
-const APARTADO_DIAN = 300_000;
-const META = 300_000;
-const planilla = SAMPLE.contribution.total;
-const tuya = SAMPLE.income - planilla - APARTADO_DIAN - META;
+// The contribution comes from the tax rules; the tax set-aside and the goal are sample user choices.
+const TAX_SET_ASIDE = 300_000;
+const GOAL = 300_000;
+const contribution = SAMPLE.contribution.total;
+const yours = SAMPLE.income - contribution - TAX_SET_ASIDE - GOAL;
 
-/** Reparto de ejemplo, compartido con la versión Rive. */
-export const REPARTO = { tuya, planilla, dian: APARTADO_DIAN, meta: META };
+/** Sample payment split, shared with the Rive version. */
+export const PAYMENT_SPLIT = {
+  yours,
+  contribution,
+  tax: TAX_SET_ASIDE,
+  goal: GOAL,
+};
 
-const PARTES = [
+const PARTS = [
   {
-    id: "tuya",
+    id: "yours",
     label: "Tuya, para vivir",
-    valor: tuya,
-    nota: "Lo que de verdad puedes gastar",
+    value: yours,
+    note: "Lo que de verdad puedes gastar",
   },
   {
-    id: "planilla",
+    id: "contribution",
     label: "Planilla",
-    valor: planilla,
-    nota: "Salud, pensión y ARL de este mes",
+    value: contribution,
+    note: "Salud, pensión y ARL de este mes",
   },
   {
-    id: "dian",
+    id: "tax",
     label: "Para la DIAN",
-    valor: APARTADO_DIAN,
-    nota: "Lo que decides apartar para la renta",
+    value: TAX_SET_ASIDE,
+    note: "Lo que decides apartar para la renta",
   },
   {
-    id: "meta",
+    id: "goal",
     label: "Meta: moto",
-    valor: META,
-    nota: "Plata con nombre, que no se esfuma",
+    value: GOAL,
+    note: "Plata con nombre, que no se esfuma",
   },
 ] as const;
 
@@ -49,26 +54,26 @@ export function Split() {
       <div
         className={s.splitBar}
         role="img"
-        aria-label={PARTES.map((p) => `${p.label} ${formatCop(p.valor)}`).join(
+        aria-label={PARTS.map((p) => `${p.label} ${formatCop(p.value)}`).join(
           ", ",
         )}
       >
-        {PARTES.map((p) => (
+        {PARTS.map((p) => (
           <span
             key={p.id}
             className={`${s.seg} ${s[`seg_${p.id}`]}`}
-            style={{ flexGrow: p.valor }}
+            style={{ flexGrow: p.value }}
           />
         ))}
       </div>
 
       <ul className={s.splitLegend}>
-        {PARTES.map((p) => (
+        {PARTS.map((p) => (
           <li key={p.id} className={s[`leg_${p.id}`]}>
             <span className={s.dot} aria-hidden="true" />
             <span className={s.legLabel}>{p.label}</span>
-            <span className={`${s.legValue} num`}>{formatCop(p.valor)}</span>
-            <span className={s.legNote}>{p.nota}</span>
+            <span className={`${s.legValue} num`}>{formatCop(p.value)}</span>
+            <span className={s.legNote}>{p.note}</span>
           </li>
         ))}
       </ul>

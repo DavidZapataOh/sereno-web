@@ -2,22 +2,22 @@ import Image from "next/image";
 import night from "../../assets/plates/night-2560.webp";
 import { Hero } from "@/components/Hero";
 import { SplitRive } from "@/components/SplitRive";
-import { Perfiles } from "@/components/Perfiles";
-import { Conversacion } from "@/components/Conversacion";
-import { Medidor } from "@/components/Medidor";
+import { Profiles } from "@/components/Profiles";
+import { Conversation } from "@/components/Conversation";
+import { ThresholdMeter } from "@/components/ThresholdMeter";
 import { WaitlistForm } from "@/components/WaitlistForm";
 import { Footer } from "@/components/Footer";
 import { SAMPLE, formatCop } from "@/lib/tax-rules";
 import s from "@/components/Sections.module.css";
 
-const PRECIOS = {
-  mensual: 39_900,
-  anual: 299_000,
-  fundador: 249_000,
+const PRICES = {
+  monthly: 39_900,
+  yearly: 299_000,
+  founder: 249_000,
 };
 
-/** Lo que recibe quien paga. Solo promesas del producto definido en SERENO.md. */
-const INCLUYE = [
+/** What paying users get. Only promises of the product defined in SERENO.md. */
+const INCLUDES = [
   "Tu planilla calculada cada vez que te pagan",
   "Cuánto apartar para la DIAN y un aviso antes de cada fecha",
   "Cuánto te ganaste de verdad, separado de lo de tu negocio",
@@ -61,7 +61,7 @@ export default function Home() {
     <>
       <Hero />
       <main id="contenido">
-        {/* 2 · El dolor y el reparto */}
+        {/* 2 · The pain and the split */}
         <section className={s.bandFirst} aria-labelledby="dolor">
           <h2 id="dolor" className={s.h2}>
             Sabes cuánto te pagan. ¿Sabes cuánto es tuyo?
@@ -76,7 +76,7 @@ export default function Home() {
           <SplitRive />
         </section>
 
-        {/* 3 · ¿Cómo te pagan? */}
+        {/* 3 · How you get paid */}
         <section className={s.section} aria-labelledby="perfiles">
           <div className={s.twoCol}>
             <div>
@@ -88,14 +88,14 @@ export default function Home() {
                 tiene una pregunta distinta.
               </p>
             </div>
-            <Perfiles />
+            <Profiles />
           </div>
         </section>
 
-        {/* 4 · Tres pasos */}
+        {/* 4 · Three steps */}
         <section
           id="como-funciona"
-          className={s.sectionPeri}
+          className={s.sectionPeriwinkle}
           aria-labelledby="pasos"
         >
           <h2 id="pasos" className={s.h2}>
@@ -136,13 +136,13 @@ export default function Home() {
           </ol>
         </section>
 
-        {/* 5 · Así te contesta Sereno (Rive) */}
+        {/* 5 · How Sereno answers (Rive) */}
         <section className={s.section} aria-labelledby="contesta">
-          <Conversacion titleId="contesta" />
+          <Conversation titleId="contesta" />
         </section>
 
-        {/* 6 · Medidor */}
-        <section className={s.sectionMedidor} aria-labelledby="medidor">
+        {/* 6 · Meter */}
+        <section className={s.sectionMeter} aria-labelledby="medidor">
           <div className={s.twoCol}>
             <div>
               <h2 id="medidor" className={s.h2Left}>
@@ -153,11 +153,11 @@ export default function Home() {
                 tu celular: no guardamos nada.
               </p>
             </div>
-            <Medidor />
+            <ThresholdMeter />
           </div>
         </section>
 
-        {/* 9 · Precio */}
+        {/* 9 · Pricing */}
         <section id="precio" className={s.section} aria-labelledby="precio-t">
           <h2 id="precio-t" className={s.h2}>
             Un precio, sin letra chica
@@ -180,7 +180,7 @@ export default function Home() {
             <article className={s.price}>
               <h3>Mensual</h3>
               <p className={`${s.priceN} num`}>
-                {formatCop(PRECIOS.mensual)}
+                {formatCop(PRICES.monthly)}
                 <small> / mes</small>
               </p>
               <p className={s.priceNote}>
@@ -190,17 +190,17 @@ export default function Home() {
             <article className={`${s.price} ${s.priceMain}`}>
               <h3>Anual</h3>
               <p className={`${s.priceN} num`}>
-                {formatCop(PRECIOS.anual)}
+                {formatCop(PRICES.yearly)}
                 <small> / año</small>
               </p>
               <p className={`${s.priceNote} num`}>
-                Equivale a {formatCop(PRECIOS.anual / 12)} al mes.
+                Equivale a {formatCop(PRICES.yearly / 12)} al mes.
               </p>
             </article>
             <article className={s.price}>
               <h3>Pase Fundador</h3>
               <p className={`${s.priceN} num`}>
-                {formatCop(PRECIOS.fundador)}
+                {formatCop(PRICES.founder)}
                 <small> / año</small>
               </p>
               <p className={s.priceNote}>
@@ -209,12 +209,12 @@ export default function Home() {
               </p>
             </article>
           </div>
-          <div className={s.incluye}>
-            <h3 className={s.incluyeT}>
+          <div className={s.includes}>
+            <h3 className={s.includesTitle}>
               Con el plan mensual, el anual o el Pase Fundador, Sereno te dice:
             </h3>
-            <ul className={s.incluyeList}>
-              {INCLUYE.map((item) => (
+            <ul className={s.includesList}>
+              {INCLUDES.map((item) => (
                 <li key={item}>
                   <svg viewBox="0 0 20 20" aria-hidden="true">
                     <path
@@ -238,8 +238,12 @@ export default function Home() {
           </p>
         </section>
 
-        {/* 10 · Preguntas */}
-        <section id="preguntas" className={s.sectionPeri} aria-labelledby="faq">
+        {/* 10 · FAQ */}
+        <section
+          id="preguntas"
+          className={s.sectionPeriwinkle}
+          aria-labelledby="faq"
+        >
           <h2 id="faq" className={s.h2}>
             Lo que todos preguntan
           </h2>
@@ -265,22 +269,22 @@ export default function Home() {
           </div>
         </section>
 
-        {/* 11 · Cierre de noche */}
-        <section id="avisame" className={s.cierre} aria-labelledby="cierre">
+        {/* 11 · Night closing */}
+        <section id="avisame" className={s.closing} aria-labelledby="cierre">
           <Image
             src={night}
             alt=""
             fill
             sizes="100vw"
             quality={75}
-            className={s.cierreSky}
+            className={s.closingSky}
             placeholder="blur"
           />
-          <div className={s.cierreInner}>
+          <div className={s.closingInner}>
             <h2 id="cierre" className={s.h2Light}>
               Si te viste aquí, empieza por un número.
             </h2>
-            <p className={s.cierreSub}>
+            <p className={s.closingSub}>
               Tu planilla y tu tope de la DIAN, gratis y sin registro.
             </p>
             <a className={s.ctaAmber} href="/medidor">

@@ -13,37 +13,40 @@ import {
 } from "@/lib/tax-rules";
 import s from "./Sections.module.css";
 
-const soloDigitos = (v: string) =>
+const digitsOnly = (v: string) =>
   Number(v.replace(/\D/g, "").slice(0, 10)) || 0;
 const fmt = new Intl.NumberFormat("es-CO");
 
-type Props = { completo?: boolean; inicial?: number };
+type Props = { full?: boolean; initialIncome?: number };
 
-/** Medidor de planilla y tope DIAN. En la landing es el teaser; en /medidor muestra el desglose completo. */
-export function Medidor({ completo = false, inicial = SAMPLE_INCOME }: Props) {
-  const [ingreso, setIngreso] = useState(inicial);
-  const tocado = useRef(false);
+/** Contribution and DIAN threshold meter: a teaser on the home page, the full breakdown on /medidor. */
+export function ThresholdMeter({
+  full = false,
+  initialIncome = SAMPLE_INCOME,
+}: Props) {
+  const [income, setIncome] = useState(initialIncome);
+  const touched = useRef(false);
 
-  // Resultado visto: 1,2 s después del último cambio, con el ingreso en rango.
+  // Result seen: 1.2 s after the last change, with an income entered.
   useEffect(() => {
-    if (!tocado.current || !ingreso) return;
+    if (!touched.current || !income) return;
     const id = setTimeout(
       () =>
         track("medidor_completed", {
-          income_band: incomeBand(ingreso),
-          full: completo,
+          income_band: incomeBand(income),
+          full,
         }),
       1200,
     );
     return () => clearTimeout(id);
-  }, [ingreso, completo]);
-  const p = useMemo(() => socialSecurityContribution(ingreso), [ingreso]);
-  const t = useMemo(() => filingThreshold(ingreso), [ingreso]);
-  const vacio = ingreso <= 0;
-  const bajoMinimo = !vacio && ingreso * 0.4 < SMMLV_2026;
+  }, [income, full]);
+  const p = useMemo(() => socialSecurityContribution(income), [income]);
+  const t = useMemo(() => filingThreshold(income), [income]);
+  const empty = income <= 0;
+  const belowMinimum = !empty && income * 0.4 < SMMLV_2026;
 
   return (
-    <div className={`${s.medidor} ${completo ? s.medidorCompleto : ""}`}>
+    <div className={`${s.meter} ${full ? s.meterFull : ""}`}>
       <label className={s.inputLabel} htmlFor="ingreso">
         ¿Cuánto te pagan al mes?
       </label>
@@ -54,14 +57,14 @@ export function Medidor({ completo = false, inicial = SAMPLE_INCOME }: Props) {
           inputMode="numeric"
           autoComplete="off"
           className={`${s.input} num`}
-          value={ingreso ? fmt.format(ingreso) : ""}
+          value={income ? fmt.format(income) : ""}
           placeholder="4.800.000"
           onChange={(e) => {
-            if (!tocado.current) {
-              tocado.current = true;
-              track("medidor_started", { full: completo });
+            if (!touched.current) {
+              touched.current = true;
+              track("medidor_started", { full });
             }
-            setIngreso(soloDigitos(e.target.value));
+            setIncome(digitsOnly(e.target.value));
           }}
           aria-describedby="ingreso-ayuda"
         />
@@ -71,7 +74,7 @@ export function Medidor({ completo = false, inicial = SAMPLE_INCOME }: Props) {
       </p>
 
       <div className={s.result} aria-live="polite" data-ph-mask>
-        {vacio ? (
+        {empty ? (
           <p className={s.empty}>
             Escribe cuánto te pagan y aquí aparece tu planilla.
           </p>
@@ -81,10 +84,10 @@ export function Medidor({ completo = false, inicial = SAMPLE_INCOME }: Props) {
               <span>Tu planilla del mes</span>
               <strong className="num">{formatCop(p.total)}</strong>
             </div>
-            {completo && (
+            {full && (
               <dl className={`${s.breakdownList} num`}>
                 <div>
-                  <dt>Base (IBC){bajoMinimo ? ", mínimo legal" : ", 40%"}</dt>
+                  <dt>Base (IBC){belowMinimum ? ", mínimo legal" : ", 40%"}</dt>
                   <dd>{formatCop(p.ibc)}</dd>
                 </div>
                 <div>
@@ -107,7 +110,7 @@ export function Medidor({ completo = false, inicial = SAMPLE_INCOME }: Props) {
                 </div>
               </dl>
             )}
-            <div className={s.topeBlock}>
+            <div className={s.thresholdBlock}>
               <div className={s.resultRow}>
                 <span>Tope DIAN 2026</span>
                 <strong className="num">{formatPercent(t.progress)}</strong>
@@ -115,7 +118,7 @@ export function Medidor({ completo = false, inicial = SAMPLE_INCOME }: Props) {
               <div className={s.meterLight} aria-hidden="true">
                 <span style={{ inlineSize: formatPercent(t.progress) }} />
               </div>
-              <p className={`${s.topeText} num`}>
+              <p className={`${s.thresholdText} num`}>
                 {t.exceeded
                   ? `Con ${formatCop(t.annualIncome)} en el año pasas el tope de ${formatCop(t.threshold)}: te toca declarar. Declarar no siempre es pagar.`
                   : `Si sigues así, en el año sumas ${formatCop(t.annualIncome)}. Te faltan ${formatCop(t.remaining)} para tener que declarar.`}
@@ -129,10 +132,10 @@ export function Medidor({ completo = false, inicial = SAMPLE_INCOME }: Props) {
         Estimación con la norma 2026: UVT {formatCop(UVT_2026)}, tope de 1.400
         UVT, base del 40% y ARL riesgo I.
       </p>
-      {!completo && (
+      {!full && (
         <a
           className={s.ctaAmber}
-          href={`/medidor?ingreso=${ingreso || SAMPLE_INCOME}`}
+          href={`/medidor?ingreso=${income || SAMPLE_INCOME}`}
         >
           Ver mi planilla completa
         </a>

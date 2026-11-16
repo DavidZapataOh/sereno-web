@@ -5,11 +5,11 @@ type LogoProps = {
   title?: string;
 };
 
-/** Sereno horizontal lockup (S de dos lunas + wordmark Figtree 600 en trazos). Fuente: brand/logo/final/sereno-horizontal.svg */
+/** Sereno horizontal lockup (two-moon S plus the Figtree 600 wordmark as outlines). Source: brand/logo/final/sereno-horizontal.svg */
 export function Logo({
   className,
   wordmark = "currentColor",
-  symbol = "var(--farol-400)",
+  symbol = "var(--lantern-400)",
   title = "Sereno",
 }: LogoProps) {
   return (
@@ -36,7 +36,7 @@ export function Logo({
 
 export function Symbol({
   className,
-  color = "var(--farol-400)",
+  color = "var(--lantern-400)",
   title = "Sereno",
 }: {
   className?: string;

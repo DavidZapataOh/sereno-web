@@ -2,17 +2,17 @@ import type { Metadata } from "next";
 import { Nav } from "@/components/Nav";
 import { Footer } from "@/components/Footer";
 import { PRIVACY_NOTICE_VERSION } from "@/lib/db";
-import s from "./datos.module.css";
+import s from "./privacy.module.css";
 
 export const metadata: Metadata = {
   title: "Cómo cuidamos tus datos · Sereno",
   description: "Aviso de privacidad de Sereno (Ley 1581 de 2012).",
 };
 
-export default function Datos() {
+export default function PrivacyPage() {
   return (
     <>
-      <Nav tono="claro" className={s.nav} />
+      <Nav tone="light" className={s.nav} />
       <main className={s.main}>
         <article className={s.doc}>
           <h1>Cómo cuidamos tus datos</h1>

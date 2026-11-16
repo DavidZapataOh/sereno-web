@@ -68,7 +68,7 @@ export function WaitlistForm({
 
   if (status === "done") {
     return (
-      <p className={s.avisameOk} role="status">
+      <p className={s.waitlistSuccess} role="status">
         {remind
           ? "Listo. Te escribimos por WhatsApp antes de tu fecha y cuando Sereno abra."
           : "Listo. Te escribimos por WhatsApp cuando abramos, una sola vez."}
@@ -77,13 +77,13 @@ export function WaitlistForm({
   }
 
   return (
-    <form className={s.avisame} onSubmit={submit} noValidate>
-      <label htmlFor={`${uid}-wa`} className={s.avisameLabel}>
+    <form className={s.waitlist} onSubmit={submit} noValidate>
+      <label htmlFor={`${uid}-wa`} className={s.waitlistLabel}>
         {remind
           ? "Recuérdame mi fecha por WhatsApp"
           : "Avísame por WhatsApp cuando abra"}
       </label>
-      <div className={s.avisameRow}>
+      <div className={s.waitlistRow}>
         <span className={s.prefix} aria-hidden="true">
           +57
         </span>
@@ -93,13 +93,13 @@ export function WaitlistForm({
           inputMode="tel"
           autoComplete="tel-national"
           placeholder="300 123 4567"
-          className={`${s.avisameInput} num`}
+          className={`${s.waitlistInput} num`}
           value={phone}
           onChange={(e) => setPhone(e.target.value)}
           aria-invalid={status === "error"}
           aria-describedby={`${uid}-nota ${uid}-error`}
         />
-        <button className={s.avisameBtn} disabled={status === "sending"}>
+        <button className={s.waitlistButton} disabled={status === "sending"}>
           {status === "sending"
             ? "Guardando…"
             : remind
@@ -107,7 +107,7 @@ export function WaitlistForm({
               : "Avisarme"}
         </button>
       </div>
-      <label className={s.avisameCheck}>
+      <label className={s.waitlistConsent}>
         <input
           type="checkbox"
           checked={consent}
@@ -120,12 +120,12 @@ export function WaitlistForm({
           <a href="/datos">aviso de privacidad</a>.
         </span>
       </label>
-      <p id={`${uid}-error`} className={s.avisameError} role="alert">
+      <p id={`${uid}-error`} className={s.waitlistError} role="alert">
         {error}
       </p>
       {/* Prettier would rewrite the space as {" "}, which splits the sentence into extra text nodes and shifts glyph rendering. */}
       {/* prettier-ignore */}
-      <p id={`${uid}-nota`} className={s.avisameNota}>
+      <p id={`${uid}-nota`} className={s.waitlistNote}>
         {remind ? "Te escribimos antes de tu fecha y cuando Sereno abra." : "Te escribimos una sola vez."} Para borrar tu número, escribe a datos@sereno.finance. Sereno nunca te pide claves, códigos ni que transfieras plata.
       </p>
     </form>

@@ -2,10 +2,10 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import sky from "../../../assets/plates/sky-v2-2560.webp";
 import { Nav } from "@/components/Nav";
-import { Medidor } from "@/components/Medidor";
+import { ThresholdMeter } from "@/components/ThresholdMeter";
 import { Footer } from "@/components/Footer";
 import { SAMPLE_INCOME } from "@/lib/tax-rules";
-import s from "./medidor.module.css";
+import s from "./meter.module.css";
 
 export const metadata: Metadata = {
   title: "¿Cuánto te toca de planilla y de DIAN? · Sereno",
@@ -13,12 +13,12 @@ export const metadata: Metadata = {
     "Calcula gratis tu planilla y qué tan cerca estás del tope para declarar, con la norma 2026. Sin registro.",
 };
 
-export default async function MedidorPage({
+export default async function MeterPage({
   searchParams,
 }: PageProps<"/medidor">) {
   const q = await searchParams;
-  const raw = Number(String(q.ingreso ?? "").replace(/\D/g, ""));
-  const inicial = raw > 0 && raw < 10_000_000_000 ? raw : SAMPLE_INCOME;
+  const raw = Number(String(q["ingreso"] ?? "").replace(/\D/g, ""));
+  const initialIncome = raw > 0 && raw < 10_000_000_000 ? raw : SAMPLE_INCOME;
   return (
     <>
       <header className={s.top}>
@@ -31,7 +31,7 @@ export default async function MedidorPage({
           className={s.sky}
           placeholder="blur"
         />
-        <Nav className={s.nav} cta="lista" />
+        <Nav className={s.nav} cta="waitlist" />
         <h1 className={s.h1}>¿Cuánto te toca de planilla y de DIAN?</h1>
         <ul className={s.chips}>
           <li>Sin registro</li>
@@ -40,8 +40,8 @@ export default async function MedidorPage({
         </ul>
       </header>
       <main className={s.main}>
-        <Medidor completo inicial={inicial} />
-        <p className={s.aviso}>
+        <ThresholdMeter full initialIncome={initialIncome} />
+        <p className={s.disclaimer}>
           Es una estimación para contratistas con base del 40% y ARL riesgo I.
           Tu planilla final la liquida tu operador de PILA con tus datos.
         </p>

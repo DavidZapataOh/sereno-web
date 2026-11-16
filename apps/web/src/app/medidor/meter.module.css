@@ -8,8 +8,8 @@
   overflow: clip;
   background: linear-gradient(
     180deg,
-    var(--hora-azul) 60%,
-    var(--niebla-50) 100%
+    var(--blue-hour) 60%,
+    var(--mist-50) 100%
   );
 }
 
@@ -33,7 +33,7 @@
   );
 }
 
-/* El menú ocupa todo el ancho, como en la portada, por fuera del margen del encabezado. */
+/* The menu spans the full width, as on the home page, outside the header margin. */
 .nav {
   justify-self: stretch;
   margin: -18px calc(-1 * var(--gutter)) 0;
@@ -85,7 +85,7 @@
   inline-size: min(100%, 640px);
 }
 
-.aviso {
+.disclaimer {
   margin-block-start: 22px;
   max-inline-size: 60ch;
   text-align: center;

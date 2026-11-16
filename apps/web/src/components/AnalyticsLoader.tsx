@@ -5,11 +5,11 @@ import { usePathname } from "next/navigation";
 import { track, saveFirstTouch, initAnalytics } from "@/lib/analytics";
 
 /**
- * Arranca la medición cuando el navegador queda libre y registra qué secciones se ven
- * (al menos un 20% en pantalla durante un segundo), como hace Heru con section_view.
+ * Starts analytics once the browser is idle and records which sections are seen
+ * (at least 20% on screen for one second).
  */
-export function Analitica() {
-  const ruta = usePathname();
+export function AnalyticsLoader() {
+  const path = usePathname();
 
   useEffect(() => {
     saveFirstTouch();
@@ -22,19 +22,19 @@ export function Analitica() {
   }, []);
 
   useEffect(() => {
-    const vistas = new Set<string>();
+    const seen = new Set<string>();
     const timers = new Map<Element, number>();
     const io = new IntersectionObserver(
-      (entradas) => {
-        for (const e of entradas) {
+      (entries) => {
+        for (const e of entries) {
           const id = e.target.getAttribute("aria-labelledby") ?? e.target.id;
-          if (!id || vistas.has(id)) continue;
+          if (!id || seen.has(id)) continue;
           if (e.isIntersecting) {
             timers.set(
               e.target,
               window.setTimeout(() => {
-                vistas.add(id);
-                track("section_viewed", { section: id, path: ruta });
+                seen.add(id);
+                track("section_viewed", { section: id, path });
               }, 1000),
             );
           } else {
@@ -51,7 +51,7 @@ export function Analitica() {
       io.disconnect();
       timers.forEach((t) => clearTimeout(t));
     };
-  }, [ruta]);
+  }, [path]);
 
   return null;
 }

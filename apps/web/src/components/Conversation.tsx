@@ -13,23 +13,23 @@ import poster0 from "../../assets/rive/chat-poster-0.webp";
 import poster1 from "../../assets/rive/chat-poster-1.webp";
 import poster2 from "../../assets/rive/chat-poster-2.webp";
 import { SAMPLE, formatCop, formatPercent } from "@/lib/tax-rules";
-import { REPARTO } from "./Split";
-import { equipoCapaz } from "@/lib/capaz";
-import s from "./Conversacion.module.css";
+import { PAYMENT_SPLIT } from "./Split";
+import { isCapableDevice } from "@/lib/device-capability";
+import s from "./Conversation.module.css";
 
 RuntimeLoader.setWasmUrl("/rive/rive.wasm");
 
 const { contribution: p } = SAMPLE;
-const PREGUNTAS = [
+const QUESTIONS = [
   "¿Cuánto es mi planilla este mes?",
   "¿Cuánto me gané de verdad este mes?",
   "¿Cuánto llevo para la moto?",
 ];
 
-/** Meta de ejemplo: lo que se aparta cada mes en el reparto, siete meses seguidos, hacia una moto. */
-const META = { total: 8_000_000, mensual: REPARTO.meta, meses: 7 };
-const metaLleva = META.mensual * META.meses;
-const MESES = [
+/** Sample goal: the monthly set-aside from the split, seven months in a row, towards a motorbike. */
+const GOAL = { total: 8_000_000, monthly: PAYMENT_SPLIT.goal, months: 7 };
+const goalSaved = GOAL.monthly * GOAL.months;
+const MONTH_NAMES = [
   "enero",
   "febrero",
   "marzo",
@@ -43,39 +43,39 @@ const MESES = [
   "noviembre",
   "diciembre",
 ];
-/** Mes en que se completa la meta al mismo ritmo, contando desde noviembre de 2026. */
-function fechaMeta() {
-  const faltan = Math.ceil((META.total - metaLleva) / META.mensual);
-  const m = 10 + faltan;
-  return `${MESES[m % 12]} de ${2026 + Math.floor(m / 12)}`;
+/** Month the goal is reached at the same pace, counting from November 2026. */
+function goalDate() {
+  const remaining = Math.ceil((GOAL.total - goalSaved) / GOAL.monthly);
+  const m = 10 + remaining;
+  return `${MONTH_NAMES[m % 12]} de ${2026 + Math.floor(m / 12)}`;
 }
 const POSTERS = [poster0, poster1, poster2];
-const CICLO_MS = 7600;
+const CYCLE_MS = 7600;
 
-/** Todo lo que el teléfono muestra con cifras sale de la norma. */
-const DATOS: Record<string, string> = {
-  ingreso: formatCop(SAMPLE.income),
-  planilla: formatCop(p.total),
-  salud: formatCop(p.health),
+/** Every figure the phone shows comes from the tax rules. */
+const VIEW_MODEL: Record<string, string> = {
+  ["ingreso"]: formatCop(SAMPLE.income),
+  ["planilla"]: formatCop(p.total),
+  ["salud"]: formatCop(p.health),
   pension: formatCop(p.pension),
   arl: formatCop(p.arl),
-  dian: formatCop(REPARTO.dian),
-  ganado: formatCop(SAMPLE.income - p.total - REPARTO.dian),
-  metaMes: formatCop(META.mensual),
-  metaLleva: formatCop(metaLleva),
-  metaTotal: formatCop(META.total),
-  metaPct: formatPercent(metaLleva / META.total),
-  metaFecha: fechaMeta(),
+  dian: formatCop(PAYMENT_SPLIT.tax),
+  ["ganado"]: formatCop(SAMPLE.income - p.total - PAYMENT_SPLIT.tax),
+  ["metaMes"]: formatCop(GOAL.monthly),
+  ["metaLleva"]: formatCop(goalSaved),
+  metaTotal: formatCop(GOAL.total),
+  metaPct: formatPercent(goalSaved / GOAL.total),
+  ["metaFecha"]: goalDate(),
 };
 
-/** Descripción accesible de cada respuesta (el lienzo no se lee en voz alta). */
-const RESPUESTAS = [
-  `Con ${DATOS.ingreso} de honorarios, tu planilla de noviembre es ${DATOS.planilla}: salud ${DATOS.salud}, pensión ${DATOS.pension} y ARL ${DATOS.arl}.`,
-  `En noviembre entraron ${DATOS.ingreso}. Menos la planilla, ${DATOS.planilla}, y lo de la DIAN, ${DATOS.dian}, te ganaste de verdad ${DATOS.ganado}. De ahí, ${DATOS.metaMes} van a tu moto.`,
-  `Este mes apartaste ${DATOS.metaMes} para la moto. Llevas ${DATOS.metaLleva} de ${DATOS.metaTotal} (${DATOS.metaPct}). A este ritmo, la tienes en ${DATOS.metaFecha}.`,
+/** Accessible text for each answer (the canvas is not read aloud). */
+const ANSWERS = [
+  `Con ${VIEW_MODEL["ingreso"]} de honorarios, tu planilla de noviembre es ${VIEW_MODEL["planilla"]}: salud ${VIEW_MODEL["salud"]}, pensión ${VIEW_MODEL.pension} y ARL ${VIEW_MODEL.arl}.`,
+  `En noviembre entraron ${VIEW_MODEL["ingreso"]}. Menos la planilla, ${VIEW_MODEL["planilla"]}, y lo de la DIAN, ${VIEW_MODEL.dian}, te ganaste de verdad ${VIEW_MODEL["ganado"]}. De ahí, ${VIEW_MODEL["metaMes"]} van a tu moto.`,
+  `Este mes apartaste ${VIEW_MODEL["metaMes"]} para la moto. Llevas ${VIEW_MODEL["metaLleva"]} de ${VIEW_MODEL.metaTotal} (${VIEW_MODEL.metaPct}). A este ritmo, la tienes en ${VIEW_MODEL["metaFecha"]}.`,
 ];
 
-function Telefono({ activa, visible }: { activa: number; visible: boolean }) {
+function Phone({ active, visible }: { active: number; visible: boolean }) {
   const { rive, RiveComponent } = useRive({
     src: "/rive/sereno.riv",
     artboard: "Chat",
@@ -84,33 +84,33 @@ function Telefono({ activa, visible }: { activa: number; visible: boolean }) {
     autoBind: true,
     layout: new Layout({ fit: Fit.Contain, alignment: Alignment.Center }),
   });
-  const listo = useRef(false);
+  const started = useRef(false);
 
   useEffect(() => {
     const vmi = rive?.viewModelInstance;
-    if (!rive || !vmi || listo.current) return;
-    listo.current = true;
-    for (const [k, v] of Object.entries(DATOS)) {
+    if (!rive || !vmi || started.current) return;
+    started.current = true;
+    for (const [k, v] of Object.entries(VIEW_MODEL)) {
       const prop = vmi.string(k);
       if (prop) prop.value = v;
     }
-    const avance = vmi.number("metaAvance");
-    if (avance) avance.value = metaLleva / META.total;
+    const progress = vmi.number("metaAvance");
+    if (progress) progress.value = goalSaved / GOAL.total;
     const q = vmi.number("pregunta");
     if (q) q.value = -1;
   }, [rive]);
 
-  // Cada cambio de pregunta pasa por el estado en blanco para que la escena se repita completa.
+  // Each question change passes through the blank state so the scene replays in full.
   useEffect(() => {
     const q = rive?.viewModelInstance?.number("pregunta");
     if (!rive || !q || !visible) return;
     rive.play();
     q.value = -1;
     const raf = requestAnimationFrame(() =>
-      requestAnimationFrame(() => (q.value = activa)),
+      requestAnimationFrame(() => (q.value = active)),
     );
     return () => cancelAnimationFrame(raf);
-  }, [rive, activa, visible]);
+  }, [rive, active, visible]);
 
   useEffect(() => {
     if (rive && !visible) rive.pause();
@@ -119,16 +119,16 @@ function Telefono({ activa, visible }: { activa: number; visible: boolean }) {
   return <RiveComponent className={s.canvas} aria-hidden="true" />;
 }
 
-export function Conversacion({ titleId }: { titleId: string }) {
-  const [activa, setActiva] = useState(0);
-  const [elegida, setElegida] = useState(false);
-  const [rico, setRico] = useState(false);
+export function Conversation({ titleId }: { titleId: string }) {
+  const [active, setActive] = useState(0);
+  const [chosen, setChosen] = useState(false);
+  const [rich, setRich] = useState(false);
   const [visible, setVisible] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const id = requestAnimationFrame(() =>
-      setRico(equipoCapaz({ permitirMovil: true })),
+      setRich(isCapableDevice({ allowMobile: true })),
     );
     return () => cancelAnimationFrame(id);
   }, []);
@@ -143,23 +143,23 @@ export function Conversacion({ titleId }: { titleId: string }) {
     return () => io.disconnect();
   }, []);
 
-  // Mientras nadie elija, la conversación rota sola; al tocar una pregunta, se queda en ella.
+  // Rotates on its own until someone picks a question, then stays on it.
   useEffect(() => {
-    if (!visible || elegida || !rico) return;
+    if (!visible || chosen || !rich) return;
     const t = setInterval(
-      () => setActiva((a) => (a + 1) % PREGUNTAS.length),
-      CICLO_MS,
+      () => setActive((a) => (a + 1) % QUESTIONS.length),
+      CYCLE_MS,
     );
     return () => clearInterval(t);
-  }, [visible, elegida, rico]);
+  }, [visible, chosen, rich]);
 
-  const elegir = useCallback((k: number) => {
-    setElegida(true);
-    setActiva(-1);
-    requestAnimationFrame(() => setActiva(k));
+  const choose = useCallback((k: number) => {
+    setChosen(true);
+    setActive(-1);
+    requestAnimationFrame(() => setActive(k));
   }, []);
 
-  const mostrada = activa < 0 ? 0 : activa;
+  const shown = active < 0 ? 0 : active;
 
   return (
     <div className={s.wrap} ref={ref}>
@@ -176,12 +176,12 @@ export function Conversacion({ titleId }: { titleId: string }) {
           role="group"
           aria-label="Preguntas de ejemplo"
         >
-          {PREGUNTAS.map((q, k) => (
+          {QUESTIONS.map((q, k) => (
             <button
               key={q}
               className={s.q}
-              aria-pressed={k === mostrada}
-              onClick={() => elegir(k)}
+              aria-pressed={k === shown}
+              onClick={() => choose(k)}
             >
               <span>{q}</span>
               <svg viewBox="0 0 20 20" aria-hidden="true">
@@ -199,16 +199,16 @@ export function Conversacion({ titleId }: { titleId: string }) {
         </div>
         <p className={s.note}>Ejemplo con datos ficticios y la norma 2026.</p>
         <p className="sr-only" aria-live="polite">
-          {RESPUESTAS[mostrada]}
+          {ANSWERS[shown]}
         </p>
       </div>
 
       <div className={s.phone}>
-        {rico ? (
-          <Telefono activa={activa < 0 ? -1 : activa} visible={visible} />
+        {rich ? (
+          <Phone active={active < 0 ? -1 : active} visible={visible} />
         ) : (
           <Image
-            src={POSTERS[mostrada]}
+            src={POSTERS[shown]}
             alt=""
             sizes="(max-width: 900px) 90vw, 440px"
             className={s.poster}

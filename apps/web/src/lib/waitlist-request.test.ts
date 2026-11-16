@@ -41,14 +41,11 @@ describe("parseWaitlistRequest", () => {
   });
 
   test("accepts the legacy body", () => {
-    const r = parseWaitlistRequest({
-      numero: "3001234567",
-      acepta: true,
-      toque: { pagina: "/calendario-tributario-2027" },
-      anon: "abc",
-      recordar: true,
-      nitDigitos: "47",
-    });
+    const r = parseWaitlistRequest(
+      JSON.parse(
+        '{"numero":"3001234567","acepta":true,"toque":{"pagina":"/calendario-tributario-2027"},"anon":"abc","recordar":true,"nitDigitos":"47"}',
+      ),
+    );
     expect(r.ok && r.value).toMatchObject({
       phone: "3001234567",
       remind: true,

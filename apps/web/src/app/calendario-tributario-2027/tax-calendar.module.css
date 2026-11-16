@@ -1,4 +1,4 @@
-/* Calendario tributario 2027: mismo mundo que /medidor (cielo arriba, lectura en niebla). */
+/* Same world as /medidor: sky on top, reading on mist. */
 .top {
   position: relative;
   isolation: isolate;
@@ -9,8 +9,8 @@
   overflow: clip;
   background: linear-gradient(
     180deg,
-    var(--hora-azul) 60%,
-    var(--niebla-50) 100%
+    var(--blue-hour) 60%,
+    var(--mist-50) 100%
   );
   text-align: center;
 }
@@ -77,8 +77,8 @@
   gap: clamp(56px, 6vw, 88px);
 }
 
-/* ---------- Buscador ---------- */
-.buscador {
+/* ---------- Finder ---------- */
+.finder {
   inline-size: min(100%, 640px);
   padding: clamp(24px, 3.4vw, 40px);
   border-radius: var(--radius-card);
@@ -92,7 +92,7 @@
   font-weight: 600;
 }
 
-.ayuda {
+.help {
   margin-block-start: 6px;
   color: var(--ink-2);
   font-size: 0.95rem;
@@ -105,8 +105,8 @@
   padding-inline: 18px;
   border-radius: 16px;
   border: 1px solid rgb(15 20 48 / 0.16);
-  background: var(--niebla-50);
-  color: var(--noche-900);
+  background: var(--mist-50);
+  color: var(--night-900);
   font: inherit;
   font-size: 2.4rem;
   font-weight: 700;
@@ -114,31 +114,31 @@
 }
 
 .input::placeholder {
-  color: var(--niebla-500);
+  color: var(--mist-500);
   font-weight: 500;
 }
 
 .input:focus-visible {
-  outline: 3px solid var(--farol-400);
+  outline: 3px solid var(--lantern-400);
   outline-offset: 2px;
 }
 
-.resultado {
+.result {
   margin-block-start: 22px;
   padding-block-start: 22px;
   border-block-start: 1px solid rgb(15 20 48 / 0.1);
 }
 
-.vacio {
+.empty {
   color: var(--ink-3);
 }
 
-.resLabel {
+.resultLabel {
   color: var(--ink-2);
   font-size: 0.95rem;
 }
 
-.resFecha {
+.resultDate {
   margin-block-start: 4px;
   font-size: clamp(1.6rem, 3vw, 2.2rem);
   font-weight: 700;
@@ -147,11 +147,11 @@
   text-wrap: balance;
 }
 
-.resFecha::first-letter {
+.resultDate::first-letter {
   text-transform: uppercase;
 }
 
-.resDias {
+.resultDays {
   margin-block-start: 8px;
   color: var(--ink-2);
 }
@@ -164,27 +164,27 @@
   padding-inline: 22px;
   border-radius: 999px;
   border: 1px solid rgb(15 20 48 / 0.18);
-  color: var(--noche-900);
+  color: var(--night-900);
   font-weight: 600;
   text-decoration: none;
   transition: background-color var(--dur) var(--ease-exhale);
 }
 
 .ics:hover {
-  background: var(--niebla-100);
+  background: var(--mist-100);
 }
 
-/* El formulario de WhatsApp vive en noche, como el cierre de la portada. */
-.recordatorio {
+/* The WhatsApp form sits on night, like the home page closing. */
+.reminder {
   margin-block-start: 22px;
   border-radius: 24px;
   overflow: hidden;
-  background: var(--noche-900);
+  background: var(--night-900);
   color: #fff;
 }
 
-/* ---------- Secciones de lectura ---------- */
-.seccion {
+/* ---------- Reading sections ---------- */
+.section {
   inline-size: min(100%, 980px);
 }
 
@@ -202,7 +202,7 @@
   font-size: 1.05rem;
 }
 
-.topes {
+.thresholds {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
   gap: 12px;
@@ -211,7 +211,7 @@
   list-style: none;
 }
 
-.topes li {
+.thresholds li {
   display: grid;
   gap: 4px;
   padding: 18px 20px;
@@ -220,34 +220,34 @@
   box-shadow: var(--shadow-soft);
 }
 
-.topes span {
+.thresholds span {
   color: var(--ink-2);
   font-size: 0.95rem;
 }
 
-.topes strong {
+.thresholds strong {
   font-size: 1.35rem;
 }
 
-.topes small {
+.thresholds small {
   color: var(--ink-3);
   font-size: 0.85rem;
 }
 
-.nota {
+.note {
   margin-block-start: 18px;
   color: var(--ink-2);
 }
 
-.nota a,
-.texto a {
+.note a,
+.text a {
   font-weight: 600;
-  text-decoration-color: var(--farol-400);
+  text-decoration-color: var(--lantern-400);
   text-decoration-thickness: 2px;
   text-underline-offset: 4px;
 }
 
-.meses {
+.months {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
   gap: 16px;
@@ -255,7 +255,7 @@
   align-items: start;
 }
 
-.tabla {
+.table {
   inline-size: 100%;
   border-collapse: separate;
   border-spacing: 0;
@@ -266,7 +266,7 @@
   font-size: 0.95rem;
 }
 
-.tabla caption {
+.table caption {
   padding: 16px 18px 10px;
   text-align: start;
   font-weight: 700;
@@ -274,7 +274,7 @@
   background: #fff;
 }
 
-.tabla th {
+.table th {
   padding: 8px 18px;
   text-align: start;
   color: var(--ink-3);
@@ -284,20 +284,20 @@
   border-block-end: 1px solid rgb(15 20 48 / 0.08);
 }
 
-.tabla td {
+.table td {
   padding: 9px 18px;
   border-block-end: 1px solid rgb(15 20 48 / 0.05);
 }
 
-.tabla tr:last-child td {
+.table tr:last-child td {
   border-block-end: 0;
 }
 
-.tabla td:last-child {
+.table td:last-child {
   font-weight: 600;
 }
 
-.texto {
+.text {
   margin-block-start: 12px;
   max-inline-size: 68ch;
   color: var(--ink-2);

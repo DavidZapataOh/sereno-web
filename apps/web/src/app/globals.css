@@ -1,27 +1,27 @@
-/* Sereno · tokens (brand/tokens/sereno.tokens.json) + la capa luminosa de la landing */
+/* Sereno tokens (brand/tokens/sereno.tokens.json) plus the landing's light layer */
 :root {
-  --noche-950: #0a0e24;
-  --noche-900: #0f1430;
-  --noche-800: #171d42;
-  --noche-700: #222a5a;
-  --noche-600: #323b70;
-  --farol-300: #ffd27a;
-  --farol-400: #f7b538;
-  --farol-600: #d9921a;
-  --niebla-50: #f6f7fb;
-  --niebla-100: #eef0f7;
-  --niebla-300: #c9ccdd;
-  --niebla-500: #9095b3;
-  --peri-100: #e4e8f7;
-  --peri-200: #d6dcf3;
-  --cielo: #5bb8f0;
-  --agua: #3fcfa6;
-  --rosa: #e58bc0;
-  --hora-azul: #2f5aa0;
-  --estado-error: #ff5c6c;
+  --night-950: #0a0e24;
+  --night-900: #0f1430;
+  --night-800: #171d42;
+  --night-700: #222a5a;
+  --night-600: #323b70;
+  --lantern-300: #ffd27a;
+  --lantern-400: #f7b538;
+  --lantern-600: #d9921a;
+  --mist-50: #f6f7fb;
+  --mist-100: #eef0f7;
+  --mist-300: #c9ccdd;
+  --mist-500: #9095b3;
+  --periwinkle-100: #e4e8f7;
+  --periwinkle-200: #d6dcf3;
+  --sky: #5bb8f0;
+  --water: #3fcfa6;
+  --rose: #e58bc0;
+  --blue-hour: #2f5aa0;
+  --status-error: #ff5c6c;
 
-  --ink: var(--noche-900);
-  --ink-2: #3a4170; /* texto secundario: índigo, nunca gris */
+  --ink: var(--night-900);
+  --ink-2: #3a4170; /* secondary text: indigo, never grey */
   --ink-3: #5a6190;
 
   --shadow-card:
@@ -60,7 +60,7 @@ html {
 
 body {
   margin: 0;
-  background: var(--niebla-50);
+  background: var(--mist-50);
   color: var(--ink);
   font-family: var(--font-figtree), system-ui, sans-serif;
   font-size: 1.0625rem;
@@ -104,12 +104,12 @@ input {
 }
 
 ::selection {
-  background: var(--farol-300);
-  color: var(--noche-900);
+  background: var(--lantern-300);
+  color: var(--night-900);
 }
 
 :focus-visible {
-  outline: 3px solid var(--farol-400);
+  outline: 3px solid var(--lantern-400);
   outline-offset: 3px;
   border-radius: 8px;
 }
@@ -132,5 +132,5 @@ input {
 }
 
 html {
-  scrollbar-color: var(--niebla-300) transparent;
+  scrollbar-color: var(--mist-300) transparent;
 }

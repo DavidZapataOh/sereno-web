@@ -1,10 +1,10 @@
 .main {
   padding: 24px var(--gutter) 96px;
-  background: var(--niebla-50);
+  background: var(--mist-50);
 }
 
 .nav {
-  background: var(--niebla-50);
+  background: var(--mist-50);
 }
 
 .doc {
@@ -45,7 +45,7 @@
 
 .doc a {
   color: var(--ink);
-  text-decoration-color: var(--farol-400);
+  text-decoration-color: var(--lantern-400);
   text-decoration-thickness: 2px;
   text-underline-offset: 4px;
 }
