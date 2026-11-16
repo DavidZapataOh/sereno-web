@@ -49,6 +49,6 @@ export default defineConfig({
     : {
         command: "pnpm start",
         url: "http://localhost:3000",
-        reuseExistingServer: true,
+        reuseExistingServer: false,
       },
 });

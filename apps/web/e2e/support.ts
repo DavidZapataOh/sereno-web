@@ -91,8 +91,10 @@ async function sameBytes(a: string, b: string): Promise<boolean> {
  * When the target is not the baseline origin, serves optimized images from the baseline so
  * encoder differences do not show up as pixels, after proving the source asset is byte-identical.
  */
-export async function matchBaselineImages(page: Page): Promise<void> {
-  if (new URL(baselineURL).origin === new URL(targetURL).origin) return;
+export async function matchBaselineImages(page: Page): Promise<string[]> {
+  const problems: string[] = [];
+  if (new URL(baselineURL).origin === new URL(targetURL).origin)
+    return problems;
   const images = await loadBaselineImages();
   const verified = new Map<string, Promise<boolean>>();
 
@@ -104,7 +106,12 @@ export async function matchBaselineImages(page: Page): Promise<void> {
     const baselinePath = images.get(
       imageKey(encodeURIComponent(source), width, quality),
     );
-    if (!baselinePath) return route.abort();
+    if (!baselinePath) {
+      problems.push(
+        `no baseline image for ${imageKey(encodeURIComponent(source), width, quality)} (requested ${request.pathname}${request.search} from ${page.url()})`,
+      );
+      return route.abort();
+    }
 
     const baselineSource = decodeURIComponent(
       new URL(baselinePath, baselineURL).searchParams.get("url") ?? "",
@@ -116,7 +123,12 @@ export async function matchBaselineImages(page: Page): Promise<void> {
         new URL(baselineSource, baselineURL).href,
       );
     verified.set(source, check);
-    if (!(await check)) return route.abort();
+    if (!(await check)) {
+      problems.push(
+        `source asset ${source} differs between target and baseline`,
+      );
+      return route.abort();
+    }
 
     return route.fulfill({
       response: await route.fetch({
@@ -124,4 +136,5 @@ export async function matchBaselineImages(page: Page): Promise<void> {
       }),
     });
   });
+  return problems;
 }
