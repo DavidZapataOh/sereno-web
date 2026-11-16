@@ -20,7 +20,7 @@ export default async function MedidorPage({ searchParams }: PageProps<"/medidor"
     <>
       <header className={s.top}>
         <Image src={sky} alt="" fill priority sizes="100vw" className={s.sky} placeholder="blur" />
-        <Nav className={s.nav} />
+        <Nav className={s.nav} cta="lista" />
         <h1 className={s.h1}>¿Cuánto te toca de planilla y de DIAN?</h1>
         <ul className={s.chips}>
           <li>Sin registro</li>
