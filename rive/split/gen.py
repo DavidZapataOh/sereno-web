@@ -22,7 +22,7 @@ BX, BY, BW, BH = 52, 190, 976, 72
 ids = {k: nid() for k in ["art", "artStyle", "sm", "font", "vm", "vmi", "p_progreso", "cv_map", "cv_ease", "cv_group",
                           "scrub", "dummy", "whole"]}
 VM = ids["vm"]
-STRS = {"total": "$4.800.000", "tuya": "$3.642.800", "planilla": "$557.200", "dian": "$300.000", "meta": "$300.000"}
+STRS = {"total": "$4.800.000", "tuya": "$3.642.700", "planilla": "$557.300", "dian": "$300.000", "meta": "$300.000"}
 for k in STRS:
     ids["p_" + k] = nid()
 
