@@ -4,7 +4,7 @@ import sky from "../../../assets/plates/sky-v2-2560.webp";
 import { Nav } from "@/components/Nav";
 import { Medidor } from "@/components/Medidor";
 import { Footer } from "@/components/Footer";
-import { EJEMPLO_INGRESO } from "@/lib/norma";
+import { SAMPLE_INCOME } from "@/lib/tax-rules";
 import s from "./medidor.module.css";
 
 export const metadata: Metadata = {
@@ -18,7 +18,7 @@ export default async function MedidorPage({
 }: PageProps<"/medidor">) {
   const q = await searchParams;
   const raw = Number(String(q.ingreso ?? "").replace(/\D/g, ""));
-  const inicial = raw > 0 && raw < 10_000_000_000 ? raw : EJEMPLO_INGRESO;
+  const inicial = raw > 0 && raw < 10_000_000_000 ? raw : SAMPLE_INCOME;
   return (
     <>
       <header className={s.top}>

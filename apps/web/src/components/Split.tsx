@@ -1,11 +1,11 @@
-import { EJEMPLO, pesos } from "@/lib/norma";
+import { SAMPLE, formatCop } from "@/lib/tax-rules";
 import s from "./Sections.module.css";
 
 /** Reparto de un pago. Planilla calculada con la norma; DIAN y meta son decisiones de ejemplo del usuario. */
 const APARTADO_DIAN = 300_000;
 const META = 300_000;
-const planilla = EJEMPLO.planilla.total;
-const tuya = EJEMPLO.ingreso - planilla - APARTADO_DIAN - META;
+const planilla = SAMPLE.contribution.total;
+const tuya = SAMPLE.income - planilla - APARTADO_DIAN - META;
 
 /** Reparto de ejemplo, compartido con la versión Rive. */
 export const REPARTO = { tuya, planilla, dian: APARTADO_DIAN, meta: META };
@@ -44,12 +44,12 @@ export function Split() {
         <p className={s.splitLabel}>Te pagaron</p>
         <span className={s.chipLight}>Ejemplo</span>
       </div>
-      <p className={`${s.splitTotal} num`}>{pesos(EJEMPLO.ingreso)}</p>
+      <p className={`${s.splitTotal} num`}>{formatCop(SAMPLE.income)}</p>
 
       <div
         className={s.splitBar}
         role="img"
-        aria-label={PARTES.map((p) => `${p.label} ${pesos(p.valor)}`).join(
+        aria-label={PARTES.map((p) => `${p.label} ${formatCop(p.valor)}`).join(
           ", ",
         )}
       >
@@ -67,7 +67,7 @@ export function Split() {
           <li key={p.id} className={s[`leg_${p.id}`]}>
             <span className={s.dot} aria-hidden="true" />
             <span className={s.legLabel}>{p.label}</span>
-            <span className={`${s.legValue} num`}>{pesos(p.valor)}</span>
+            <span className={`${s.legValue} num`}>{formatCop(p.valor)}</span>
             <span className={s.legNote}>{p.nota}</span>
           </li>
         ))}

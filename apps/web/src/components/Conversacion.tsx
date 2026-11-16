@@ -12,14 +12,14 @@ import {
 import poster0 from "../../assets/rive/chat-poster-0.webp";
 import poster1 from "../../assets/rive/chat-poster-1.webp";
 import poster2 from "../../assets/rive/chat-poster-2.webp";
-import { EJEMPLO, pesos, porcentaje } from "@/lib/norma";
+import { SAMPLE, formatCop, formatPercent } from "@/lib/tax-rules";
 import { REPARTO } from "./Split";
 import { equipoCapaz } from "@/lib/capaz";
 import s from "./Conversacion.module.css";
 
 RuntimeLoader.setWasmUrl("/rive/rive.wasm");
 
-const { planilla: p } = EJEMPLO;
+const { contribution: p } = SAMPLE;
 const PREGUNTAS = [
   "¿Cuánto es mi planilla este mes?",
   "¿Cuánto me gané de verdad este mes?",
@@ -54,17 +54,17 @@ const CICLO_MS = 7600;
 
 /** Todo lo que el teléfono muestra con cifras sale de la norma. */
 const DATOS: Record<string, string> = {
-  ingreso: pesos(EJEMPLO.ingreso),
-  planilla: pesos(p.total),
-  salud: pesos(p.salud),
-  pension: pesos(p.pension),
-  arl: pesos(p.arl),
-  dian: pesos(REPARTO.dian),
-  ganado: pesos(EJEMPLO.ingreso - p.total - REPARTO.dian),
-  metaMes: pesos(META.mensual),
-  metaLleva: pesos(metaLleva),
-  metaTotal: pesos(META.total),
-  metaPct: porcentaje(metaLleva / META.total),
+  ingreso: formatCop(SAMPLE.income),
+  planilla: formatCop(p.total),
+  salud: formatCop(p.health),
+  pension: formatCop(p.pension),
+  arl: formatCop(p.arl),
+  dian: formatCop(REPARTO.dian),
+  ganado: formatCop(SAMPLE.income - p.total - REPARTO.dian),
+  metaMes: formatCop(META.mensual),
+  metaLleva: formatCop(metaLleva),
+  metaTotal: formatCop(META.total),
+  metaPct: formatPercent(metaLleva / META.total),
   metaFecha: fechaMeta(),
 };
 

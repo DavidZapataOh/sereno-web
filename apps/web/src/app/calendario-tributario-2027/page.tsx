@@ -5,14 +5,18 @@ import sky from "../../../assets/plates/sky-v2-2560.webp";
 import { Nav } from "@/components/Nav";
 import { Footer } from "@/components/Footer";
 import { BuscadorFecha } from "@/components/BuscadorFecha";
-import { fechaCorta, fechaLarga, plazosRenta } from "@/lib/calendario";
-import { UVT_2026, pesos } from "@/lib/norma";
+import {
+  formatShortDate,
+  formatLongDate,
+  incomeTaxDeadlines,
+} from "@/lib/tax-calendar";
+import { UVT_2026, formatCop } from "@/lib/tax-rules";
 import s from "./calendario.module.css";
 
 const ANIO = 2027;
-const PLAZOS = plazosRenta(ANIO);
-const PRIMERA = PLAZOS[0].fecha;
-const ULTIMA = PLAZOS[PLAZOS.length - 1].fecha;
+const PLAZOS = incomeTaxDeadlines(ANIO);
+const PRIMERA = PLAZOS[0].date;
+const ULTIMA = PLAZOS[PLAZOS.length - 1].date;
 const ACTUALIZADO = "16 de noviembre de 2026";
 
 /** Topes para declarar en 2027: se miden con la UVT del año gravable 2026. */
@@ -27,22 +31,22 @@ const TOPES = [
 const MESES = [
   {
     nombre: "Agosto",
-    filas: PLAZOS.filter((p) => p.fecha.getUTCMonth() === 7),
+    filas: PLAZOS.filter((p) => p.date.getUTCMonth() === 7),
   },
   {
     nombre: "Septiembre",
-    filas: PLAZOS.filter((p) => p.fecha.getUTCMonth() === 8),
+    filas: PLAZOS.filter((p) => p.date.getUTCMonth() === 8),
   },
   {
     nombre: "Octubre",
-    filas: PLAZOS.filter((p) => p.fecha.getUTCMonth() === 9),
+    filas: PLAZOS.filter((p) => p.date.getUTCMonth() === 9),
   },
 ];
 
 const FAQ = [
   {
     q: "¿Cuándo empieza y cuándo termina la temporada de renta 2027?",
-    a: `Para personas naturales va del ${fechaLarga(PRIMERA)} al ${fechaLarga(ULTIMA)}. Cada persona tiene un solo día límite, según los dos últimos dígitos de su NIT.`,
+    a: `Para personas naturales va del ${formatLongDate(PRIMERA)} al ${formatLongDate(ULTIMA)}. Cada persona tiene un solo día límite, según los dos últimos dígitos de su NIT.`,
   },
   {
     q: "¿Cuál es mi NIT si soy persona natural?",
@@ -69,11 +73,11 @@ const FAQ = [
 export const metadata: Metadata = {
   title:
     "Calendario tributario 2027: fechas para declarar renta por NIT · Sereno",
-  description: `Fechas de la declaración de renta 2027 para personas naturales según los dos últimos dígitos de tu NIT: del ${fechaCorta(PRIMERA)} al ${fechaCorta(ULTIMA)} de 2027. Calculadas con el Decreto 2229 de 2023, con recordatorio gratis por WhatsApp.`,
+  description: `Fechas de la declaración de renta 2027 para personas naturales según los dos últimos dígitos de tu NIT: del ${formatShortDate(PRIMERA)} al ${formatShortDate(ULTIMA)} de 2027. Calculadas con el Decreto 2229 de 2023, con recordatorio gratis por WhatsApp.`,
   alternates: { canonical: "/calendario-tributario-2027" },
   openGraph: {
     title: "Calendario tributario 2027: ¿cuándo declaras renta?",
-    description: `Del ${fechaCorta(PRIMERA)} al ${fechaCorta(ULTIMA)} de 2027, según los dos últimos dígitos de tu NIT.`,
+    description: `Del ${formatShortDate(PRIMERA)} al ${formatShortDate(ULTIMA)} de 2027, según los dos últimos dígitos de tu NIT.`,
     url: "/calendario-tributario-2027",
   },
 };
@@ -130,8 +134,8 @@ export default function CalendarioPage() {
           Calendario tributario 2027: tu fecha para declarar renta
         </h1>
         <p className={s.sub}>
-          Del {fechaCorta(PRIMERA)} al {fechaCorta(ULTIMA)} de 2027, según los
-          dos últimos dígitos de tu NIT.
+          Del {formatShortDate(PRIMERA)} al {formatShortDate(ULTIMA)} de 2027,
+          según los dos últimos dígitos de tu NIT.
         </p>
       </header>
 
@@ -144,13 +148,13 @@ export default function CalendarioPage() {
           </h2>
           <p className={s.lede}>
             Te toca si en 2026 superaste <strong>cualquiera</strong> de estos
-            topes. Se miden con la UVT de 2026 ({pesos(UVT_2026)}).
+            topes. Se miden con la UVT de 2026 ({formatCop(UVT_2026)}).
           </p>
           <ul className={s.topes}>
             {TOPES.map((t) => (
               <li key={t.que}>
                 <span>{t.que}</span>
-                <strong className="num">{pesos(t.uvt * UVT_2026)}</strong>
+                <strong className="num">{formatCop(t.uvt * UVT_2026)}</strong>
                 <small className="num">
                   {t.uvt.toLocaleString("es-CO")} UVT
                 </small>
@@ -184,11 +188,11 @@ export default function CalendarioPage() {
                 </thead>
                 <tbody>
                   {m.filas.map((f) => (
-                    <tr key={f.desde}>
+                    <tr key={f.from}>
                       <td className="num">
-                        {f.desde} y {f.hasta}
+                        {f.from} y {f.to}
                       </td>
-                      <td className="num">{fechaCorta(f.fecha)}</td>
+                      <td className="num">{formatShortDate(f.date)}</td>
                     </tr>
                   ))}
                 </tbody>

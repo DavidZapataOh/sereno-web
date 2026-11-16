@@ -8,7 +8,7 @@ import {
   Alignment,
   RuntimeLoader,
 } from "@rive-app/react-canvas";
-import { EJEMPLO, pesos } from "@/lib/norma";
+import { SAMPLE, formatCop } from "@/lib/tax-rules";
 import { equipoCapaz } from "@/lib/capaz";
 import { Split, REPARTO } from "./Split";
 import s from "./Sections.module.css";
@@ -16,11 +16,11 @@ import s from "./Sections.module.css";
 RuntimeLoader.setWasmUrl("/rive/rive.wasm");
 
 const DATOS: Record<string, string> = {
-  total: pesos(EJEMPLO.ingreso),
-  tuya: pesos(REPARTO.tuya),
-  planilla: pesos(REPARTO.planilla),
-  dian: pesos(REPARTO.dian),
-  meta: pesos(REPARTO.meta),
+  total: formatCop(SAMPLE.income),
+  tuya: formatCop(REPARTO.tuya),
+  planilla: formatCop(REPARTO.planilla),
+  dian: formatCop(REPARTO.dian),
+  meta: formatCop(REPARTO.meta),
 };
 
 /** Progreso 0-1: empieza con la tarjeta ya entera a la vista y termina cuando su borde superior llega al 20% de la ventana. */

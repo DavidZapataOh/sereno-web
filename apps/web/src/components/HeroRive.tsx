@@ -8,21 +8,21 @@ import {
   Alignment,
   RuntimeLoader,
 } from "@rive-app/react-canvas";
-import { EJEMPLO, UVT_2026, pesos, porcentaje } from "@/lib/norma";
+import { SAMPLE, UVT_2026, formatCop, formatPercent } from "@/lib/tax-rules";
 import { equipoCapaz } from "@/lib/capaz";
 import s from "./Hero.module.css";
 
 RuntimeLoader.setWasmUrl("/rive/rive.wasm");
 
-const { planilla: p, tope } = EJEMPLO;
+const { contribution: p, threshold: tope } = SAMPLE;
 
 /** Valores que la escena muestra: salen de la norma, nunca escritos a mano en el .riv. */
 const DATOS: Record<string, string> = {
-  planilla: pesos(p.total),
-  desglose: `Salud ${pesos(p.salud)} · Pensión ${pesos(p.pension)} · ARL ${pesos(p.arl)}`,
-  avanceTexto: porcentaje(tope.avance),
-  faltan: `Te faltan ${pesos(tope.faltan)}`,
-  fuente: `UVT 2026 = ${pesos(UVT_2026)}`,
+  planilla: formatCop(p.total),
+  desglose: `Salud ${formatCop(p.health)} · Pensión ${formatCop(p.pension)} · ARL ${formatCop(p.arl)}`,
+  avanceTexto: formatPercent(tope.progress),
+  faltan: `Te faltan ${formatCop(tope.remaining)}`,
+  fuente: `UVT 2026 = ${formatCop(UVT_2026)}`,
 };
 
 function Escena({ onReady }: { onReady: () => void }) {
@@ -50,7 +50,7 @@ function Escena({ onReady }: { onReady: () => void }) {
       if (prop) prop.value = v;
     }
     const avance = vmi.number("avance");
-    if (avance) avance.value = tope.avance;
+    if (avance) avance.value = tope.progress;
     let t = 0;
     const raf = requestAnimationFrame(() =>
       requestAnimationFrame(() => {

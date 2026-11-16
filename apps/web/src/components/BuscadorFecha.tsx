@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
-import { fechaLarga, fechaRenta } from "@/lib/calendario";
+import { formatLongDate, incomeTaxDeadline } from "@/lib/tax-calendar";
 import { evento } from "@/lib/analitica";
 import { Avisame } from "./Avisame";
 import s from "@/app/calendario-tributario-2027/calendario.module.css";
@@ -55,7 +55,7 @@ export function BuscadorFecha() {
   const [dos, setDos] = useState("");
   const registrado = useRef("");
   const fecha = useMemo(
-    () => (dos.length === 2 ? fechaRenta(ANIO, dos) : null),
+    () => (dos.length === 2 ? incomeTaxDeadline(ANIO, dos) : null),
     [dos],
   );
   const dias = fecha ? diasHasta(fecha) : 0;
@@ -67,9 +67,9 @@ export function BuscadorFecha() {
       registrado.current = limpio;
       evento("calendario_fecha_consultada", {
         mes:
-          fechaRenta(ANIO, limpio)?.getUTCMonth() === 7
+          incomeTaxDeadline(ANIO, limpio)?.getUTCMonth() === 7
             ? "agosto"
-            : fechaRenta(ANIO, limpio)?.getUTCMonth() === 8
+            : incomeTaxDeadline(ANIO, limpio)?.getUTCMonth() === 8
               ? "septiembre"
               : "octubre",
       });
@@ -101,7 +101,7 @@ export function BuscadorFecha() {
         {fecha ? (
           <>
             <p className={s.resLabel}>Tu declaración de renta vence el</p>
-            <p className={s.resFecha}>{fechaLarga(fecha)}</p>
+            <p className={s.resFecha}>{formatLongDate(fecha)}</p>
             <p className={s.resDias}>
               {dias > 0
                 ? `Faltan ${dias} días.`

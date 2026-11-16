@@ -2,10 +2,10 @@ import Image from "next/image";
 import sky from "../../assets/plates/sky-v2-2560.webp";
 import { HeroRive } from "./HeroRive";
 import { Nav } from "./Nav";
-import { EJEMPLO, UVT_2026, pesos, porcentaje } from "@/lib/norma";
+import { SAMPLE, UVT_2026, formatCop, formatPercent } from "@/lib/tax-rules";
 import s from "./Hero.module.css";
 
-const { planilla: p, tope } = EJEMPLO;
+const { contribution: p, threshold: tope } = SAMPLE;
 
 export function Hero() {
   return (
@@ -63,10 +63,10 @@ export function Hero() {
               <h2 className={s.cardTitle}>Planilla de noviembre</h2>
               <span className={s.chip}>Ejemplo</span>
             </header>
-            <p className={`${s.amount} num`}>{pesos(p.total)}</p>
+            <p className={`${s.amount} num`}>{formatCop(p.total)}</p>
             <p className={`${s.breakdown} num`}>
-              Salud {pesos(p.salud)} · Pensión {pesos(p.pension)} · ARL{" "}
-              {pesos(p.arl)}
+              Salud {formatCop(p.health)} · Pensión {formatCop(p.pension)} · ARL{" "}
+              {formatCop(p.arl)}
             </p>
           </article>
 
@@ -81,14 +81,18 @@ export function Hero() {
                 role="meter"
                 aria-valuemin={0}
                 aria-valuemax={100}
-                aria-valuenow={Math.round(tope.avance * 100)}
+                aria-valuenow={Math.round(tope.progress * 100)}
                 aria-label="Avance hacia el tope de ingresos para declarar"
               >
-                <span style={{ inlineSize: porcentaje(tope.avance) }} />
+                <span style={{ inlineSize: formatPercent(tope.progress) }} />
               </div>
-              <span className={`${s.pct} num`}>{porcentaje(tope.avance)}</span>
+              <span className={`${s.pct} num`}>
+                {formatPercent(tope.progress)}
+              </span>
             </div>
-            <p className={`${s.faltan} num`}>Te faltan {pesos(tope.faltan)}</p>
+            <p className={`${s.faltan} num`}>
+              Te faltan {formatCop(tope.remaining)}
+            </p>
           </article>
 
           <article className={`${s.card} ${s.cardFuente}`}>
@@ -96,7 +100,9 @@ export function Hero() {
               <h2 className={s.cardTitle}>Cada cifra, con su fuente</h2>
               <span className={s.chip}>Ejemplo</span>
             </header>
-            <p className={`${s.fuente} num`}>UVT 2026 = {pesos(UVT_2026)}</p>
+            <p className={`${s.fuente} num`}>
+              UVT 2026 = {formatCop(UVT_2026)}
+            </p>
           </article>
         </div>
       </div>

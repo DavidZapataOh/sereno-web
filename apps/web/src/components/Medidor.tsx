@@ -3,14 +3,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { evento, rangoIngreso } from "@/lib/analitica";
 import {
-  EJEMPLO_INGRESO,
+  SAMPLE_INCOME,
   UVT_2026,
   SMMLV_2026,
-  pesos,
-  planilla,
-  porcentaje,
-  topeDian,
-} from "@/lib/norma";
+  formatCop,
+  formatPercent,
+  socialSecurityContribution,
+  filingThreshold,
+} from "@/lib/tax-rules";
 import s from "./Sections.module.css";
 
 const soloDigitos = (v: string) =>
@@ -20,10 +20,7 @@ const fmt = new Intl.NumberFormat("es-CO");
 type Props = { completo?: boolean; inicial?: number };
 
 /** Medidor de planilla y tope DIAN. En la landing es el teaser; en /medidor muestra el desglose completo. */
-export function Medidor({
-  completo = false,
-  inicial = EJEMPLO_INGRESO,
-}: Props) {
+export function Medidor({ completo = false, inicial = SAMPLE_INCOME }: Props) {
   const [ingreso, setIngreso] = useState(inicial);
   const tocado = useRef(false);
 
@@ -40,8 +37,8 @@ export function Medidor({
     );
     return () => clearTimeout(id);
   }, [ingreso, completo]);
-  const p = useMemo(() => planilla(ingreso), [ingreso]);
-  const t = useMemo(() => topeDian(ingreso), [ingreso]);
+  const p = useMemo(() => socialSecurityContribution(ingreso), [ingreso]);
+  const t = useMemo(() => filingThreshold(ingreso), [ingreso]);
   const vacio = ingreso <= 0;
   const bajoMinimo = !vacio && ingreso * 0.4 < SMMLV_2026;
 
@@ -82,46 +79,46 @@ export function Medidor({
           <>
             <div className={s.resultRow}>
               <span>Tu planilla del mes</span>
-              <strong className="num">{pesos(p.total)}</strong>
+              <strong className="num">{formatCop(p.total)}</strong>
             </div>
             {completo && (
               <dl className={`${s.breakdownList} num`}>
                 <div>
                   <dt>Base (IBC){bajoMinimo ? ", mínimo legal" : ", 40%"}</dt>
-                  <dd>{pesos(p.ibc)}</dd>
+                  <dd>{formatCop(p.ibc)}</dd>
                 </div>
                 <div>
                   <dt>Salud 12,5%</dt>
-                  <dd>{pesos(p.salud)}</dd>
+                  <dd>{formatCop(p.health)}</dd>
                 </div>
                 <div>
                   <dt>Pensión 16%</dt>
-                  <dd>{pesos(p.pension)}</dd>
+                  <dd>{formatCop(p.pension)}</dd>
                 </div>
-                {p.solidaridad > 0 && (
+                {p.solidarity > 0 && (
                   <div>
                     <dt>Fondo de solidaridad</dt>
-                    <dd>{pesos(p.solidaridad)}</dd>
+                    <dd>{formatCop(p.solidarity)}</dd>
                   </div>
                 )}
                 <div>
                   <dt>ARL riesgo I, 0,522%</dt>
-                  <dd>{pesos(p.arl)}</dd>
+                  <dd>{formatCop(p.arl)}</dd>
                 </div>
               </dl>
             )}
             <div className={s.topeBlock}>
               <div className={s.resultRow}>
                 <span>Tope DIAN 2026</span>
-                <strong className="num">{porcentaje(t.avance)}</strong>
+                <strong className="num">{formatPercent(t.progress)}</strong>
               </div>
               <div className={s.meterLight} aria-hidden="true">
-                <span style={{ inlineSize: porcentaje(t.avance) }} />
+                <span style={{ inlineSize: formatPercent(t.progress) }} />
               </div>
               <p className={`${s.topeText} num`}>
-                {t.pasaste
-                  ? `Con ${pesos(t.anual)} en el año pasas el tope de ${pesos(t.tope)}: te toca declarar. Declarar no siempre es pagar.`
-                  : `Si sigues así, en el año sumas ${pesos(t.anual)}. Te faltan ${pesos(t.faltan)} para tener que declarar.`}
+                {t.exceeded
+                  ? `Con ${formatCop(t.annualIncome)} en el año pasas el tope de ${formatCop(t.threshold)}: te toca declarar. Declarar no siempre es pagar.`
+                  : `Si sigues así, en el año sumas ${formatCop(t.annualIncome)}. Te faltan ${formatCop(t.remaining)} para tener que declarar.`}
               </p>
             </div>
           </>
@@ -129,13 +126,13 @@ export function Medidor({
       </div>
 
       <p className={`${s.source} num`}>
-        Estimación con la norma 2026: UVT {pesos(UVT_2026)}, tope de 1.400 UVT,
-        base del 40% y ARL riesgo I.
+        Estimación con la norma 2026: UVT {formatCop(UVT_2026)}, tope de 1.400
+        UVT, base del 40% y ARL riesgo I.
       </p>
       {!completo && (
         <a
           className={s.ctaAmber}
-          href={`/medidor?ingreso=${ingreso || EJEMPLO_INGRESO}`}
+          href={`/medidor?ingreso=${ingreso || SAMPLE_INCOME}`}
         >
           Ver mi planilla completa
         </a>

@@ -7,7 +7,7 @@ import { Conversacion } from "@/components/Conversacion";
 import { Medidor } from "@/components/Medidor";
 import { Avisame } from "@/components/Avisame";
 import { Footer } from "@/components/Footer";
-import { EJEMPLO, pesos } from "@/lib/norma";
+import { SAMPLE, formatCop } from "@/lib/tax-rules";
 import s from "@/components/Sections.module.css";
 
 const PRECIOS = {
@@ -122,8 +122,8 @@ export default function Home() {
               </p>
               <p className={`${s.stepExample} num`}>
                 <span className={s.chipLight}>Ejemplo</span>
-                {pesos(EJEMPLO.planilla.total)} de planilla con{" "}
-                {pesos(EJEMPLO.ingreso)} al mes
+                {formatCop(SAMPLE.contribution.total)} de planilla con{" "}
+                {formatCop(SAMPLE.income)} al mes
               </p>
             </li>
             <li className={s.step}>
@@ -180,7 +180,7 @@ export default function Home() {
             <article className={s.price}>
               <h3>Mensual</h3>
               <p className={`${s.priceN} num`}>
-                {pesos(PRECIOS.mensual)}
+                {formatCop(PRECIOS.mensual)}
                 <small> / mes</small>
               </p>
               <p className={s.priceNote}>
@@ -190,17 +190,17 @@ export default function Home() {
             <article className={`${s.price} ${s.priceMain}`}>
               <h3>Anual</h3>
               <p className={`${s.priceN} num`}>
-                {pesos(PRECIOS.anual)}
+                {formatCop(PRECIOS.anual)}
                 <small> / año</small>
               </p>
               <p className={`${s.priceNote} num`}>
-                Equivale a {pesos(PRECIOS.anual / 12)} al mes.
+                Equivale a {formatCop(PRECIOS.anual / 12)} al mes.
               </p>
             </article>
             <article className={s.price}>
               <h3>Pase Fundador</h3>
               <p className={`${s.priceN} num`}>
-                {pesos(PRECIOS.fundador)}
+                {formatCop(PRECIOS.fundador)}
                 <small> / año</small>
               </p>
               <p className={s.priceNote}>
