@@ -35,6 +35,11 @@ export default defineConfig({
     staticProject(1440, 900),
     staticProject(1920, 1080),
     {
+      name: "waitlist",
+      testMatch: /waitlist/,
+      use: { ...chromium, viewport: { width: 1440, height: 900 } },
+    },
+    {
       name: "motion-1440",
       testMatch: /rive/,
       use: {
