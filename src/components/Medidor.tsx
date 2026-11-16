@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { evento, rangoIngreso } from "@/lib/analitica";
 import { EJEMPLO_INGRESO, UVT_2026, SMMLV_2026, pesos, planilla, porcentaje, topeDian } from "@/lib/norma";
 import s from "./Sections.module.css";
 
@@ -12,6 +13,14 @@ type Props = { completo?: boolean; inicial?: number };
 /** Medidor de planilla y tope DIAN. En la landing es el teaser; en /medidor muestra el desglose completo. */
 export function Medidor({ completo = false, inicial = EJEMPLO_INGRESO }: Props) {
   const [ingreso, setIngreso] = useState(inicial);
+  const tocado = useRef(false);
+
+  // Resultado visto: 1,2 s después del último cambio, con el ingreso en rango.
+  useEffect(() => {
+    if (!tocado.current || !ingreso) return;
+    const id = setTimeout(() => evento("medidor_completed", { rango_ingreso: rangoIngreso(ingreso), completo }), 1200);
+    return () => clearTimeout(id);
+  }, [ingreso, completo]);
   const p = useMemo(() => planilla(ingreso), [ingreso]);
   const t = useMemo(() => topeDian(ingreso), [ingreso]);
   const vacio = ingreso <= 0;
@@ -31,7 +40,13 @@ export function Medidor({ completo = false, inicial = EJEMPLO_INGRESO }: Props) 
           className={`${s.input} num`}
           value={ingreso ? fmt.format(ingreso) : ""}
           placeholder="4.800.000"
-          onChange={(e) => setIngreso(soloDigitos(e.target.value))}
+          onChange={(e) => {
+            if (!tocado.current) {
+              tocado.current = true;
+              evento("medidor_started", { completo });
+            }
+            setIngreso(soloDigitos(e.target.value));
+          }}
           aria-describedby="ingreso-ayuda"
         />
       </div>
@@ -39,7 +54,7 @@ export function Medidor({ completo = false, inicial = EJEMPLO_INGRESO }: Props) 
         Lo que facturas en tu cuenta de cobro, antes de descuentos.
       </p>
 
-      <div className={s.result} aria-live="polite">
+      <div className={s.result} aria-live="polite" data-ph-mask>
         {vacio ? (
           <p className={s.empty}>Escribe cuánto te pagan y aquí aparece tu planilla.</p>
         ) : (

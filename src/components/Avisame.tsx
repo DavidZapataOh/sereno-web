@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { evento, idAnonimo, primerToque } from "@/lib/analitica";
 import s from "./Sections.module.css";
 
 type Estado = "idle" | "enviando" | "listo" | "error";
@@ -17,11 +18,13 @@ export function Avisame() {
     if (!/^3\d{9}$/.test(limpio)) {
       setError("Escribe un celular colombiano de 10 dígitos que empiece por 3.");
       setEstado("error");
+      evento("form_error", { field: "numero", code: "formato" });
       return;
     }
     if (!acepta) {
       setError("Para avisarte necesitamos que aceptes el aviso de privacidad.");
       setEstado("error");
+      evento("form_error", { field: "acepta", code: "sin_consentimiento" });
       return;
     }
     setEstado("enviando");
@@ -30,13 +33,15 @@ export function Avisame() {
       const r = await fetch("/api/avisame", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ numero: limpio, acepta }),
+        body: JSON.stringify({ numero: limpio, acepta, toque: primerToque(), anon: idAnonimo() }),
       });
       if (!r.ok) throw new Error();
+      evento("waitlist_submitted_client");
       setEstado("listo");
     } catch {
       setError("No pudimos guardar tu número. Intenta de nuevo en un momento.");
       setEstado("error");
+      evento("form_error", { field: "envio", code: "servidor" });
     }
   }
 

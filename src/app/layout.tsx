@@ -1,5 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Figtree } from "next/font/google";
+import { SpeedInsights } from "@vercel/speed-insights/next";
+import { Analitica } from "@/components/Analitica";
 import "./globals.css";
 
 const figtree = Figtree({
@@ -44,6 +46,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           }}
         />
         {children}
+        <Analitica />
+        <SpeedInsights />
       </body>
     </html>
   );
