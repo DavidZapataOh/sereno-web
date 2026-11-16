@@ -549,7 +549,7 @@
     "rules": [
       {
         "name": "The Farol Único Rule",
-        "body": "Hay un solo color de acento y es el ámbar de farol. Marca la acción y la firma; no decora. Sobre fondo claro nunca es color de letra (contraste insuficiente, BRANDING §4.5).",
+        "body": "Hay un solo color de acento y es el ámbar de farol. Marca la acción y la firma; no decora. Sobre fondo claro nunca es color de letra (contraste insuficiente).",
         "section": "colors"
       },
       {
@@ -614,7 +614,7 @@
       "**Don't** introducir un segundo color de acento ni usar cielo, rosa o agua como decoración.",
       "**Don't** usar grises neutros para texto ni sombras negras.",
       "**Don't** fabricar testimonios, ratings, cifras de usuarios, logos de prensa ni capturas de un producto que no existe.",
-      "**Don't** usar fotos de stock de personas, billetes, monedas, escudos ni flechas hacia arriba (BRANDING).",
+      "**Don't** usar fotos de stock de personas, billetes, monedas, escudos ni flechas hacia arriba.",
       "**Don't** hacer que el contenido dependa de una animación: sin soporte de `animation-timeline` o con movimiento reducido, la página debe estar completa."
     ]
   }

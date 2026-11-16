@@ -1,4 +1,4 @@
-# Archivos de trabajo: no hacen falta para construir el sitio
+# Working files the site build does not need
 /.impeccable
 /rive
 /assets/plates/*.png

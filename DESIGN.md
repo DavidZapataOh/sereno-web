@@ -212,7 +212,7 @@ El mundo rechaza explícitamente el hero oscuro de fintech y el muro de tarjetas
 
 Cielo luminoso arriba, lectura fría y clara en el medio, noche índigo abajo, y un solo farol ámbar que atraviesa todo.
 
-Los tokens van en inglés y equivalen a los nombres de marca de BRANDING: `lantern` = farol, `mist` = niebla, `night` = noche, `periwinkle` = peri, `blue-hour` = hora azul.
+Los tokens van en inglés y equivalen a los nombres de marca: `lantern` = farol, `mist` = niebla, `night` = noche, `periwinkle` = peri, `blue-hour` = hora azul.
 
 ### Primary
 
@@ -246,7 +246,7 @@ Los tokens van en inglés y equivalen a los nombres de marca de BRANDING: `lante
 
 ### Named Rules
 
-**The Farol Único Rule.** Hay un solo color de acento y es el ámbar de farol. Marca la acción y la firma; no decora. Sobre fondo claro nunca es color de letra (contraste insuficiente, BRANDING §4.5).
+**The Farol Único Rule.** Hay un solo color de acento y es el ámbar de farol. Marca la acción y la firma; no decora. Sobre fondo claro nunca es color de letra (contraste insuficiente).
 
 **The Índigo, Nunca Gris Rule.** El texto secundario sobre superficies claras es `ink-2` o `ink-3`, índigos. Ningún gris neutro entra en la página clara.
 
@@ -379,5 +379,5 @@ Curva "exhalar" `cubic-bezier(0.16, 1, 0.3, 1)` a 320ms para todo cambio de esta
 - **Don't** introducir un segundo color de acento ni usar cielo, rosa o agua como decoración.
 - **Don't** usar grises neutros para texto ni sombras negras.
 - **Don't** fabricar testimonios, ratings, cifras de usuarios, logos de prensa ni capturas de un producto que no existe.
-- **Don't** usar fotos de stock de personas, billetes, monedas, escudos ni flechas hacia arriba (BRANDING).
+- **Don't** usar fotos de stock de personas, billetes, monedas, escudos ni flechas hacia arriba.
 - **Don't** hacer que el contenido dependa de una animación: sin soporte de `animation-timeline` o con movimiento reducido, la página debe estar completa.

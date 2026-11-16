@@ -41,7 +41,7 @@ yarn-error.log*
 next-env.d.ts
 .env*.local
 
-# Originales pesados y material de revisión: se quedan en la máquina local, no hacen falta para construir
+# Heavy originals and review material stay local; the build does not need them.
 /apps/web/assets/plates/*.png
 /apps/web/.impeccable/mocks/
 /apps/web/.impeccable/review/

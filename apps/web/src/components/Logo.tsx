@@ -33,27 +33,3 @@ export function Logo({
     </svg>
   );
 }
-
-export function Symbol({
-  className,
-  color = "var(--lantern-400)",
-  title = "Sereno",
-}: {
-  className?: string;
-  color?: string;
-  title?: string;
-}) {
-  return (
-    <svg
-      className={className}
-      viewBox="0 0 256 256"
-      role="img"
-      aria-label={title}
-      xmlns="http://www.w3.org/2000/svg"
-      fill={color}
-    >
-      <path d="M170.75 41.52 A61.56 61.56 0 1 0 170.75 130.12 A45.6 45.6 0 1 1 170.75 41.52 Z" />
-      <path d="M85.25 125.88 A61.56 61.56 0 1 1 85.25 214.48 A45.6 45.6 0 1 0 85.25 125.88 Z" />
-    </svg>
-  );
-}

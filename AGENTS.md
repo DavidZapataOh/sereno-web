@@ -48,3 +48,4 @@ Kept as-is in identifiers.
 - RUT: Registro Único Tributario, the taxpayer registry.
 - CUFE: Código Único de Factura Electrónica, the unique code of an electronic invoice.
 - UBL: Universal Business Language, the XML format of Colombian electronic invoices.
+- ICS: iCalendar file format (.ics), used for deadline reminders.

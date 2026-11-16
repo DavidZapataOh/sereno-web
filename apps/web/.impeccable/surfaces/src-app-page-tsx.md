@@ -7,7 +7,7 @@ related_targets: []
 
 # Landing de Sereno (/)
 
-Modo: Persuade. Visitante: contratista OPS o freelancer en USD con una duda puntual (¿cuánto es mi planilla?, ¿me toca declarar?), casi siempre en Android desde un enlace. Acción: abrir el medidor gratis (/medidor). Secundaria: dejar WhatsApp para aviso (preventa). Prueba disponible: ninguna de clientes; solo demostración etiquetada "Ejemplo", la fuente de cada cifra, la regla antiestafa y la nota del fundador. Copy: `../research_notes/Sereno copy landing/copy_psicologia_ventas.md` (H1 A/B: "Tu plata, en calma." en el comp; "Cuánto es tuyo y cuánto es de la DIAN." como variante B).
+Modo: Persuade. Visitante: contratista OPS o freelancer en USD con una duda puntual (¿cuánto es mi planilla?, ¿me toca declarar?), casi siempre en Android desde un enlace. Acción: abrir el medidor gratis (/medidor). Secundaria: dejar WhatsApp para aviso (preventa). Prueba disponible: ninguna de clientes; solo demostración etiquetada "Ejemplo", la fuente de cada cifra, la regla antiestafa y la nota del fundador. Headline A/B: "Tu plata, en calma." en el comp; "Cuánto es tuyo y cuánto es de la DIAN." como variante B.
 
 Comp aprobado: `.impeccable/mocks/decision2/a2.png` (elegido por el fundador entre seis, 15-nov-2026).
 

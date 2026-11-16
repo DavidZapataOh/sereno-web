@@ -16,7 +16,7 @@ const PRICES = {
   founder: 249_000,
 };
 
-/** What paying users get. Only promises of the product defined in SERENO.md. */
+/** What paying users get. Only promises the product keeps today. */
 const INCLUDES = [
   "Tu planilla calculada cada vez que te pagan",
   "Cuánto apartar para la DIAN y un aviso antes de cada fecha",

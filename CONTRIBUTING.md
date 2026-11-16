@@ -13,7 +13,7 @@ The rules in [AGENTS.md](AGENTS.md) apply to every change, whether it is written
 
 - Node from `.node-version`, pnpm from `packageManager` (enable it with `corepack enable`).
 - Rust from `rust-toolchain.toml` (rustup installs it on first use).
-- `cargo install --locked cargo-nextest cargo-deny` for the Rust checks.
+- `cargo install --locked cargo-nextest@0.9.150 cargo-deny@0.20.2` for the Rust checks.
 - Playwright browser: `pnpm --filter web exec playwright install chromium`.
 
 ## Checks

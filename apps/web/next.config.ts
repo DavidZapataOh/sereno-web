@@ -2,7 +2,7 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   devIndicators: false,
-  // PostHog servido desde nuestro dominio (/ingest), como hace Tributi con wire.tributi.com.
+  // PostHog is served from our own domain (/ingest) so ad blockers and third-party cookie rules do not drop events.
   skipTrailingSlashRedirect: true,
   async rewrites() {
     const host = process.env.POSTHOG_INGEST_HOST ?? "https://us.i.posthog.com";
