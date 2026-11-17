@@ -19,3 +19,36 @@ variable "enable_latency_targets" {
   type        = bool
   default     = false
 }
+
+variable "enable_enclave" {
+  description = "Create the KMS key that only the attested smoke enclave can use; needs the host role."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.enable_enclave || var.enable_host
+    error_message = "enable_enclave requires enable_host: the key policy names the host role."
+  }
+}
+
+variable "enclave_pcr0" {
+  description = "PCR0 (SHA-384 of the enclave image file) the key policy requires, as 96 hex characters."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = !var.enable_enclave || can(regex("^[0-9a-fA-F]{96}$", var.enclave_pcr0))
+    error_message = "enclave_pcr0 must be 96 hex characters when enable_enclave is true."
+  }
+}
+
+variable "enclave_pcr8" {
+  description = "PCR8 (SHA-384 of the enclave image signing certificate) the key policy requires, as 96 hex characters."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = !var.enable_enclave || can(regex("^[0-9a-fA-F]{96}$", var.enclave_pcr8))
+    error_message = "enclave_pcr8 must be 96 hex characters when enable_enclave is true."
+  }
+}

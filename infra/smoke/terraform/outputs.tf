@@ -17,3 +17,8 @@ output "latency_targets" {
   description = "Public IPv4 of each latency target by region; empty while the targets are off."
   value       = local.latency_targets
 }
+
+output "enclave_key_arn" {
+  description = "KMS key that only the attested enclave can use; null while the enclave is off."
+  value       = one(aws_kms_key.enclave[*].arn)
+}
