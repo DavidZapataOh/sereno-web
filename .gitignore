@@ -60,3 +60,7 @@ apps/web/playwright-report/
 tests/benchmark/.out/
 tests/benchmark/.lighthouseci/
 tests/benchmark/lighthouse-reports/
+
+# terraform
+.terraform/
+*.tfstate*
