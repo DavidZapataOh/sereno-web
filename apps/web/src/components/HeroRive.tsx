@@ -19,16 +19,19 @@ export function HeroRive() {
       root.classList.remove("rive-pending");
       return;
     }
-    // If Rive is not ready in time, the HTML cards come back.
-    const fallback = setTimeout(
-      () => root.classList.remove("rive-pending"),
-      3500,
-    );
+    let fallback = 0;
     // The runtime and its WASM stay out of the first load.
-    const cancel = afterLoadIdle(() => setMount(true), 600);
+    const cancel = afterLoadIdle(() => {
+      setMount(true);
+      // If Rive is not ready in time once it starts loading, the HTML cards come back.
+      fallback = window.setTimeout(
+        () => root.classList.remove("rive-pending"),
+        3500,
+      );
+    }, 600);
     return () => {
-      clearTimeout(fallback);
       cancel();
+      clearTimeout(fallback);
     };
   }, []);
 
