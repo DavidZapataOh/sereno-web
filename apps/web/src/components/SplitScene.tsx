@@ -1,0 +1,68 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+import {
+  useRive,
+  Layout,
+  Fit,
+  Alignment,
+  RuntimeLoader,
+} from "@rive-app/react-canvas";
+import { applyBindings, splitBindings } from "@/lib/rive-bindings";
+
+RuntimeLoader.setWasmUrl("/rive/rive.wasm");
+
+const PROGRESS: keyof typeof splitBindings.numbers = "progress";
+
+/** 0-1: starts once the whole card is in view and ends when its top edge reaches 20% of the viewport. */
+function progressOf(el: HTMLElement) {
+  const r = el.getBoundingClientRect();
+  const vh = window.innerHeight;
+  return Math.min(1, Math.max(0, (vh * 0.62 - r.top) / (vh * 0.42)));
+}
+
+export default function SplitScene({
+  className,
+  host,
+}: {
+  className: string;
+  host: React.RefObject<HTMLDivElement | null>;
+}) {
+  const { rive, RiveComponent } = useRive({
+    src: "/rive/sereno.riv",
+    artboard: "Split",
+    stateMachine: "Split",
+    autoplay: true,
+    autoBind: true,
+    layout: new Layout({ fit: Fit.Contain, alignment: Alignment.Center }),
+  });
+  const started = useRef(false);
+
+  useEffect(() => {
+    const vmi = rive?.viewModelInstance;
+    const el = host.current;
+    if (!rive || !vmi || !el || started.current) return;
+    started.current = true;
+    applyBindings(vmi, splitBindings);
+    const prog = vmi.number(PROGRESS);
+    if (!prog) return;
+    let raf = 0;
+    const update = () => {
+      raf = 0;
+      prog.value = progressOf(el);
+    };
+    const onScroll = () => {
+      if (!raf) raf = requestAnimationFrame(update);
+    };
+    update();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll);
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+      cancelAnimationFrame(raf);
+    };
+  }, [rive, host]);
+
+  return <RiveComponent className={className} aria-hidden="true" />;
+}
