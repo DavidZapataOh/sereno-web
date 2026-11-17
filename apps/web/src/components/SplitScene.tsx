@@ -50,8 +50,12 @@ export default function SplitScene({
     if (!rive || !vmi || !el || started.current) return;
     started.current = true;
     applyBindings(vmi, splitBindings);
+    // Two frames so the scene has drawn before it replaces the poster.
+    const ready = requestAnimationFrame(() =>
+      requestAnimationFrame(() => notify.current()),
+    );
     const prog = vmi.number(PROGRESS);
-    if (!prog) return;
+    if (!prog) return () => cancelAnimationFrame(ready);
     let raf = 0;
     const update = () => {
       raf = 0;
@@ -61,10 +65,6 @@ export default function SplitScene({
       if (!raf) raf = requestAnimationFrame(update);
     };
     update();
-    // Two frames so the scene has drawn before it replaces the poster.
-    const ready = requestAnimationFrame(() =>
-      requestAnimationFrame(() => notify.current()),
-    );
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", onScroll);
     return () => {

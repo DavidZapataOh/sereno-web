@@ -3,8 +3,10 @@
 import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 import { afterLoadIdle } from "@/lib/after-load";
-import { isCapableDevice } from "@/lib/device-capability";
+import { RIVE_MAX_WAIT, isCapableDevice } from "@/lib/device-capability";
 import s from "./Hero.module.css";
+
+const FALLBACK_MS = 3500;
 
 const HeroScene = dynamic(() => import("./HeroScene"), { ssr: false });
 
@@ -19,16 +21,17 @@ export function HeroRive() {
       root.classList.remove("rive-pending");
       return;
     }
-    let fallback = 0;
-    // The runtime and its WASM stay out of the first load.
-    const cancel = afterLoadIdle(() => {
-      setMount(true);
-      // If Rive is not ready in time once it starts loading, the HTML cards come back.
-      fallback = window.setTimeout(
-        () => root.classList.remove("rive-pending"),
-        3500,
-      );
-    }, 600);
+    // The runtime and its WASM wait for the page to load, but never longer than RIVE_MAX_WAIT.
+    const cancel = afterLoadIdle(() => setMount(true), {
+      timeout: 600,
+      maxWait: RIVE_MAX_WAIT,
+    });
+    // If Rive is not ready in time, the HTML cards come back. Since loading starts within
+    // RIVE_MAX_WAIT, Rive always gets at least FALLBACK_MS - RIVE_MAX_WAIT once it has started.
+    const fallback = setTimeout(
+      () => root.classList.remove("rive-pending"),
+      FALLBACK_MS,
+    );
     return () => {
       cancel();
       clearTimeout(fallback);

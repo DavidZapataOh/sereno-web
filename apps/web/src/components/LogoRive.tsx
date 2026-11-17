@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 import { afterLoadIdle } from "@/lib/after-load";
-import { isCapableDevice } from "@/lib/device-capability";
+import { RIVE_MAX_WAIT, isCapableDevice } from "@/lib/device-capability";
 import s from "./Hero.module.css";
 
 const LogoScene = dynamic(() => import("./LogoScene"), { ssr: false });
@@ -15,7 +15,10 @@ export function LogoRive() {
 
   useEffect(() => {
     if (!isCapableDevice()) return;
-    return afterLoadIdle(() => setMount(true), 600);
+    return afterLoadIdle(() => setMount(true), {
+      timeout: 600,
+      maxWait: RIVE_MAX_WAIT,
+    });
   }, []);
 
   useEffect(() => {
