@@ -27,6 +27,16 @@ test("light fixture is within budgets", async ({ page }) => {
   const metrics = await measurePage(page, `${origin}/light.html`, mobile);
   expect(checkBudgets(metrics)).toEqual([]);
   expect(metrics.lcp).toBeGreaterThan(0);
+  expect(metrics.networkIdle).toBe(true);
+});
+
+test("page whose network never idles is still measured", async ({ page }) => {
+  const metrics = await measurePage(page, `${origin}/busy.html`, {
+    ...mobile,
+    networkIdleTimeoutMs: 2000,
+  });
+  expect(metrics.networkIdle).toBe(false);
+  expect(metrics.lcp).toBeGreaterThan(0);
 });
 
 test("heavy fixture breaks the script budget", async ({ page }) => {

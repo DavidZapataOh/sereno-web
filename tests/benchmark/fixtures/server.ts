@@ -22,6 +22,10 @@ export async function startFixtureServer(): Promise<{
       res.end("Unauthorized");
       return;
     }
+    if (pathname === "/ping") {
+      res.writeHead(204).end();
+      return;
+    }
     const type = TYPES[extname(pathname)];
     const file = normalize(join(ROOT, pathname));
     if (!type || !file.startsWith(ROOT)) {

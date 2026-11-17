@@ -2,7 +2,12 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
-import type { Page, Request, Response } from "@playwright/test";
+import {
+  errors,
+  type Page,
+  type Request,
+  type Response,
+} from "@playwright/test";
 import { getDomain } from "tldts";
 import { PROFILES, type ProfileName } from "./profiles";
 import type { PageMetrics } from "./types";
@@ -17,6 +22,8 @@ const WEB_VITALS_SCRIPT = `${readFileSync(
   "utf8",
 )}\nwindow.webVitals = webVitals;`;
 const SETTLE_MS = 3000;
+// Pages that poll or stream never reach networkidle; past this they are measured as they stand.
+const NETWORK_IDLE_TIMEOUT_MS = 15_000;
 const LONG_TASK_MS = 50;
 
 export class DocumentError extends Error {
@@ -96,7 +103,12 @@ async function assertContextMatches(
 export async function measurePage(
   page: Page,
   url: string,
-  opts: { route: string; profile: ProfileName; heroSelector?: string },
+  opts: {
+    route: string;
+    profile: ProfileName;
+    heroSelector?: string;
+    networkIdleTimeoutMs?: number;
+  },
 ): Promise<PageMetrics> {
   await assertContextMatches(page, opts.profile);
   await applyProfile(page, opts.profile);
@@ -155,6 +167,7 @@ export async function measurePage(
     );
   page.on("requestfinished", onFinished);
 
+  let networkIdle = true;
   try {
     await assertDocumentOk(await page.goto(url, { waitUntil: "load" }));
     if (opts.heroSelector)
@@ -162,7 +175,17 @@ export async function measurePage(
         .locator(opts.heroSelector)
         .first()
         .waitFor({ state: "visible" });
-    await page.waitForLoadState("networkidle");
+    networkIdle = await page
+      .waitForLoadState("networkidle", {
+        timeout: opts.networkIdleTimeoutMs ?? NETWORK_IDLE_TIMEOUT_MS,
+      })
+      .then(
+        () => true,
+        (error: unknown) => {
+          if (error instanceof errors.TimeoutError) return false;
+          throw error;
+        },
+      );
     await page.waitForTimeout(SETTLE_MS);
     await page.evaluate(() => {
       Object.defineProperty(document, "visibilityState", {
@@ -229,6 +252,7 @@ export async function measurePage(
     thirdPartyHosts: [...thirdPartyHosts].sort(),
     longTasks: vitals.longTasks.length,
     heroLongTasks,
+    networkIdle,
   };
 }
 

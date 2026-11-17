@@ -16,6 +16,7 @@ const light: PageMetrics = {
   thirdPartyHosts: ["a.example"],
   longTasks: 0,
   heroLongTasks: 0,
+  networkIdle: true,
 };
 
 const metrics = (over: Partial<PageMetrics> = {}): PageMetrics => ({

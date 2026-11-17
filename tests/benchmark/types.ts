@@ -12,6 +12,7 @@ export type PageMetrics = {
   thirdPartyHosts: string[];
   longTasks: number;
   heroLongTasks: number;
+  networkIdle: boolean;
 };
 
 export type Severity = "error" | "warn";
