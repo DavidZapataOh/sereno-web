@@ -3,7 +3,8 @@ country_code = "CO"
 probe_tag = "system-ipv4-stable-1d"
 radius_km = 40.0
 probes_per_combination = 5
-# 5 probes x 3 packets x 12 results per window x 7 days = 1,260 nominal packets per combination.
+# 1 probe x 3 packets x 60 results per window x 7 days = 1,260 nominal packets per combination;
+# Colombia has 1-2 stable probes per measured combination, so the interval is short.
 min_samples = 1000
 max_p95_ms = 120.0
 # Credits: https://atlas.ripe.net/docs/getting-started/credits
@@ -12,7 +13,7 @@ credits_budget = 50000
 [measurement]
 packets = 3
 packet_size = 48
-interval_s = 900
+interval_s = 180
 duration_days = 7
 traceroute_at = "20:00"
 

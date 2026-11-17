@@ -35,6 +35,19 @@ pub fn plan_cost(cfg: &LatencyConfig, probes: usize, targets: usize) -> u64 {
     ping + traceroute
 }
 
+/// `Ok(cost)` when the plan fits `credits_budget`, `Err(cost)` otherwise.
+///
+/// # Errors
+/// The plan cost, when it exceeds the budget.
+pub fn check_budget(cfg: &LatencyConfig, probes: usize, targets: usize) -> Result<u64, u64> {
+    let cost = plan_cost(cfg, probes, targets);
+    if cost <= cfg.credits_budget {
+        Ok(cost)
+    } else {
+        Err(cost)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -47,9 +60,30 @@ mod tests {
         assert_eq!(traceroute_result_cost(3, 40), 30);
     }
 
+    /// Two targets (us-east-1, sa-east-1): 7 × 61 × 3 + 2 × 30 = 1,341 credits per probe-target.
     #[test]
     fn plan_fits_credit_budget() {
         let cfg = test_config();
-        assert!(plan_cost(&cfg, 60, 2) <= cfg.credits_budget);
+        assert_eq!(
+            check_budget(&cfg, 6, 2),
+            Ok(16_092),
+            "the 6 probes measured on 2026-11-17"
+        );
+        assert_eq!(
+            check_budget(&cfg, 18, 2),
+            Ok(48_276),
+            "largest selection that fits"
+        );
+    }
+
+    #[test]
+    fn plan_over_budget_is_rejected() {
+        let cfg = test_config();
+        assert_eq!(check_budget(&cfg, 19, 2), Err(50_958));
+        assert_eq!(
+            check_budget(&cfg, 60, 2),
+            Err(160_920),
+            "full 12 × 5 selection"
+        );
     }
 }

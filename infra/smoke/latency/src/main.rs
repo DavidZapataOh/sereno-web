@@ -235,7 +235,8 @@ fn create(
             "targets and probes must not be empty".into(),
         ));
     }
-    let cost = credits::plan_cost(cfg, probes.len(), targets.len());
+    let budget = credits::check_budget(cfg, probes.len(), targets.len());
+    let cost = budget.unwrap_or_else(|cost| cost);
     println!(
         "{} probes × {} targets × {} days: at most {cost} credits (budget {})",
         probes.len(),
@@ -243,7 +244,7 @@ fn create(
         cfg.measurement.duration_days,
         cfg.credits_budget
     );
-    if cost > cfg.credits_budget {
+    if budget.is_err() {
         eprintln!("error: plan exceeds the credit budget");
         return Ok(ExitCode::FAILURE);
     }
