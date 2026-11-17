@@ -69,7 +69,8 @@ pub async fn connect(
     let connection = Connection::connect(connection_options).await?;
     let data_converter = DataConverter::new(
         PayloadConverter::default(),
-        DefaultFailureConverter::default(),
+        // Moves failure messages and stack traces into an encoded payload, so the codec seals them too.
+        DefaultFailureConverter::new(true),
         codec,
     );
     let client_options = ClientOptions::new(namespace)

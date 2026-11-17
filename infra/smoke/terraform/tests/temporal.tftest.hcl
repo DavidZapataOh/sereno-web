@@ -48,7 +48,7 @@ run "temporal_secrets_declared_without_recovery_window" {
 
   assert {
     condition     = toset(keys(aws_secretsmanager_secret.temporal)) == toset(["smoke/temporal-api-key", "smoke/temporal-codec-key"]) && alltrue([for s in aws_secretsmanager_secret.temporal : s.recovery_window_in_days == 0])
-    error_message = "Only the two Temporal secrets are declared, as names without values, and they are deleted without a recovery window."
+    error_message = "Exactly the two Temporal secrets must be declared, and they must be deleted without a recovery window."
   }
 }
 

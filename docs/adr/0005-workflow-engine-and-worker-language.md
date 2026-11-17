@@ -18,7 +18,7 @@ Sereno runs long, retryable jobs: importing bank and exchange statements, reconc
 
 ## Decision Outcome
 
-Chosen option: Temporal Cloud on the pay-as-you-go plan, reached over its public gRPC endpoint with TLS and an API key that belongs to a service account, with workers written in Rust on `temporalio-sdk` 1.1.1 and every payload encrypted by the worker before it leaves the host. It is the cheapest option at launch that needs no engine to operate, and Temporal Cloud only ever stores ciphertext.
+Chosen option: Temporal Cloud on the pay-as-you-go plan, reached over its public gRPC endpoint with TLS and an API key that belongs to a service account, with workers written in Rust on `temporalio-sdk` 1.1.1 and every payload and failure detail encrypted by the worker before it leaves the host. It is the cheapest option at launch that needs no engine to operate, and Temporal Cloud stores payloads and failure details only as ciphertext.
 
 Production settings:
 
@@ -39,23 +39,25 @@ Smoke test on the launch path (us-east-1, 2026-11-17). Terraform created the nam
 | What Temporal Cloud stores                | `temporal workflow show --output json`, run without the codec, listed 4 payloads: the workflow input, the activity input, the activity result and the workflow result. Each had `encoding` = `binary/encrypted` and `encryption-key-id` = `smoke/temporal-codec-key`. None of them decoded to text containing `ping` or `echo` |
 | Teardown                                  | the namespace, the secrets (no recovery window) and the host were destroyed in the same session. The Cloud Ops API then listed no namespaces                                                                                                                                                                                   |
 
-The worker only sends an API key over TLS: it refuses an API key with a non-`https` address. The Temporal Cloud web UI was not checked in this test.
+The live run had no failures, and its build did not yet encode failure details. Failure encoding was verified against the dev server only (see Confirmation); the codec runs in the worker, before anything is sent. The worker only sends an API key over TLS: it refuses an API key with a non-`https` address. The Temporal Cloud web UI was not checked in this test.
 
 ### Consequences
 
 - Good, because there is no engine to run, patch or back up, and the bill starts at USD 2.75 a month.
-- Good, because Temporal Cloud stores payloads only as ciphertext. The codec key is kept in Sereno's AWS account and never sent to Temporal, so a person with access to the namespace sees every payload as `binary/encrypted`.
+- Good, because Temporal Cloud stores payloads and failure details only as ciphertext. The codec key is kept in Sereno's AWS account and never sent to Temporal, so a person with access to the namespace sees every payload, and every failure message and stack trace, as `binary/encrypted`.
 - Good, because the worker shares its language, its crates and its musl build with the rest of the backend and the enclave code.
 - Bad, because workflow traffic crosses the public internet. It is protected by TLS 1.3 and the API key, but not by a private network.
 - Bad, because the API key is a bearer credential that expires. A missed rotation stops the workers.
 - Bad, because the codec key id is written in clear into every payload's metadata. It is therefore a secret name, never an ARN (the worker rejects an ARN), so the AWS account ID stays out of the history.
 - Bad, because the Rust SDK takes the API key as a plain `String`, so the copy inside the SDK is not zeroized when it is dropped. The worker's own copies are.
 - Bad, because the Rust SDK has no encryption example. The codec follows the SDK's `PayloadCodec` trait and the wire format of Temporal's encryption samples in the other SDKs (protobuf-serialized payload, `binary/encrypted`, `encryption-key-id`).
-- Bad, because workflow ids, workflow and activity type names, task queue names and worker identities (`pid@host`) stay in clear in the history.
+- Bad, because some metadata stays in clear in the history: workflow ids, workflow and activity type names, task queue names, worker identities (`pid@host`), search attributes, and the placeholder message `Encoded failure` that replaces each failure message.
 
 ### Confirmation
 
-`infra/smoke/terraform/tests/temporal.tftest.hcl` asserts the namespace (region, API keys, no mTLS CA, 1-day retention), that the two secrets are declared without values and without a recovery window, that the host role may read only those two secrets, and that the namespace cannot be enabled without the host. The region postcondition in `infra/smoke/terraform/temporal.tf` runs against the real catalogue on every apply. `infra/smoke/temporal/tests/dev_server.rs` runs the same workflow against `temporal server start-dev` and asserts that all 4 payloads are encrypted.
+`infra/smoke/terraform/tests/temporal.tftest.hcl` asserts the namespace (region, API keys, no mTLS CA, 1-day retention), that exactly the two secrets are declared and are deleted without a recovery window, that the host role may read only those two secrets, and that the namespace cannot be enabled without the host. The region postcondition in `infra/smoke/terraform/temporal.tf` runs against the real catalogue on every apply. `infra/smoke/temporal/tests/dev_server.rs` runs the same workflow against `temporal server start-dev` and asserts that all 4 payloads are encrypted. A second test there runs a workflow whose activity fails with a message standing in for private data. It asserts that both failure events carry `binary/encrypted` encoded attributes and that no history event contains the message.
+
+No secret value enters the Terraform state, because the configuration declares the secrets without a version and their values are put with the CLI. The live check confirmed it: the state taken while both secrets held values listed only their metadata, with no `secret_string` and no part of the API key.
 
 ## Cost
 
@@ -72,7 +74,7 @@ The staging namespace adds USD 1.10 a month at every scenario. PrivateLink and a
 ## Upgrade Triggers
 
 - Add Temporal PrivateLink when the private network ships, which the cost model affords together with a second zone at 950 paying users. Before that, confirm with Temporal whether PrivateLink requires a plan other than pay-as-you-go.
-- Re-evaluate a self-hosted Temporal when the Temporal Cloud bill exceeds the modelled cost of running it by more than 50 % for 3 consecutive months.
+- Re-evaluate a self-hosted Temporal when the Temporal Cloud line exceeds USD 500 a month for 3 consecutive months. The cost model reaches it at about 21,200 users, or 8.5 million actions a month at 400 actions per user plus 50,000 fixed.
 - Move to `temporalio-sdk` 1.2.x once it has been published for 14 days and passes the smoke workflow on the dev server.
 
 ## More Information
