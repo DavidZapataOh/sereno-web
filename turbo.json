@@ -1,5 +1,6 @@
 {
   "$schema": "https://turborepo.dev/schema.json",
+  "futureFlags": { "affectedUsingTaskInputs": true },
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
@@ -13,6 +14,9 @@
     "lint": {},
     "typecheck": {},
     "test": {},
+    "benchmark#test": {
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/web/lighthouserc.json"]
+    },
     "test:e2e": { "cache": false },
     "dev": { "cache": false, "persistent": true }
   }

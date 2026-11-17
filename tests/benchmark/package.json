@@ -1,0 +1,25 @@
+{
+  "name": "benchmark",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run && playwright test -c playwright.config.ts --project=selftest",
+    "bench": "tsx bench.ts",
+    "craft": "tsx craft/capture.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.0",
+    "@lhci/cli": "0.16.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@playwright/test": "catalog:",
+    "@types/node": "catalog:",
+    "puppeteer-core": "25.16.0",
+    "tldts": "7.4.19",
+    "tsx": "4.23.15",
+    "typescript": "catalog:",
+    "vitest": "5.1.0",
+    "web-vitals": "6.2.3"
+  }
+}

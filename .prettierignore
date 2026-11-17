@@ -4,3 +4,6 @@ apps/web/public
 apps/web/rive/**/*.rml
 apps/web/.impeccable
 target
+
+# Byte-exact payload for the benchmark self-test.
+tests/benchmark/fixtures/heavy.js

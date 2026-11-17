@@ -55,3 +55,8 @@ next-env.d.ts
 apps/web/e2e/.snapshots/
 apps/web/test-results/
 apps/web/playwright-report/
+
+# benchmark
+tests/benchmark/.out/
+tests/benchmark/.lighthouseci/
+tests/benchmark/lighthouse-reports/
