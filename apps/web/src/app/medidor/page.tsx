@@ -26,9 +26,7 @@ export default async function MeterPage({
           src={sky}
           alt=""
           fill
-          // Fetched ahead of the scripts so it paints without waiting for hydration.
-          loading="eager"
-          fetchPriority="high"
+          priority
           sizes="100vw"
           className={s.sky}
           placeholder="blur"
