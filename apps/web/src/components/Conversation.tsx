@@ -6,6 +6,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import poster0 from "../../assets/rive/chat-poster-0.webp";
 import poster1 from "../../assets/rive/chat-poster-1.webp";
 import poster2 from "../../assets/rive/chat-poster-2.webp";
+import start1x from "../../assets/rive/chat-start-1x.webp";
+import start2x from "../../assets/rive/chat-start-2x.webp";
+import start3x from "../../assets/rive/chat-start-3x.webp";
 import { chatBindings } from "@/lib/rive-bindings";
 import { afterLoadIdle } from "@/lib/after-load";
 import { isCapableDevice } from "@/lib/device-capability";
@@ -140,14 +143,28 @@ export function Conversation({ titleId }: { titleId: string }) {
       </div>
 
       <div className={s.phone}>
-        {!ready && (
-          <Image
-            src={POSTERS[shown]}
-            alt=""
-            sizes="(max-width: 900px) 90vw, 440px"
-            className={s.poster}
-          />
-        )}
+        {/* Where the scene will run, its first frame stands in so Rive takes over without a jump
+            (lossless, so the image optimizer must not re-encode it); elsewhere the answers do. */}
+        {!ready &&
+          (rich ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={start1x.src}
+              srcSet={`${start1x.src} 440w, ${start2x.src} 880w, ${start3x.src} 1320w`}
+              sizes="(max-width: 900px) 380px, 400px"
+              alt=""
+              loading="lazy"
+              decoding="async"
+              className={s.poster}
+            />
+          ) : (
+            <Image
+              src={POSTERS[shown]}
+              alt=""
+              sizes="(max-width: 900px) 90vw, 440px"
+              className={s.poster}
+            />
+          ))}
         {rich && near && loaded && (
           <ChatScene
             className={`${s.canvas} ${ready ? "" : s.pending}`}

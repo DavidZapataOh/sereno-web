@@ -1,9 +1,11 @@
-// Captures the split scene's first frame (progress 0), composited over its flat section
-// background, as lossless WebP posters at 1x and 2x. Baking in the background keeps the poster
-// pixel-identical to the canvas: a straight-alpha export of the premultiplied canvas would be off
-// by one in semi-transparent pixels.
-// Usage, with the site running (pnpm build && pnpm start): node scripts/capture-split-poster.mjs
-// Needs cwebp (libwebp). Run it again whenever the split scene in the .riv changes.
+// Captures the first frame of the split and chat Rive scenes as lossless WebP posters, composited
+// over their flat page background (a straight-alpha export of the premultiplied canvas would be
+// off by one in semi-transparent pixels).
+// - Split: 1x and 2x at its fixed 1140 px stage, pixel for pixel.
+// - Chat: the artboard at 3x (1320 x 2580), resized to 2x and 1x; its box follows the viewport,
+//   so the page scales it the way Rive scales the artboard (contain, centred).
+// Usage, with the site running (pnpm build && pnpm start): node scripts/capture-rive-posters.mjs
+// Needs cwebp (libwebp). Run it again whenever either scene in the .riv changes.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -12,7 +14,7 @@ import { chromium } from "@playwright/test";
 
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
 const OUT = new URL("../assets/rive/", import.meta.url);
-const work = mkdtempSync(join(tmpdir(), "split-poster-"));
+const work = mkdtempSync(join(tmpdir(), "rive-posters-"));
 const browser = await chromium.launch();
 
 for (const scale of [1, 2]) {
@@ -108,6 +110,70 @@ for (const scale of [1, 2]) {
     "-o",
     new URL(`split-poster-${scale}x.webp`, OUT).pathname,
   ]);
+  await page.close();
+}
+
+// Chat: 3.3x makes the 400 px wide phone box exactly three times the 440 x 860 artboard. The
+// phone sits just below the viewport, close enough to load the scene but not visible, so the
+// scene stays paused on its first frame.
+{
+  const page = await browser.newPage({
+    viewport: { width: 1920, height: 1080 },
+    // A hair above 3.3 so 400 x 3.3 does not round down to 1319.
+    deviceScaleFactor: 3.300001,
+  });
+  await page.goto(BASE + "/");
+  await page.evaluate(() => {
+    const wrap = document.querySelector(
+      'section[aria-labelledby="contesta"] > div',
+    );
+    window.scrollTo(
+      0,
+      wrap.getBoundingClientRect().top + scrollY - innerHeight + 1,
+    );
+  });
+  const canvas = page.locator('section[aria-labelledby="contesta"] canvas');
+  await page.waitForFunction(() => {
+    const c = document.querySelector(
+      'section[aria-labelledby="contesta"] canvas',
+    );
+    return (
+      c && c.width === 1320 && getComputedStyle(c.parentElement).opacity === "1"
+    );
+  });
+  await page.waitForTimeout(1000);
+  const png = await canvas.evaluate((c) => {
+    const out = document.createElement("canvas");
+    out.width = c.width;
+    out.height = c.height;
+    const ctx = out.getContext("2d");
+    ctx.fillStyle = getComputedStyle(document.body).backgroundColor;
+    ctx.fillRect(0, 0, out.width, out.height);
+    ctx.drawImage(c, 0, 0);
+    return out.toDataURL("image/png");
+  });
+  const file = join(work, "chat-3x.png");
+  writeFileSync(file, Buffer.from(png.split(",")[1], "base64"));
+  for (const [scale, width] of [
+    [3, 0],
+    [2, 880],
+    [1, 440],
+  ]) {
+    const resize = width
+      ? ["-resize", String(width), String((width * 2580) / 1320)]
+      : [];
+    execFileSync("cwebp", [
+      "-quiet",
+      "-lossless",
+      "-exact",
+      "-z",
+      "9",
+      ...resize,
+      file,
+      "-o",
+      new URL(`chat-start-${scale}x.webp`, OUT).pathname,
+    ]);
+  }
   await page.close();
 }
 
