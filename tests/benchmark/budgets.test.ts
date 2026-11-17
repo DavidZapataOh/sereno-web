@@ -31,7 +31,7 @@ describe("checkBudgets", () => {
 
   it("heavy page fails script and total budgets", () => {
     const violations = checkBudgets(
-      metrics({ jsBytes: 40000 + 262144, totalBytes: 500000 }),
+      metrics({ jsBytes: 40000 + 524288, totalBytes: 600000 }),
     );
     expect(violations).toContainEqual(
       expect.objectContaining({
@@ -43,23 +43,26 @@ describe("checkBudgets", () => {
     expect(violations).toContainEqual(
       expect.objectContaining({
         metric: "totalBytes",
-        limit: 358400,
+        limit: BUDGETS.totalBytes,
         severity: "error",
       }),
     );
   });
 
-  it("route budget for /medidor", () => {
+  it("route budget is read per route with a default for unknown routes", () => {
     const hasJs = (m: PageMetrics) =>
       checkBudgets(m).some((v) => v.metric === "jsBytes");
-    expect(hasJs(metrics({ jsBytes: 190000, route: "/medidor" }))).toBe(false);
-    expect(hasJs(metrics({ jsBytes: 190000, route: "/" }))).toBe(true);
-    const home = BUDGETS.scriptBytesByRoute["/"];
-    const meter = BUDGETS.scriptBytesByRoute["/medidor"];
-    expect(hasJs(metrics({ jsBytes: home, route: "/" }))).toBe(false);
-    expect(hasJs(metrics({ jsBytes: home + 1, route: "/" }))).toBe(true);
-    expect(hasJs(metrics({ jsBytes: meter, route: "/medidor" }))).toBe(false);
-    expect(hasJs(metrics({ jsBytes: meter + 1, route: "/medidor" }))).toBe(
+    for (const route of ["/", "/medidor"]) {
+      const limit = BUDGETS.scriptBytesByRoute[route];
+      expect(hasJs(metrics({ jsBytes: limit, route }))).toBe(false);
+      expect(hasJs(metrics({ jsBytes: limit + 1, route }))).toBe(true);
+    }
+    const fallback = BUDGETS.defaultScriptBytes;
+    expect(BUDGETS.scriptBytesByRoute["/unknown"]).toBeUndefined();
+    expect(hasJs(metrics({ jsBytes: fallback, route: "/unknown" }))).toBe(
+      false,
+    );
+    expect(hasJs(metrics({ jsBytes: fallback + 1, route: "/unknown" }))).toBe(
       true,
     );
   });

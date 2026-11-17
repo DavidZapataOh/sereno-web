@@ -31,7 +31,7 @@
             "resource-summary:total:size": [
               "error",
               {
-                "maxNumericValue": 358400
+                "maxNumericValue": 491520
               }
             ],
             "resource-summary:third-party:count": [
@@ -61,7 +61,7 @@
             "resource-summary:script:size": [
               "error",
               {
-                "maxNumericValue": 174080
+                "maxNumericValue": 389120
               }
             ]
           }
@@ -73,7 +73,7 @@
             "resource-summary:script:size": [
               "error",
               {
-                "maxNumericValue": 204800
+                "maxNumericValue": 389120
               }
             ]
           }

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { BUDGETS } from "./budgets";
 import type { CruxResult } from "./crux";
 import { compare, renderMarkdown, stability } from "./report";
 import type { FlowResult } from "./run-store";
@@ -141,7 +142,11 @@ describe("compare", () => {
   });
 
   it("budget violations included", () => {
-    const t = compare([result("sereno", { jsBytes: 250000 })], {}, []);
+    const t = compare(
+      [result("sereno", { jsBytes: BUDGETS.defaultScriptBytes + 1 })],
+      {},
+      [],
+    );
     expect(t.budgetViolations).toContainEqual(
       expect.objectContaining({ metric: "jsBytes", flow: "home" }),
     );
@@ -227,7 +232,7 @@ describe("renderMarkdown", () => {
     },
   ];
   const table = compare(
-    [result("sereno", { jsBytes: 250000 })],
+    [result("sereno", { jsBytes: BUDGETS.defaultScriptBytes + 1 })],
     {
       a: [
         result("a", { lcp: 1500 }, { consentAccepted: true }),
