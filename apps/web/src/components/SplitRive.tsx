@@ -1,73 +1,27 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
-import {
-  useRive,
-  Layout,
-  Fit,
-  Alignment,
-  RuntimeLoader,
-} from "@rive-app/react-canvas";
-import { applyBindings, splitBindings } from "@/lib/rive-bindings";
+import { splitBindings } from "@/lib/rive-bindings";
+import { afterLoadIdle } from "@/lib/after-load";
 import { isCapableDevice } from "@/lib/device-capability";
+import poster1x from "../../assets/rive/split-poster-1x.webp";
+import poster2x from "../../assets/rive/split-poster-2x.webp";
 import { Split } from "./Split";
 import s from "./Sections.module.css";
 
-RuntimeLoader.setWasmUrl("/rive/rive.wasm");
+const SplitScene = dynamic(() => import("./SplitScene"), { ssr: false });
 
 const { strings } = splitBindings;
-const PROGRESS: keyof typeof splitBindings.numbers = "progress";
 
-/** 0-1: starts once the whole card is in view and ends when its top edge reaches 20% of the viewport. */
-function progressOf(el: HTMLElement) {
-  const r = el.getBoundingClientRect();
-  const vh = window.innerHeight;
-  return Math.min(1, Math.max(0, (vh * 0.62 - r.top) / (vh * 0.42)));
-}
-
-function Scene({ host }: { host: React.RefObject<HTMLDivElement | null> }) {
-  const { rive, RiveComponent } = useRive({
-    src: "/rive/sereno.riv",
-    artboard: "Split",
-    stateMachine: "Split",
-    autoplay: true,
-    autoBind: true,
-    layout: new Layout({ fit: Fit.Contain, alignment: Alignment.Center }),
-  });
-  const started = useRef(false);
-
-  useEffect(() => {
-    const vmi = rive?.viewModelInstance;
-    const el = host.current;
-    if (!rive || !vmi || !el || started.current) return;
-    started.current = true;
-    applyBindings(vmi, splitBindings);
-    const prog = vmi.number(PROGRESS);
-    if (!prog) return;
-    let raf = 0;
-    const update = () => {
-      raf = 0;
-      prog.value = progressOf(el);
-    };
-    const onScroll = () => {
-      if (!raf) raf = requestAnimationFrame(update);
-    };
-    update();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("resize", onScroll);
-    return () => {
-      window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("resize", onScroll);
-      cancelAnimationFrame(raf);
-    };
-  }, [rive, host]);
-
-  return <RiveComponent className={s.splitCanvas} aria-hidden="true" />;
-}
-
-/** The payment split: Rive driven by scroll on capable devices, HTML elsewhere. */
+/**
+ * The payment split: Rive driven by scroll on capable devices, HTML elsewhere. Until the scene
+ * has drawn, its first frame stands in as a poster.
+ */
 export function SplitRive() {
   const [rich, setRich] = useState(false);
+  const [mount, setMount] = useState(false);
+  const [ready, setReady] = useState(false);
   const host = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -77,6 +31,11 @@ export function SplitRive() {
     return () => cancelAnimationFrame(id);
   }, []);
 
+  // The runtime and its WASM stay out of the first load.
+  useEffect(() => {
+    if (rich) return afterLoadIdle(() => setMount(true));
+  }, [rich]);
+
   if (!rich) return <Split />;
   return (
     <figure
@@ -84,7 +43,27 @@ export function SplitRive() {
       aria-label="Ejemplo de cómo se reparte un pago"
     >
       <div ref={host} className={s.splitStage}>
-        <Scene host={host} />
+        {!ready && (
+          // Lossless first frame of the scene: the image optimizer would re-encode it.
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            className={s.splitPoster}
+            src={poster1x.src}
+            srcSet={`${poster1x.src} 1x, ${poster2x.src} 2x`}
+            width={poster1x.width}
+            height={poster1x.height}
+            alt=""
+            loading="lazy"
+            decoding="async"
+          />
+        )}
+        {mount && (
+          <SplitScene
+            className={`${s.splitCanvas} ${ready ? "" : s.splitPending}`}
+            host={host}
+            onReady={() => setReady(true)}
+          />
+        )}
       </div>
       <p className="sr-only">
         {`Te pagaron ${strings.total}: tuya ${strings.yours}, planilla ${strings.contribution}, para la DIAN ${strings.tax} y meta ${strings.goal}.`}

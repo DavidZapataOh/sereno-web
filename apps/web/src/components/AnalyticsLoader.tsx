@@ -2,23 +2,31 @@
 
 import { useEffect } from "react";
 import { usePathname } from "next/navigation";
-import { track, saveFirstTouch, initAnalytics } from "@/lib/analytics";
+import {
+  track,
+  saveFirstTouch,
+  initAnalytics,
+  startRecording,
+} from "@/lib/analytics";
+import { afterLoadIdle, onIdle } from "@/lib/after-load";
 
 /**
- * Starts analytics once the browser is idle and records which sections are seen
- * (at least 20% on screen for one second).
+ * Starts analytics once the browser is idle and session recording once the page has loaded,
+ * and records which sections are seen (at least 20% on screen for one second).
  */
 export function AnalyticsLoader() {
   const path = usePathname();
 
   useEffect(() => {
     saveFirstTouch();
-    const w = window as Window & {
-      requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number;
+    const cancelInit = onIdle(() => void initAnalytics(), 4000);
+    const cancelRecording = afterLoadIdle(() => void startRecording(), {
+      timeout: 4000,
+    });
+    return () => {
+      cancelInit();
+      cancelRecording();
     };
-    if (w.requestIdleCallback)
-      w.requestIdleCallback(() => void initAnalytics(), { timeout: 4000 });
-    else setTimeout(() => void initAnalytics(), 2500);
   }, []);
 
   useEffect(() => {

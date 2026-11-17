@@ -27,6 +27,11 @@ export function initAnalytics(): Promise<PostHog | null> {
       person_profiles: "identified_only",
       capture_pageview: "history_change",
       capture_dead_clicks: true,
+      // Nothing reads heatmaps or surveys; skipping them keeps their scripts off the page.
+      capture_heatmaps: false,
+      disable_surveys: true,
+      // Recording starts from startRecording(), after the page has loaded.
+      disable_session_recording: true,
       session_recording: {
         maskAllInputs: true,
         // Meter results: figures that depend on the person's income.
@@ -38,6 +43,11 @@ export function initAnalytics(): Promise<PostHog | null> {
     return posthog;
   });
   return loading;
+}
+
+/** Starts session recording, honoring the project's replay settings. */
+export async function startRecording() {
+  (await initAnalytics())?.startSessionRecording();
 }
 
 /** Captures an event; queued until PostHog has loaded. */
