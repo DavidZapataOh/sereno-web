@@ -99,6 +99,11 @@ inventory() {
     jq -c --arg region "$region" '.DBSnapshots[] |
       {region: $region, kind: "rds:snapshot", id: .DBSnapshotIdentifier, name: "", state: .Status}'
 
+  # Retained automated backups outlive their instance unless it was deleted with delete_automated_backups.
+  aws rds describe-db-instance-automated-backups --region "$region" --output json |
+    jq -c --arg region "$region" '.DBInstanceAutomatedBackups[] |
+      {region: $region, kind: "rds:automated-backup", id: .DBInstanceIdentifier, name: "", state: .Status}'
+
   aws secretsmanager list-secrets --region "$region" --output json |
     jq -c --arg region "$region" '.SecretList[] |
       {region: $region, kind: "secretsmanager:secret", id: .Name, name: "", state: ""}'
