@@ -16,10 +16,14 @@ use smoke_enclave_kms::outcome::{Outcome, SmokeReport, classify_kms_error};
 use smoke_enclave_kms::protocol::{
     EnclaveRequest, TransferredCredentials, decode_frame, encode_frame,
 };
-use smoke_enclave_kms::recipient::decrypt_ciphertext_for_recipient;
+use smoke_enclave_kms::recipient::{
+    EnvelopedKey, decrypt_ciphertext_for_recipient, parse_enveloped_data,
+};
 use spki::AlgorithmIdentifierOwned;
 use x509_cert::ext::pkix::SubjectKeyIdentifier;
 use zeroize::Zeroizing;
+
+mod aws_vectors;
 
 /// DER of `RSAES-OAEP-params` with SHA-256 and MGF1-SHA-256 (RFC 8017 A.2.1).
 const OAEP_SHA256_PARAMS: &str = "302fa00f300d06096086480165030402010500a11c301a06092a864886f70d010108300d06096086480165030402010500";
@@ -182,4 +186,48 @@ fn rejects_cms_for_other_recipient() {
     let other = PrivateDecryptingKey::generate(KeySize::Rsa2048).unwrap();
     let cms_for_other_key = envelope_for(&other, &[9; 32]);
     assert!(decrypt_ciphertext_for_recipient(&cms_for_other_key, &key).is_err());
+}
+
+#[expect(clippy::unwrap_used, reason = "fixture built from constants")]
+fn expected(encrypted_key: &str, iv: &str, ciphertext: &str) -> EnvelopedKey {
+    EnvelopedKey {
+        encrypted_key: hex(encrypted_key),
+        iv: hex(iv).try_into().unwrap(),
+        ciphertext: hex(ciphertext),
+    }
+}
+
+#[test]
+fn parses_kms_ber_enveloped_data_with_chunked_content() {
+    assert_eq!(
+        parse_enveloped_data(&hex(aws_vectors::INPUT_BER)).unwrap(),
+        expected(
+            aws_vectors::ENCRYPTED_KEY_OUT,
+            aws_vectors::IV_OUT,
+            aws_vectors::CIPHERTEXT_OUT
+        )
+    );
+}
+
+#[test]
+fn parses_kms_ber_enveloped_data_with_implicit_content() {
+    assert_eq!(
+        parse_enveloped_data(&hex(aws_vectors::INPUT_BER_W_CTX)).unwrap(),
+        expected(
+            aws_vectors::ENCRYPTED_KEY_OUT_W_CTX,
+            aws_vectors::IV_OUT_W_CTX,
+            aws_vectors::CIPHERTEXT_OUT_W_CTX
+        )
+    );
+}
+
+#[test]
+fn rejects_every_truncation_of_kms_ber() {
+    let input = hex(aws_vectors::INPUT_BER);
+    for length in 0..input.len() {
+        assert!(
+            parse_enveloped_data(&input[..length]).is_err(),
+            "prefix of {length} bytes"
+        );
+    }
 }

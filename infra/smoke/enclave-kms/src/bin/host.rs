@@ -33,6 +33,9 @@ enum Command {
         expect: Expectation,
         #[arg(long, default_value_t = 10_000)]
         bench_records: u32,
+        /// Seconds to wait for the enclave to connect, and again for its report.
+        #[arg(long, default_value_t = 120)]
+        timeout_secs: u64,
     },
     /// Call `GenerateDataKey` from the parent without attestation; succeeds only if denied.
     Direct {
@@ -71,7 +74,14 @@ async fn main() -> ExitCode {
             key_id,
             expect,
             bench_records,
-        } => match serve::run(key_id, bench_records).await {
+            timeout_secs,
+        } => match serve::run(
+            key_id,
+            bench_records,
+            std::time::Duration::from_secs(timeout_secs),
+        )
+        .await
+        {
             Ok(report) => print_and_check(&report, expect),
             Err(error) => {
                 eprintln!("{error}");
@@ -153,6 +163,8 @@ fn print_json(value: &impl serde::Serialize) {
 
 #[cfg(target_os = "linux")]
 mod serve {
+    use std::time::Duration;
+
     use aws_config::imds::credentials::ImdsCredentialsProvider;
     use aws_sdk_kms::config::ProvideCredentials;
     use smoke_enclave_kms::SmokeError;
@@ -165,11 +177,17 @@ mod serve {
 
     /// Waits for the enclave, lends it the instance role credentials (`IMDSv2`)
     /// and returns the report it sends back.
-    pub async fn run(key_id: String, bench_records: u32) -> Result<SmokeReport, SmokeError> {
+    pub async fn run(
+        key_id: String,
+        bench_records: u32,
+        timeout: Duration,
+    ) -> Result<SmokeReport, SmokeError> {
         let region = super::region_of(&key_id)
             .ok_or_else(|| SmokeError::Setup("--key-id must be a KMS key ARN".to_owned()))?;
         let listener = VsockListener::bind(VsockAddr::new(VMADDR_CID_ANY, CONTROL_PORT))?;
-        let (mut stream, _) = listener.accept().await?;
+        let (mut stream, _) = tokio::time::timeout(timeout, listener.accept())
+            .await
+            .map_err(|_| SmokeError::Setup(format!("no enclave connected within {timeout:?}")))??;
 
         let credentials = ImdsCredentialsProvider::builder()
             .build()
@@ -189,6 +207,10 @@ mod serve {
             bench_records,
         };
         write_frame(&mut stream, &request).await?;
-        read_frame(&mut stream).await
+        tokio::time::timeout(timeout, read_frame(&mut stream))
+            .await
+            .map_err(|_| {
+                SmokeError::Setup(format!("no report from the enclave within {timeout:?}"))
+            })?
     }
 }
