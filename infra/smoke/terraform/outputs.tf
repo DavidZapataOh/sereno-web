@@ -12,3 +12,8 @@ output "artifacts_bucket" {
   description = "Bucket that carries images and enclave files to the host."
   value       = aws_s3_bucket.artifacts.bucket
 }
+
+output "latency_targets" {
+  description = "Public IPv4 of each latency target by region; empty while the targets are off."
+  value       = local.latency_targets
+}

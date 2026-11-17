@@ -13,3 +13,9 @@ variable "enable_host" {
   type        = bool
   default     = false
 }
+
+variable "enable_latency_targets" {
+  description = "Run the ICMP targets of the RIPE Atlas latency measurement in us-east-1 and sa-east-1."
+  type        = bool
+  default     = false
+}

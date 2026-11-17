@@ -3,7 +3,8 @@
 # Usage: AWS_PROFILE=sereno assert-empty.sh [network] [artifacts] [latency]
 #   network    VPC, subnets, internet gateway, route tables, security groups and VPC endpoints in us-east-1
 #   artifacts  the smoke-artifacts-<account> bucket
-#   latency    VPC pieces, instances and Elastic IPs whose Name starts with smoke-latency, in either region
+#   latency    VPC pieces, security group rules, instances, their volumes and Elastic IPs whose Name starts with
+#              smoke-latency, in either region
 # KMS keys pending deletion are always tolerated: AWS keeps them for at least 7 days.
 # Exits 1 and prints every resource outside those components.
 set -euo pipefail
@@ -136,7 +137,7 @@ leftovers() {
       or ($expected | index("network")) and .region == "us-east-1" and network_kind
       or ($expected | index("artifacts")) and .kind == "s3:bucket" and (.id | startswith("smoke-artifacts-"))
       or ($expected | index("latency")) and (.name | startswith("smoke-latency"))
-        and (network_kind or IN(.kind; "ec2:instance", "ec2:elastic-ip"));
+        and (network_kind or IN(.kind; "ec2:security-group-rule", "ec2:instance", "ec2:volume", "ec2:elastic-ip"));
     map(select(allowed | not)) | unique'
 }
 
