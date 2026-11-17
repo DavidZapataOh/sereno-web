@@ -3,13 +3,17 @@ all-features = true
 
 [advisories]
 yanked = "deny"
+ignore = [{ id = "RUSTSEC-2021-0127", reason = "unmaintained, not vulnerable; only through aws-nitro-enclaves-nsm-api (infra/smoke), whose latest release still uses it" }]
 
 [licenses]
 allow = ["MIT", "Apache-2.0", "Unicode-3.0", "BSD-3-Clause", "ISC", "Zlib"]
 confidence-threshold = 0.93
 private = { ignore = true }
-# Mozilla root certificate data, pulled by reqwest's rustls-platform-verifier in infra/smoke.
-exceptions = [{ crate = "webpki-root-certs", allow = ["CDLA-Permissive-2.0"] }]
+# Mozilla root certificate data: rustls-platform-verifier (reqwest) and the enclave TLS roots in infra/smoke.
+exceptions = [
+  { crate = "webpki-root-certs", allow = ["CDLA-Permissive-2.0"] },
+  { crate = "webpki-roots", allow = ["CDLA-Permissive-2.0"] },
+]
 
 [bans]
 multiple-versions = "warn"
