@@ -1,5 +1,7 @@
 import { spawn } from "node:child_process";
 import { readdirSync, readFileSync, rmSync } from "node:fs";
+import { createServer, type IncomingHttpHeaders } from "node:http";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { stripVTControlCharacters } from "node:util";
@@ -103,5 +105,31 @@ describe("lighthouse gate", { timeout: 300_000 }, () => {
     expect(files.some((file) => file.endsWith(".report.json"))).toBe(true);
     for (const file of files)
       expect(readFileSync(file, "utf8"), file).not.toContain(SECRET);
+  });
+
+  it("never sends the bypass to another origin the preview redirects to", async () => {
+    const seen: IncomingHttpHeaders[] = [];
+    const other = createServer((req, res) => {
+      seen.push(req.headers);
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      res.end("<!doctype html><title>Otro origen</title><h1>Otro origen</h1>");
+    });
+    await new Promise<void>((resolve) => other.listen(0, "127.0.0.1", resolve));
+    const { port } = other.address() as AddressInfo;
+    const target = encodeURIComponent(`http://127.0.0.1:${port}/landing`);
+    try {
+      const result = await gate(
+        `${server.origin}/protected/redirect?to=${target}`,
+        SECRET,
+      );
+      expect(result.output).not.toContain("Protection bypass failed");
+      expect(seen.length).toBeGreaterThan(0);
+      for (const headers of seen) {
+        expect(JSON.stringify(headers)).not.toContain(SECRET);
+        expect(headers).not.toHaveProperty("x-vercel-set-bypass-cookie");
+      }
+    } finally {
+      await new Promise((resolve) => other.close(resolve));
+    }
   });
 });

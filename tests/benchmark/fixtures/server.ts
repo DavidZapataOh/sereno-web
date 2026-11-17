@@ -20,7 +20,8 @@ export async function startFixtureServer({
   close(): Promise<void>;
 }> {
   const server = createServer(async (req, res) => {
-    let { pathname } = new URL(req.url ?? "/", "http://localhost");
+    const requestUrl = new URL(req.url ?? "/", "http://localhost");
+    let { pathname } = requestUrl;
     if (pathname.startsWith("/protected/")) {
       // Mirrors Vercel's Protection Bypass for Automation: the header plus
       // x-vercel-set-bypass-cookie answers with a redirect that sets the cookie.
@@ -42,6 +43,13 @@ export async function startFixtureServer({
         return;
       }
       pathname = pathname.slice("/protected".length);
+    }
+    if (pathname === "/redirect") {
+      res.writeHead(307, {
+        location: requestUrl.searchParams.get("to") ?? "/",
+      });
+      res.end();
+      return;
     }
     if (pathname === "/401") {
       res.writeHead(401, { "content-type": "text/plain; charset=utf-8" });

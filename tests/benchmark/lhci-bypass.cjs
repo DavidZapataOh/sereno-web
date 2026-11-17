@@ -18,20 +18,19 @@ module.exports = async (browser, { url }) => {
   try {
     await page.setRequestInterception(true);
     page.on("request", (request) => {
+      // Explicit on every request: Chromium may carry an override across a
+      // redirect hop, so other origins get the bypass headers removed.
+      const headers = { ...request.headers() };
+      delete headers["x-vercel-protection-bypass"];
+      delete headers["x-vercel-set-bypass-cookie"];
       if (
-        !request.isNavigationRequest() ||
-        new URL(request.url()).origin !== origin
+        request.isNavigationRequest() &&
+        new URL(request.url()).origin === origin
       ) {
-        request.continue();
-        return;
+        headers["x-vercel-protection-bypass"] = secret;
+        headers["x-vercel-set-bypass-cookie"] = "true";
       }
-      request.continue({
-        headers: {
-          ...request.headers(),
-          "x-vercel-protection-bypass": secret,
-          "x-vercel-set-bypass-cookie": "true",
-        },
-      });
+      request.continue({ headers });
     });
     const response = await page.goto(url, { waitUntil: "domcontentloaded" });
     if (!response || !response.ok())
