@@ -15,8 +15,15 @@ run "enclave_key_requires_pcr0_and_pcr8" {
   }
 
   assert {
-    condition     = aws_kms_key.enclave[0].policy == jsonencode(local.key_policy)
-    error_message = "The key must carry exactly the policy the other runs inspect."
+    condition = aws_kms_key.enclave[0].policy == jsonencode(merge(local.key_policy, {
+      Statement = [for s in local.key_policy.Statement : { for k, v in s : k => v if v != null }]
+    })) && !strcontains(aws_kms_key.enclave[0].policy, "null")
+    error_message = "The key must carry exactly the policy the other runs inspect, rendered without null members."
+  }
+
+  assert {
+    condition     = toset(local.enclave_statement.Action) == toset(["kms:GenerateDataKey", "kms:Decrypt"]) && local.enclave_statement.Principal.AWS == [aws_iam_role.host[0].arn]
+    error_message = "The enclave statement must grant only GenerateDataKey and Decrypt, and only to the host role."
   }
 }
 
@@ -27,6 +34,17 @@ run "no_unconditional_crypto_for_host_role" {
       !(contains(s.Principal.AWS, aws_iam_role.host[0].arn) && s.Condition == null)
     ])
     error_message = "Every statement that names the host role must carry a condition."
+  }
+
+  assert {
+    condition = alltrue([
+      for s in local.key_policy.Statement :
+      !contains(s.Principal.AWS, aws_iam_role.host[0].arn) || (
+        can(s.Condition.StringEqualsIgnoreCase["kms:RecipientAttestation:PCR0"]) &&
+        can(s.Condition.StringEqualsIgnoreCase["kms:RecipientAttestation:PCR8"])
+      )
+    ])
+    error_message = "Every statement that names the host role must require both PCR0 and PCR8 in the attestation."
   }
 }
 

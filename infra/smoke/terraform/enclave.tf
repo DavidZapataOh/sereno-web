@@ -55,5 +55,8 @@ resource "aws_kms_key" "enclave" {
   customer_master_key_spec = "SYMMETRIC_DEFAULT"
   enable_key_rotation      = true
   deletion_window_in_days  = 7
-  policy                   = jsonencode(local.key_policy)
+  # KMS rejects a null Condition, so null members are left out of the rendered policy.
+  policy = jsonencode(merge(local.key_policy, {
+    Statement = [for s in local.key_policy.Statement : { for k, v in s : k => v if v != null }]
+  }))
 }
