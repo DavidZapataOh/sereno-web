@@ -58,3 +58,5 @@ apps/web/playwright-report/
 
 # benchmark
 tests/benchmark/.out/
+tests/benchmark/.lighthouseci/
+tests/benchmark/lighthouse-reports/

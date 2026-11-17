@@ -1,6 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { stripVTControlCharacters } from "node:util";
@@ -8,22 +7,29 @@ import { chromium } from "@playwright/test";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startFixtureServer } from "./fixtures/server";
 
-const LHCI = fileURLToPath(
-  new URL("./node_modules/.bin/lhci", import.meta.url),
-);
+const PKG = fileURLToPath(new URL(".", import.meta.url));
+const LHCI = join(PKG, "node_modules/.bin/lhci");
 const CONFIG = fileURLToPath(
   new URL("../../apps/web/lighthouserc.json", import.meta.url),
 );
+const CONFIG_JSON = JSON.parse(readFileSync(CONFIG, "utf8")) as {
+  ci: { upload: { outputDir: string } };
+};
+const REPORTS = join(PKG, CONFIG_JSON.ci.upload.outputDir);
+const SECRET = "sentinel-bypass-7f3a9c";
 
 function lhci(
-  cwd: string,
   args: string[],
+  secret?: string,
 ): Promise<{ exitCode: number | null; output: string }> {
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    CHROME_PATH: chromium.executablePath(),
+  };
+  delete env.VERCEL_AUTOMATION_BYPASS_SECRET;
+  if (secret) env.VERCEL_AUTOMATION_BYPASS_SECRET = secret;
   return new Promise((resolve, reject) => {
-    const child = spawn(LHCI, args, {
-      cwd,
-      env: { ...process.env, CHROME_PATH: chromium.executablePath() },
-    });
+    const child = spawn(LHCI, args, { cwd: PKG, env });
     let output = "";
     child.stdout.on("data", (chunk) => (output += chunk));
     child.stderr.on("data", (chunk) => (output += chunk));
@@ -34,29 +40,28 @@ function lhci(
   });
 }
 
-async function gate(url: string) {
-  const cwd = mkdtempSync(join(tmpdir(), "lhci-gate-"));
-  try {
-    const collect = await lhci(cwd, [
-      "collect",
-      `--config=${CONFIG}`,
-      `--url=${url}`,
-      "--numberOfRuns=1",
-    ]);
-    if (collect.exitCode !== 0) return { stage: "collect", ...collect };
-    return {
-      stage: "assert",
-      ...(await lhci(cwd, ["assert", `--config=${CONFIG}`])),
-    };
-  } finally {
-    rmSync(cwd, { recursive: true, force: true });
-  }
+async function gate(url: string, secret?: string) {
+  const collect = await lhci(
+    ["collect", `--config=${CONFIG}`, `--url=${url}`, "--numberOfRuns=1"],
+    secret,
+  );
+  if (collect.exitCode !== 0) return { stage: "collect", ...collect };
+  return {
+    stage: "assert",
+    ...(await lhci(["assert", `--config=${CONFIG}`], secret)),
+  };
+}
+
+function filesUnder(dir: string): string[] {
+  return readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => join(entry.parentPath, entry.name));
 }
 
 describe("lighthouse gate", { timeout: 300_000 }, () => {
   let server: Awaited<ReturnType<typeof startFixtureServer>>;
   beforeAll(async () => {
-    server = await startFixtureServer();
+    server = await startFixtureServer({ bypassSecret: SECRET });
   });
   afterAll(() => server.close());
 
@@ -76,9 +81,27 @@ describe("lighthouse gate", { timeout: 300_000 }, () => {
   });
 
   it("401 preview fails collect", async () => {
-    const result = await gate(`${server.origin}/401`);
+    const result = await gate(`${server.origin}/protected/light.html`);
     expect(result.stage).toBe("collect");
     expect(result.exitCode).not.toBe(0);
     expect(result.output).toContain("ERRORED_DOCUMENT_REQUEST");
+  });
+
+  it("protected preview passes with the bypass secret and no report contains it", async () => {
+    const result = await gate(`${server.origin}/protected/light.html`, SECRET);
+    expect(result.stage).toBe("assert");
+    expect(result.exitCode).toBe(0);
+
+    rmSync(REPORTS, { recursive: true, force: true });
+    const upload = await lhci(["upload", `--config=${CONFIG}`], SECRET);
+    expect(upload.exitCode).toBe(0);
+
+    const files = [
+      ...filesUnder(REPORTS),
+      ...filesUnder(join(PKG, ".lighthouseci")),
+    ];
+    expect(files.some((file) => file.endsWith(".report.json"))).toBe(true);
+    for (const file of files)
+      expect(readFileSync(file, "utf8"), file).not.toContain(SECRET);
   });
 });

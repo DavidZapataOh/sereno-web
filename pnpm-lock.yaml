@@ -248,6 +248,9 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.2
+      puppeteer-core:
+        specifier: 25.16.0
+        version: 25.16.0(proxy-agent@6.5.0(supports-color@8.1.1))
       tldts:
         specifier: 7.4.19
         version: 7.4.19

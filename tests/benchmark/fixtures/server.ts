@@ -11,12 +11,38 @@ const TYPES: Record<string, string> = {
   ".js": "text/javascript; charset=utf-8",
 };
 
-export async function startFixtureServer(): Promise<{
+const BYPASS_COOKIE = "_vercel_jwt=bypass";
+
+export async function startFixtureServer({
+  bypassSecret,
+}: { bypassSecret?: string } = {}): Promise<{
   origin: string;
   close(): Promise<void>;
 }> {
   const server = createServer(async (req, res) => {
-    const { pathname } = new URL(req.url ?? "/", "http://localhost");
+    let { pathname } = new URL(req.url ?? "/", "http://localhost");
+    if (pathname.startsWith("/protected/")) {
+      // Mirrors Vercel's Protection Bypass for Automation: the header plus
+      // x-vercel-set-bypass-cookie answers with a redirect that sets the cookie.
+      const hasCookie = (req.headers.cookie ?? "").includes(BYPASS_COOKIE);
+      const authorized =
+        bypassSecret !== undefined &&
+        req.headers["x-vercel-protection-bypass"] === bypassSecret;
+      if (!hasCookie && !authorized) {
+        res.writeHead(401, { "content-type": "text/plain; charset=utf-8" });
+        res.end("Unauthorized");
+        return;
+      }
+      if (!hasCookie && req.headers["x-vercel-set-bypass-cookie"] === "true") {
+        res.writeHead(307, {
+          location: req.url,
+          "set-cookie": `${BYPASS_COOKIE}; Path=/; HttpOnly; SameSite=Lax`,
+        });
+        res.end();
+        return;
+      }
+      pathname = pathname.slice("/protected".length);
+    }
     if (pathname === "/401") {
       res.writeHead(401, { "content-type": "text/plain; charset=utf-8" });
       res.end("Unauthorized");

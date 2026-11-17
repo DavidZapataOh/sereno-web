@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { BUDGETS } from "./budgets";
@@ -17,9 +18,13 @@ const config = JSON.parse(
   ),
 ) as {
   ci: {
-    collect: { numberOfRuns: number };
+    collect: {
+      numberOfRuns: number;
+      puppeteerScript: string;
+      settings?: Record<string, unknown>;
+    };
     assert: { assertMatrix: MatrixEntry[] };
-    upload: { target: string };
+    upload: { target: string; outputDir: string };
   };
 };
 
@@ -41,7 +46,16 @@ describe("lighthouserc.json", () => {
     expect(config.ci.collect.numberOfRuns).toBe(5);
     for (const entry of matrix)
       expect(entry.aggregationMethod).toBe("median-run");
-    expect(config.ci.upload.target).toBe("temporary-public-storage");
+  });
+
+  it("keeps reports private and the bypass secret out of the settings", () => {
+    expect(config.ci.upload.target).toBe("filesystem");
+    expect(config.ci.upload.outputDir).toBeTruthy();
+    expect(config.ci.collect.settings?.extraHeaders).toBeUndefined();
+    const packageDir = fileURLToPath(new URL(".", import.meta.url));
+    expect(
+      existsSync(join(packageDir, config.ci.collect.puppeteerScript)),
+    ).toBe(true);
   });
 
   it("fails above the LCP error budget and warns above the LCP warn budget", () => {
