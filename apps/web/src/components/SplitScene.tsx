@@ -24,9 +24,11 @@ function progressOf(el: HTMLElement) {
 export default function SplitScene({
   className,
   host,
+  onReady,
 }: {
   className: string;
   host: React.RefObject<HTMLDivElement | null>;
+  onReady: () => void;
 }) {
   const { rive, RiveComponent } = useRive({
     src: "/rive/sereno.riv",
@@ -37,6 +39,10 @@ export default function SplitScene({
     layout: new Layout({ fit: Fit.Contain, alignment: Alignment.Center }),
   });
   const started = useRef(false);
+  const notify = useRef(onReady);
+  useEffect(() => {
+    notify.current = onReady;
+  }, [onReady]);
 
   useEffect(() => {
     const vmi = rive?.viewModelInstance;
@@ -55,12 +61,17 @@ export default function SplitScene({
       if (!raf) raf = requestAnimationFrame(update);
     };
     update();
+    // Two frames so the scene has drawn before it replaces the poster.
+    const ready = requestAnimationFrame(() =>
+      requestAnimationFrame(() => notify.current()),
+    );
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", onScroll);
     return () => {
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", onScroll);
       cancelAnimationFrame(raf);
+      cancelAnimationFrame(ready);
     };
   }, [rive, host]);
 
