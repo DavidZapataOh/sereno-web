@@ -1,14 +1,55 @@
 "use client";
 
-import dynamic from "next/dynamic";
-import { useEffect, useState } from "react";
-import { afterLoadIdle } from "@/lib/after-load";
-import { RIVE_MAX_WAIT, isCapableDevice } from "@/lib/device-capability";
+import { useEffect, useRef, useState } from "react";
+import {
+  useRive,
+  Layout,
+  Fit,
+  Alignment,
+  RuntimeLoader,
+} from "@rive-app/react-canvas";
+import { applyBindings, heroBindings } from "@/lib/rive-bindings";
+import { isCapableDevice } from "@/lib/device-capability";
 import s from "./Hero.module.css";
 
-const FALLBACK_MS = 3500;
+RuntimeLoader.setWasmUrl("/rive/rive.wasm");
 
-const HeroScene = dynamic(() => import("./HeroScene"), { ssr: false });
+function Scene({ onReady }: { onReady: () => void }) {
+  const { rive, RiveComponent } = useRive({
+    src: "/rive/sereno.riv",
+    artboard: "Hero",
+    stateMachine: "Hero",
+    // Paused so the entrance starts once the main thread is free and does not drop frames.
+    autoplay: false,
+    autoBind: true,
+    layout: new Layout({ fit: Fit.Contain, alignment: Alignment.TopLeft }),
+  });
+  const started = useRef(false);
+  const notify = useRef(onReady);
+  useEffect(() => {
+    notify.current = onReady;
+  }, [onReady]);
+
+  useEffect(() => {
+    const vmi = rive?.viewModelInstance;
+    if (!rive || !vmi || started.current) return;
+    started.current = true;
+    applyBindings(vmi, heroBindings);
+    let t = 0;
+    const raf = requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        notify.current();
+        t = window.setTimeout(() => rive.play(), 120);
+      }),
+    );
+    return () => {
+      cancelAnimationFrame(raf);
+      clearTimeout(t);
+    };
+  }, [rive]);
+
+  return <RiveComponent className={s.riveCanvas} aria-hidden="true" />;
+}
 
 /** Mounts the Rive scene over the HTML cards and replaces them once it is ready. */
 export function HeroRive() {
@@ -21,21 +62,18 @@ export function HeroRive() {
       root.classList.remove("rive-pending");
       return;
     }
-    // The runtime and its WASM wait for the page to load, but never longer than RIVE_MAX_WAIT.
-    const cancel = afterLoadIdle(() => setMount(true), {
-      timeout: 600,
-      maxWait: RIVE_MAX_WAIT,
-    });
-    // If Rive is not ready in time, the HTML cards come back. Since loading starts within
-    // RIVE_MAX_WAIT, Rive always gets at least FALLBACK_MS - RIVE_MAX_WAIT once it has started.
+    // If Rive is not ready in time, the HTML cards come back.
     const fallback = setTimeout(
       () => root.classList.remove("rive-pending"),
-      FALLBACK_MS,
+      3500,
     );
-    return () => {
-      cancel();
-      clearTimeout(fallback);
+    const w = window as Window & {
+      requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number;
     };
+    const go = () => setMount(true);
+    if (w.requestIdleCallback) w.requestIdleCallback(go, { timeout: 600 });
+    else setTimeout(go, 200);
+    return () => clearTimeout(fallback);
   }, []);
 
   useEffect(() => {
@@ -45,7 +83,7 @@ export function HeroRive() {
   if (!mount) return null;
   return (
     <div className={`${s.riveLayer} ${ready ? s.riveOn : ""}`}>
-      <HeroScene className={s.riveCanvas} onReady={() => setReady(true)} />
+      <Scene onReady={() => setReady(true)} />
     </div>
   );
 }
