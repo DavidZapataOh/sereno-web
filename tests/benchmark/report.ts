@@ -1,3 +1,4 @@
+import { stripVTControlCharacters } from "node:util";
 import type { CruxResult } from "./crux";
 import { checkBudgets } from "./budgets";
 import type { FlowResult } from "./run-store";
@@ -225,7 +226,10 @@ const unit = (metric: string): string =>
 const MAX_CELL = 200;
 
 function cell(value: string): string {
-  const flat = value.replace(/\s+/g, " ").trim().replaceAll("|", "\\|");
+  const flat = stripVTControlCharacters(value)
+    .replace(/\s+/g, " ")
+    .trim()
+    .replaceAll("|", "\\|");
   return flat.length > MAX_CELL ? `${flat.slice(0, MAX_CELL - 1)}…` : flat;
 }
 

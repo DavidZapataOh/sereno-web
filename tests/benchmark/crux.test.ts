@@ -3,7 +3,10 @@ import { describe, expect, it } from "vitest";
 import { fetchCrux } from "./crux";
 
 const fixture = (name: string) =>
-  readFileSync(new URL(`./fixtures/crux/${name}.json`, import.meta.url), "utf8");
+  readFileSync(
+    new URL(`./fixtures/crux/${name}.json`, import.meta.url),
+    "utf8",
+  );
 
 const reply = (status: number, body: string) =>
   (async () =>
@@ -37,7 +40,10 @@ describe("fetchCrux", () => {
       apiKey: "k",
       fetch: reply(404, fixture("record-not-found")),
     });
-    expect(result).toEqual({ origin: "https://sereno.finance", status: "no-data" });
+    expect(result).toEqual({
+      origin: "https://sereno.finance",
+      status: "no-data",
+    });
   });
 
   it("other errors throw", async () => {
@@ -62,9 +68,10 @@ describe("fetchCrux", () => {
       seen = { url, init };
       return new Response("{}", { status: 500 });
     }) as unknown as typeof fetch;
-    const err = await fetchCrux("https://x.test", { apiKey: "SECRET", fetch: spy }).catch(
-      (e: Error) => e,
-    );
+    const err = await fetchCrux("https://x.test", {
+      apiKey: "SECRET",
+      fetch: spy,
+    }).catch((e: Error) => e);
     expect(seen?.url).toBe(
       "https://chromeuxreport.googleapis.com/v1/records:queryRecord?key=SECRET",
     );

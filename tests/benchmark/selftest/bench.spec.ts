@@ -119,6 +119,30 @@ test("bypass header reaches only sereno's origin", async () => {
   }
 });
 
+test("sereno behind protection without a secret exits 1", async () => {
+  const site = await sereno("/protected/light.html", SECRET);
+  const saved = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
+  delete process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
+  const errors: string[] = [];
+  const original = console.error;
+  console.error = (...args: unknown[]) => errors.push(args.join(" "));
+  try {
+    const { exitCode, reportPath } = await runBench([
+      `--sereno-url=${site.origin}`,
+      "--targets=fixture-light",
+      "--flow=home",
+    ]);
+    expect(exitCode).toBe(1);
+    expect(await readFile(reportPath, "utf8")).toContain("401");
+    expect(errors.join("\n")).toContain("Sereno was not measured");
+  } finally {
+    console.error = original;
+    if (saved !== undefined)
+      process.env.VERCEL_AUTOMATION_BYPASS_SECRET = saved;
+    await site.close();
+  }
+});
+
 test("missing --sereno-url prints usage and exits 1", async () => {
   const errors: string[] = [];
   const original = console.error;

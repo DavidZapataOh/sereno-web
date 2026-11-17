@@ -9,6 +9,7 @@ import { startFixtureServer } from "./fixtures/server";
 import { compare, renderMarkdown, stability } from "./report";
 import { type FlowResult, readRun } from "./run-store";
 import { type FlowId, selectTargets, type Target } from "./targets";
+import { PROFILES } from "./profiles";
 
 const ROOT = fileURLToPath(new URL(".", import.meta.url));
 const PLAYWRIGHT = join(ROOT, "node_modules", ".bin", "playwright");
@@ -16,7 +17,7 @@ const FLOWS: FlowId[] = ["home", "calculator", "signup-start", "pricing"];
 const EGRESS_TRACE = "https://www.cloudflare.com/cdn-cgi/trace";
 
 export const USAGE =
-  "Usage: pnpm bench --sereno-url=<url> [--flow=<FlowId>] [--targets=<id,id>] [--runs=2] [--bypass-secret-env=VERCEL_AUTOMATION_BYPASS_SECRET]";
+  "Usage: pnpm bench --sereno-url=<origin> [--flow=<FlowId>] [--targets=<id,id>] [--runs=2] [--bypass-secret-env=VERCEL_AUTOMATION_BYPASS_SECRET]";
 
 type Options = {
   serenoUrl: string;
@@ -72,18 +73,42 @@ function playwright(env: NodeJS.ProcessEnv, outputDir: string): Promise<void> {
         "test",
         "-c",
         "playwright.config.ts",
-        "--project=mobile",
-        "--project=tablet",
-        "--project=desktop",
+        ...Object.keys(PROFILES).map((p) => `--project=${p}`),
         "--output",
         outputDir,
       ],
       { cwd: ROOT, env, stdio: "inherit" },
     );
-    child.on("error", reject);
-    // A failed or timed-out flow still writes its result, so the exit code is not the verdict.
-    child.on("close", () => resolve());
+    child.on("error", (error: NodeJS.ErrnoException) =>
+      reject(
+        error.code === "ENOENT"
+          ? new Error(
+              `Playwright not found at ${PLAYWRIGHT}; run pnpm install first`,
+            )
+          : error,
+      ),
+    );
+    // A rival's failed or timed-out flow still writes its result, so the exit code alone is not the verdict.
+    child.on("close", (code, signal) => {
+      if (code !== 0)
+        console.error(
+          `Playwright exited with ${signal ? `signal ${signal}` : `code ${code}`}`,
+        );
+      resolve();
+    });
   });
+}
+
+/** Why Sereno's own flows cannot be judged, or null when every one was measured. */
+function unmeasured(results: FlowResult[], expected: number): string | null {
+  const ours = results.filter((r) => r.targetId === "sereno");
+  const failed = ours.filter((r) => r.status !== "ok");
+  const reasons = failed.map(
+    (r) => `${r.flow}/${r.profile} ${r.status}: ${r.error ?? "no detail"}`,
+  );
+  if (ours.length < expected)
+    reasons.push(`${expected - ours.length} of ${expected} results missing`);
+  return reasons.length ? reasons.join("; ") : null;
 }
 
 /** Country and IP version of the public egress; the address itself is never kept. */
@@ -164,6 +189,9 @@ export async function runBench(
     };
     if (fixtures) env.BENCH_FIXTURE_ORIGIN = fixtures.origin;
 
+    const sereno = targets.find((t) => t.group === "sereno");
+    const expected = (sereno?.flows.length ?? 0) * Object.keys(PROFILES).length;
+    const problems: string[] = [];
     const runs: FlowResult[][] = [];
     for (let i = 1; i <= opts.runs; i++) {
       const runDir = join(outDir, `run-${i}`);
@@ -172,7 +200,8 @@ export async function runBench(
         join(runDir, "playwright"),
       );
       const results = await readRun(runDir);
-      if (!results.length) throw new Error(`Run ${i} produced no results`);
+      const problem = unmeasured(results, expected);
+      if (problem) problems.push(`run ${i}: ${problem}`);
       runs.push(results);
     }
 
@@ -206,10 +235,16 @@ export async function runBench(
         `${JSON.stringify(stability(runs[0], runs[1]), null, 2)}\n`,
       );
 
+    for (const problem of problems)
+      console.error(`Sereno was not measured, ${problem}`);
     const failed =
+      problems.length > 0 ||
       table.budgetViolations.some((v) => v.severity === "error") ||
       table.rows.some((r) => r.verdict === "worse");
     return { exitCode: failed ? 1 : 0, reportPath };
+  } catch (error) {
+    console.error((error as Error).message);
+    return { exitCode: 1, reportPath: "" };
   } finally {
     await fixtures?.close();
   }

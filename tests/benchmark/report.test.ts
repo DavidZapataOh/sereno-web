@@ -295,6 +295,26 @@ describe("renderMarkdown", () => {
     expect(row.length).toBeLessThan(300);
   });
 
+  it("strips terminal color codes from cells", () => {
+    const t = compare(
+      [],
+      {
+        a: [
+          {
+            ...result("a"),
+            status: "error",
+            metrics: undefined,
+            error: "\u001b[2m- taking page screenshot\u001b[22m",
+          },
+        ],
+      },
+      [],
+    );
+    const out = renderMarkdown(t, meta);
+    expect(out).toContain("- taking page screenshot");
+    expect(out).not.toContain("\u001b");
+  });
+
   it("field section says when CrUX was not queried", () => {
     const out = renderMarkdown(compare([], {}, null), meta);
     const section = out.slice(out.indexOf("## Field data"));
