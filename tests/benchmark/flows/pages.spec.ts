@@ -1,7 +1,7 @@
 import { test } from "@playwright/test";
 import type { ProfileName } from "../profiles";
 import { writeResult } from "../run-store";
-import { plannedFlows, runDir } from "./plan";
+import { bypassSecret, plannedFlows, runDir } from "./plan";
 import { runFlow } from "./run-flow";
 import { recordTimeouts } from "./timeout";
 
@@ -16,6 +16,7 @@ for (const { target, flow } of plannedFlows("pages")) {
       flow,
       profile,
       runDir: runDir(),
+      bypassSecret: bypassSecret(target),
     });
     await writeResult(runDir(), result);
   });

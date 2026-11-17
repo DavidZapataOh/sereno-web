@@ -38,7 +38,8 @@ export type ComparisonTable = {
     error?: string;
   }[];
   flows: FlowSummary[];
-  field: CruxResult[];
+  /** null when CrUX was not queried. */
+  field: CruxResult[] | null;
 };
 
 const EQUAL_TOLERANCE = 0.05;
@@ -105,7 +106,7 @@ function groupBy(results: FlowResult[]): Map<string, FlowResult[]> {
 export function compare(
   sereno: FlowResult[],
   rivals: Record<string, FlowResult[]>,
-  field: CruxResult[],
+  field: CruxResult[] | null,
 ): ComparisonTable {
   const rivalGroups = Object.entries(rivals).map(
     ([targetId, runs]) => [targetId, groupBy(runs)] as const,
@@ -334,26 +335,28 @@ export function renderMarkdown(
     [
       "## Field data (CrUX p75, PHONE, 28 days)",
       "",
-      table(
-        ["Origin", "LCP (ms)", "INP (ms)", "CLS", "Period"],
-        t.field.map((c) =>
-          c.status === "ok"
-            ? [
-                c.origin,
-                num(c.p75.lcp, "lcp"),
-                num(c.p75.inp, "inp"),
-                num(c.p75.cls, "cls"),
-                `${c.collectionPeriod.first} to ${c.collectionPeriod.last}`,
-              ]
-            : [
-                c.origin,
-                "no field data",
-                "no field data",
-                "no field data",
-                "n/a",
-              ],
-        ),
-      ),
+      t.field === null
+        ? "CRUX_API_KEY not set.\n"
+        : table(
+            ["Origin", "LCP (ms)", "INP (ms)", "CLS", "Period"],
+            t.field.map((c) =>
+              c.status === "ok"
+                ? [
+                    c.origin,
+                    num(c.p75.lcp, "lcp"),
+                    num(c.p75.inp, "inp"),
+                    num(c.p75.cls, "cls"),
+                    `${c.collectionPeriod.first} to ${c.collectionPeriod.last}`,
+                  ]
+                : [
+                    c.origin,
+                    "no field data",
+                    "no field data",
+                    "no field data",
+                    "n/a",
+                  ],
+            ),
+          ),
     ].join("\n"),
     [
       "## Blocked or alternate method",

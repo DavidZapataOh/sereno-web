@@ -63,9 +63,31 @@ async function isChallenge(page: Page): Promise<boolean> {
 }
 
 /**
+ * Vercel's Protection Bypass for Automation, sent once to the origin with redirects not followed, so
+ * the secret never reaches another host. The cookie it sets reaches the measured context through the
+ * storage state.
+ * https://vercel.com/docs/deployment-protection/methods-to-bypass-deployment-protection/protection-bypass-automation
+ */
+async function authorize(
+  context: BrowserContext,
+  origin: string,
+  secret: string,
+): Promise<void> {
+  const response = await context.request.get(new URL("/", origin).href, {
+    headers: {
+      "x-vercel-protection-bypass": secret,
+      "x-vercel-set-bypass-cookie": "true",
+    },
+    maxRedirects: 0,
+  });
+  await response.dispose();
+}
+
+/**
  * Runs one flow. The check load (status, challenge, consent) happens in its own context; only its
  * storage state reaches the measured context, so the measured load is a cold first visit.
- * With `videoDir`, the measured context is recorded to `<videoDir>/flow.webm`.
+ * With `videoDir`, the measured context is recorded to `<videoDir>/flow.webm`. With `bypassSecret`,
+ * the target's origin is authorized first.
  */
 export async function runFlow(
   browser: Browser,
@@ -75,9 +97,10 @@ export async function runFlow(
     profile: ProfileName;
     runDir: string;
     videoDir?: string;
+    bypassSecret?: string;
   },
 ): Promise<FlowResult> {
-  const { target, flow, profile, runDir, videoDir } = opts;
+  const { target, flow, profile, runDir, videoDir, bypassSecret } = opts;
   const result: FlowResult = {
     targetId: target.id,
     flow: flow.id,
@@ -94,6 +117,7 @@ export async function runFlow(
     const check = await browser.newContext(contextOptions(profile));
     let storageState: Awaited<ReturnType<BrowserContext["storageState"]>>;
     try {
+      if (bypassSecret) await authorize(check, target.origin, bypassSecret);
       const page = await check.newPage();
       await applyProfile(page, profile);
       await assertDocumentOk(await page.goto(url, { waitUntil: "load" }));

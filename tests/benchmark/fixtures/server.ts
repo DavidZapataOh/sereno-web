@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { createServer } from "node:http";
+import { createServer, type IncomingHttpHeaders } from "node:http";
 import type { AddressInfo } from "node:net";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,15 +13,23 @@ const TYPES: Record<string, string> = {
 
 const BYPASS_COOKIE = "_vercel_jwt=bypass";
 
+export type RecordedRequest = { url: string; headers: IncomingHttpHeaders };
+
+/** `index` is the path served at `/`; every request is kept in `requests`. */
 export async function startFixtureServer({
   bypassSecret,
-}: { bypassSecret?: string } = {}): Promise<{
+  index,
+}: { bypassSecret?: string; index?: string } = {}): Promise<{
   origin: string;
+  requests: RecordedRequest[];
   close(): Promise<void>;
 }> {
+  const requests: RecordedRequest[] = [];
   const server = createServer(async (req, res) => {
+    requests.push({ url: req.url ?? "/", headers: req.headers });
     const requestUrl = new URL(req.url ?? "/", "http://localhost");
     let { pathname } = requestUrl;
+    if (pathname === "/" && index) pathname = index;
     if (pathname.startsWith("/protected/")) {
       // Mirrors Vercel's Protection Bypass for Automation: the header plus
       // x-vercel-set-bypass-cookie answers with a redirect that sets the cookie.
@@ -95,6 +103,7 @@ export async function startFixtureServer({
   const { port } = server.address() as AddressInfo;
   return {
     origin: `http://127.0.0.1:${port}`,
+    requests,
     close: () =>
       new Promise((resolve, reject) =>
         server.close((err) => (err ? reject(err) : resolve())),

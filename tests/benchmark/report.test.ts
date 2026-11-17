@@ -295,6 +295,12 @@ describe("renderMarkdown", () => {
     expect(row.length).toBeLessThan(300);
   });
 
+  it("field section says when CrUX was not queried", () => {
+    const out = renderMarkdown(compare([], {}, null), meta);
+    const section = out.slice(out.indexOf("## Field data"));
+    expect(section).toContain("CRUX_API_KEY not set");
+  });
+
   it("no field data is stated", () => {
     expect(md).toContain("no field data");
     expect(md).toContain("n/a");

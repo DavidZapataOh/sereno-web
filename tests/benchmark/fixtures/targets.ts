@@ -17,6 +17,13 @@ export function fixtureTargets(origin: string): Target[] {
       ],
     },
     {
+      id: "fixture-heavy",
+      group: "reference",
+      origin,
+      locale: "es-CO",
+      flows: [{ id: "home", path: "/heavy.html" }],
+    },
+    {
       id: "fixture-challenge",
       group: "reference",
       origin,

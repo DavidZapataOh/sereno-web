@@ -40,3 +40,10 @@ export function runDir(): string {
   if (!dir) throw new Error("BENCH_RUN_DIR is not set");
   return dir;
 }
+
+/** The deployment protection bypass secret, for Sereno's origin only. */
+export function bypassSecret(target: Target): string | undefined {
+  return target.group === "sereno"
+    ? process.env.BENCH_BYPASS_SECRET || undefined
+    : undefined;
+}
