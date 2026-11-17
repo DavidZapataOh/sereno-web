@@ -111,15 +111,21 @@ export async function measurePage(
       }
     ).webVitals;
     onLCP((m) => (vitals.lcp = m.value), options);
-    // Same session windows as web-vitals onCLS, but hadRecentInput is not filtered:
-    // measurement sends no input, and Chromium flags early shifts as input after the
-    // emulated viewport change (crbug.com/1094974, crbug.com/1302667; Lighthouse does the same).
+    // Chromium marks shifts after the emulated mobile viewport change as input (crbug.com/1094974), so input is tracked here instead of hadRecentInput.
+    const inputs: number[] = [];
+    const recordInput = (event: Event) => {
+      if (event.isTrusted) inputs.push(event.timeStamp);
+    };
+    for (const type of ["pointerdown", "keydown"])
+      addEventListener(type, recordInput, { capture: true, passive: true });
+    // Layout Instability: a shift within 500 ms of input is expected; the rest use web-vitals session windows.
     let session = { value: 0, first: 0, last: 0 };
     new PerformanceObserver((list) => {
       for (const entry of list.getEntries() as (PerformanceEntry & {
         value: number;
       })[]) {
         const t = entry.startTime;
+        if (inputs.some((input) => t >= input && t - input < 500)) continue;
         if (
           session.value > 0 &&
           t - session.last < 1000 &&

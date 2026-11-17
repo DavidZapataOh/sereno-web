@@ -40,6 +40,14 @@ test("layout shift fixture reports cls above 0.05", async ({ page }) => {
   expect(metrics.cls).toBeGreaterThan(0.05);
 });
 
+test("shift caused by a click is not counted", async ({ page }) => {
+  const measuring = measurePage(page, `${origin}/click-shift.html`, mobile);
+  await page.locator("#expand").click();
+  const metrics = await measuring;
+  expect(metrics.cls).not.toBeNull();
+  expect(metrics.cls).toBeLessThanOrEqual(0.05);
+});
+
 test("page without contentful paint reports no tbt", async ({ page }) => {
   const metrics = await measurePage(page, `${origin}/blank.html`, mobile);
   expect(metrics.tbt).toBeNull();
