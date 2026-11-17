@@ -66,7 +66,7 @@ describe("checkBudgets", () => {
 
   it("null metrics never violate nor pass silently", () => {
     const violations = checkBudgets(
-      metrics({ lcp: null, cls: null, inp: null }),
+      metrics({ lcp: null, cls: null, inp: null, tbt: null }),
     );
     expect(violations.some((v) => v.metric === "lcp")).toBe(false);
     expect(violations).toEqual([]);

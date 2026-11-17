@@ -1,3 +1,5 @@
+import type { BrowserContextOptions } from "@playwright/test";
+
 export type ProfileName = "mobile" | "tablet" | "desktop";
 
 export type Profile = {
@@ -38,7 +40,15 @@ export const PROFILES: Record<ProfileName, Profile> = {
   },
 };
 
-export const CONTEXT = {
-  locale: "es-CO",
-  timezoneId: "America/Bogota",
-} as const;
+export function contextOptions(profile: ProfileName): BrowserContextOptions {
+  const { viewport, deviceScaleFactor } = PROFILES[profile];
+  const touch = profile !== "desktop";
+  return {
+    viewport,
+    deviceScaleFactor,
+    isMobile: touch,
+    hasTouch: touch,
+    locale: "es-CO",
+    timezoneId: "America/Bogota",
+  };
+}

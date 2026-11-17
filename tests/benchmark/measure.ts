@@ -76,24 +76,62 @@ function registrableDomain(hostname: string): string {
   return getDomain(hostname) ?? hostname;
 }
 
+async function assertContextMatches(
+  page: Page,
+  profile: ProfileName,
+): Promise<void> {
+  const { viewport, deviceScaleFactor } = PROFILES[profile];
+  const actualViewport = page.viewportSize();
+  const actualScale = await page.evaluate(() => window.devicePixelRatio);
+  if (
+    actualViewport?.width !== viewport.width ||
+    actualViewport.height !== viewport.height ||
+    actualScale !== deviceScaleFactor
+  )
+    throw new Error(
+      `Page context does not match the ${profile} profile: expected ${viewport.width}x${viewport.height} @${deviceScaleFactor}x, got ${actualViewport ? `${actualViewport.width}x${actualViewport.height}` : "no viewport"} @${actualScale}x. Create the context with contextOptions("${profile}").`,
+    );
+}
+
 export async function measurePage(
   page: Page,
   url: string,
   opts: { route: string; profile: ProfileName; heroSelector?: string },
 ): Promise<PageMetrics> {
+  await assertContextMatches(page, opts.profile);
   await applyProfile(page, opts.profile);
   await page.addInitScript({ content: WEB_VITALS_SCRIPT });
   await page.addInitScript(() => {
     const vitals: Vitals = { lcp: null, cls: null, inp: null, longTasks: [] };
     window.__vitals = vitals;
     const options = { reportAllChanges: true };
-    const { onLCP, onCLS, onINP } = (
+    const { onLCP, onINP } = (
       window as unknown as {
         webVitals: typeof import("web-vitals");
       }
     ).webVitals;
     onLCP((m) => (vitals.lcp = m.value), options);
-    onCLS((m) => (vitals.cls = m.value), options);
+    // Same session windows as web-vitals onCLS, but hadRecentInput is not filtered:
+    // measurement sends no input, and Chromium flags early shifts as input after the
+    // emulated viewport change (crbug.com/1094974, crbug.com/1302667; Lighthouse does the same).
+    let session = { value: 0, first: 0, last: 0 };
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries() as (PerformanceEntry & {
+        value: number;
+      })[]) {
+        const t = entry.startTime;
+        if (
+          session.value > 0 &&
+          t - session.last < 1000 &&
+          t - session.first < 5000
+        ) {
+          session.value += entry.value;
+          session.last = t;
+        } else session = { value: entry.value, first: t, last: t };
+        vitals.cls = Math.max(vitals.cls ?? 0, session.value);
+      }
+    }).observe({ type: "layout-shift", buffered: true });
+    addEventListener("load", () => (vitals.cls ??= 0), { once: true });
     onINP((m) => (vitals.inp = m.value), options);
     new PerformanceObserver((list) => {
       for (const { startTime, duration } of list.getEntries())
@@ -155,9 +193,18 @@ export async function measurePage(
     }
   }
 
-  const tbt = vitals.longTasks
-    .filter((t) => fcp !== null && t.startTime >= fcp)
-    .reduce((sum, t) => sum + (t.duration - LONG_TASK_MS), 0);
+  // Lighthouse TBT: only the part of each task after FCP counts, minus the 50 ms allowance.
+  const tbt =
+    fcp === null
+      ? null
+      : vitals.longTasks.reduce((sum, t) => {
+          const blocking =
+            t.startTime +
+            t.duration -
+            Math.max(t.startTime, fcp) -
+            LONG_TASK_MS;
+          return blocking > 0 ? sum + blocking : sum;
+        }, 0);
   const heroLongTasks = vitals.longTasks.filter(
     (t) => vitals.lcp === null || t.startTime < vitals.lcp,
   ).length;
@@ -169,7 +216,7 @@ export async function measurePage(
     lcp: vitals.lcp,
     cls: vitals.cls,
     inp: vitals.inp,
-    tbt: Math.round(tbt),
+    tbt: tbt === null ? null : Math.round(tbt),
     jsBytes,
     firstPartyJsBytes,
     totalBytes,
@@ -201,18 +248,26 @@ export async function assertDocumentOk(
     throw new DocumentError(response.url(), status);
 }
 
-const CHALLENGE_PATTERNS = [
+// Phrases only interstitials use; checked against the title and the body.
+const CHALLENGE_PHRASES = [
   /just a moment/,
   /checking your browser/,
-  /attention required/,
   /verify(ing)? you are (a )?human/,
-  /verificaci[oó]n de seguridad/,
+  /verificacion de seguridad/,
   /verificando (que eres|tu navegador)/,
-  /access denied/,
-  /captcha/,
 ];
+// Words that also appear in ordinary pages (e.g. reCAPTCHA notices), so only the title counts.
+const CHALLENGE_TITLES = [/captcha/, /access denied/, /attention required/];
+
+function normalize(text: string): string {
+  return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+}
 
 export function detectChallenge(title: string, bodyText: string): boolean {
-  const text = `${title}\n${bodyText}`.toLowerCase();
-  return CHALLENGE_PATTERNS.some((p) => p.test(text));
+  const head = normalize(title);
+  const text = `${head}\n${normalize(bodyText)}`;
+  return (
+    CHALLENGE_PHRASES.some((p) => p.test(text)) ||
+    CHALLENGE_TITLES.some((p) => p.test(head))
+  );
 }

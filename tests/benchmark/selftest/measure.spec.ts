@@ -40,6 +40,23 @@ test("layout shift fixture reports cls above 0.05", async ({ page }) => {
   expect(metrics.cls).toBeGreaterThan(0.05);
 });
 
+test("page without contentful paint reports no tbt", async ({ page }) => {
+  const metrics = await measurePage(page, `${origin}/blank.html`, mobile);
+  expect(metrics.tbt).toBeNull();
+  expect(checkBudgets(metrics).map((v) => v.metric)).not.toContain("tbt");
+});
+
+test("profile that does not match the context is rejected", async ({
+  page,
+}) => {
+  await expect(
+    measurePage(page, `${origin}/light.html`, {
+      route: "/",
+      profile: "tablet",
+    }),
+  ).rejects.toThrow(/tablet/);
+});
+
 test("hero long task is counted", async ({ page }) => {
   const metrics = await measurePage(page, `${origin}/heavy.html`, mobile);
   expect(metrics.heroLongTasks).toBeGreaterThanOrEqual(1);
@@ -112,6 +129,16 @@ test("401 is a document error", async ({ page }) => {
 test("challenge page is detected", async ({ page }) => {
   expect(detectChallenge("Just a moment...", "")).toBe(true);
   expect(detectChallenge("", "Verificación de seguridad")).toBe(true);
+  expect(
+    detectChallenge("", "Verificacio\u0301n de seguridad".normalize("NFD")),
+  ).toBe(true);
+  expect(detectChallenge("Access denied", "")).toBe(true);
+  expect(
+    detectChallenge(
+      "Declara tu renta",
+      "This site is protected by reCAPTCHA and the Google Privacy Policy and Terms of Service apply.",
+    ),
+  ).toBe(false);
 
   await page.goto(`${origin}/challenge.html`);
   expect(

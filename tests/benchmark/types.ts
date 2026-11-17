@@ -5,7 +5,7 @@ export type PageMetrics = {
   lcp: number | null;
   cls: number | null;
   inp: number | null;
-  tbt: number;
+  tbt: number | null;
   jsBytes: number;
   firstPartyJsBytes: number;
   totalBytes: number;

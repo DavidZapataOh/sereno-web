@@ -1,5 +1,5 @@
 import { defineConfig } from "@playwright/test";
-import { CONTEXT, PROFILES } from "./profiles";
+import { contextOptions } from "./profiles";
 
 export default defineConfig({
   outputDir: ".out/playwright",
@@ -9,12 +9,7 @@ export default defineConfig({
       name: "selftest",
       testDir: "selftest",
       testMatch: "**/*.spec.ts",
-      use: {
-        browserName: "chromium",
-        viewport: PROFILES.mobile.viewport,
-        deviceScaleFactor: PROFILES.mobile.deviceScaleFactor,
-        ...CONTEXT,
-      },
+      use: { browserName: "chromium", ...contextOptions("mobile") },
     },
   ],
 });
