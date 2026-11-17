@@ -48,7 +48,8 @@ current_state() {
         *) call=("describe-${type}s" "--${type}-ids") ;;
       esac
       if out="$(aws ec2 "${call[@]}" "$id" --region "$region" --output json 2>&1)"; then
-        jq -r '.Reservations[0].Instances[0].State.Name // ""' <<<"$out"
+        # A purged instance answers with no reservations instead of NotFound.
+        jq -r 'if has("Reservations") then .Reservations[0].Instances[0].State.Name // "deleted" else "" end' <<<"$out"
       elif grep -q '\.NotFound' <<<"$out"; then
         echo deleted
       else
