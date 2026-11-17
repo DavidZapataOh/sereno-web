@@ -53,6 +53,8 @@ pnpm bench --sereno-url=<origin> --targets=<id>,<id> --runs=2
 
 It exits with 1 when any Sereno flow could not be measured, when Sereno breaks an error budget, or when it is worse than the best rival on any metric. `--runs=2` also writes `stability.json`. Set `CRUX_API_KEY` to add CrUX field data. For protected previews set `VERCEL_AUTOMATION_BYPASS_SECRET` (or name another variable with `--bypass-secret-env`); it is sent only to Sereno's origin. Browsers come from `pnpm --filter benchmark exec playwright install chromium`.
 
+The third-party budget of 3 counts hosts in the harness and requests in the Lighthouse CI assertions of `apps/web/lighthouserc.json`.
+
 ## Pull requests
 
 - Link the official documentation and reference repositories of every external service you integrate.

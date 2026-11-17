@@ -73,14 +73,28 @@ async function authorize(
   origin: string,
   secret: string,
 ): Promise<void> {
-  const response = await context.request.get(new URL("/", origin).href, {
-    headers: {
-      "x-vercel-protection-bypass": secret,
-      "x-vercel-set-bypass-cookie": "true",
-    },
-    maxRedirects: 0,
-  });
-  await response.dispose();
+  try {
+    const response = await context.request.get(new URL("/", origin).href, {
+      headers: {
+        "x-vercel-protection-bypass": secret,
+        "x-vercel-set-bypass-cookie": "true",
+      },
+      maxRedirects: 0,
+    });
+    await response.dispose();
+  } catch {
+    // Playwright's call log lists every request header, the secret included, so its message is dropped.
+    throw new Error(`Protection bypass request to ${origin} failed`);
+  }
+}
+
+/** Removes the bypass secret and Vercel's bypass cookie from a message that leaves the flow. */
+function redact(message: string, secret?: string): string {
+  const scrubbed = message.replace(
+    /_vercel_jwt=[^;\s]*/g,
+    "_vercel_jwt=[redacted]",
+  );
+  return secret ? scrubbed.replaceAll(secret, "[redacted]") : scrubbed;
 }
 
 /**
@@ -188,7 +202,10 @@ export async function runFlow(
       ...result,
       status: blocked ? "blocked" : "error",
       metrics: undefined,
-      error: error instanceof Error ? error.message : String(error),
+      error: redact(
+        error instanceof Error ? error.message : String(error),
+        bypassSecret,
+      ),
     };
   } finally {
     await measured?.close();

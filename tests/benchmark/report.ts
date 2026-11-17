@@ -387,6 +387,7 @@ export function renderMarkdown(
       "- Lab numbers are Playwright measurements with DevTools throttling (150 ms RTT, 1638.4/750 kbps, CPU 4x). They are not directly comparable with Lighthouse's simulated throttling or with CrUX field data.",
       "- Lower is better for every metric, including axe violations. A difference of 5% or less is equal. Verdicts compare Sereno with the best rival per flow and profile; n/a means Sereno or every rival has no value, and is never better or a pass. unstable means LCP varied more than 15% between Sereno's own runs, and applies only when the verdict is not worse.",
       "- Lab runs measure the public pages without signing in.",
+      "- The third-party budget counts distinct hosts here, while Lighthouse CI's third-party budget counts requests.",
       "",
     ].join("\n"),
   ];

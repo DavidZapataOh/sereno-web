@@ -111,7 +111,11 @@ async function captureTarget(target: Target, root: string): Promise<boolean> {
 
 async function main(): Promise<void> {
   const { values } = parseArgs({
-    options: { target: { type: "string" }, out: { type: "string" } },
+    options: {
+      target: { type: "string" },
+      out: { type: "string" },
+      "sereno-url": { type: "string" },
+    },
   });
   const ids = values.target
     ?.split(",")
@@ -120,9 +124,13 @@ async function main(): Promise<void> {
   if (!ids?.length) throw new Error("Pass --target=<id>[,<id>...]");
   const root = outRoot(values.out ?? process.env.BENCH_PRIVATE_DIR);
   const targets = selectTargets({
-    serenoUrl: process.env.BENCH_SERENO_URL ?? "",
+    serenoUrl: values["sereno-url"] ?? process.env.BENCH_SERENO_URL ?? "",
     ids,
   });
+  if (!targets.length)
+    throw new Error(
+      `No target matches --target=${ids.join(",")}; Sereno needs --sereno-url=<origin> or BENCH_SERENO_URL`,
+    );
 
   let ok = true;
   for (const target of targets) {

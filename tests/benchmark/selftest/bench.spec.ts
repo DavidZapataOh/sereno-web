@@ -1,5 +1,9 @@
-import { readFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { readdir, readFile } from "node:fs/promises";
+import { createServer } from "node:net";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { expect, test } from "@playwright/test";
 import { runBench } from "../bench";
 import { startFixtureServer } from "../fixtures/server";
@@ -7,6 +11,7 @@ import { readRun } from "../run-store";
 
 const BYPASS_HEADER = "x-vercel-protection-bypass";
 const SECRET = "sentinel-bench-bypass-41c2";
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const SAVED = ["BENCH_FIXTURES", "BENCH_FIXTURE_ORIGIN", "CRUX_API_KEY"];
 
 let rivals: Awaited<ReturnType<typeof startFixtureServer>>;
@@ -117,6 +122,58 @@ test("bypass header reaches only sereno's origin", async () => {
     delete process.env.BENCH_TEST_BYPASS;
     await site.close();
   }
+});
+
+async function closedOrigin(): Promise<string> {
+  const server = createServer();
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as { port: number };
+  await new Promise((resolve) => server.close(resolve));
+  return `http://127.0.0.1:${port}`;
+}
+
+async function textFiles(dir: string): Promise<string[]> {
+  const entries = await readdir(dir, { recursive: true, withFileTypes: true });
+  return Promise.all(
+    entries
+      .filter((e) => e.isFile() && /\.(json|md)$/.test(e.name))
+      .map((e) => readFile(join(e.parentPath, e.name), "utf8")),
+  );
+}
+
+test("a failed bypass request keeps the secret out of results, reports and output", async () => {
+  const origin = await closedOrigin();
+  const { stdout, stderr } = await promisify(execFile)(
+    join(ROOT, "node_modules", ".bin", "tsx"),
+    [
+      "bench.ts",
+      `--sereno-url=${origin}`,
+      "--targets=fixture-light",
+      "--flow=home",
+      "--bypass-secret-env=BENCH_TEST_BYPASS",
+    ],
+    { cwd: ROOT, env: { ...process.env, BENCH_TEST_BYPASS: SECRET } },
+  ).catch((error: { code: number; stdout: string; stderr: string }) => {
+    expect(error.code).toBe(1);
+    return error;
+  });
+  const reportPath = /^Report: (.+)$/m.exec(stdout)?.[1];
+  expect(reportPath).toBeTruthy();
+  const outDir = dirname(reportPath!);
+
+  const run = await readRun(join(outDir, "run-1"));
+  const ours = run.filter((r) => r.targetId === "sereno");
+  expect(ours).toHaveLength(3);
+  for (const r of ours) {
+    expect(r.status).toBe("error");
+    expect(r.error).toBe(`Protection bypass request to ${origin} failed`);
+  }
+  expect(stderr).toContain("Sereno was not measured");
+
+  const files = await textFiles(outDir);
+  expect(files.length).toBeGreaterThanOrEqual(5);
+  for (const text of [...files, stdout, stderr])
+    expect(text).not.toContain(SECRET);
 });
 
 test("sereno behind protection without a secret exits 1", async () => {

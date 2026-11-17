@@ -30,7 +30,8 @@ module.exports = async (browser, { url }) => {
         headers["x-vercel-protection-bypass"] = secret;
         headers["x-vercel-set-bypass-cookie"] = "true";
       }
-      request.continue({ headers });
+      // The page can close while a request is pending; Puppeteer then rejects.
+      request.continue({ headers }).catch(() => {});
     });
     const response = await page.goto(url, { waitUntil: "domcontentloaded" });
     if (!response || !response.ok())
