@@ -14,7 +14,7 @@ pub use self::kms::DataKeyForRecipient;
 use self::kms::{request_data_key, vsock_http_client};
 use self::nsm::attestation_document;
 use crate::SmokeError;
-use crate::bench::bench_decrypt;
+use crate::bench::{ITERATIONS, bench_decrypt};
 use crate::outcome::{Outcome, SmokeReport, classify_kms_error};
 use crate::protocol::{EnclaveRequest, KMS_PROXY_PORT};
 use crate::recipient::decrypt_ciphertext_for_recipient;
@@ -75,6 +75,7 @@ async fn release_and_bench(
         &plaintext_key,
         request.bench_records,
         RECORD_BYTES,
+        ITERATIONS,
     ));
     Ok(())
 }

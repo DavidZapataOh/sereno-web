@@ -9,7 +9,7 @@ use aws_sdk_kms::error::ProvideErrorMetadata;
 use aws_sdk_kms::operation::RequestId;
 use aws_sdk_kms::types::DataKeySpec;
 use clap::{Parser, Subcommand, ValueEnum};
-use smoke_enclave_kms::bench::bench_decrypt;
+use smoke_enclave_kms::bench::{ITERATIONS, bench_decrypt};
 use smoke_enclave_kms::outcome::{Outcome, SmokeReport, classify_kms_error};
 
 const RECORD_BYTES: u32 = 256;
@@ -95,7 +95,7 @@ async fn main() -> ExitCode {
                 eprintln!("cannot draw a random key");
                 return ExitCode::FAILURE;
             }
-            print_json(&bench_decrypt(&data_key, records, RECORD_BYTES));
+            print_json(&bench_decrypt(&data_key, records, RECORD_BYTES, ITERATIONS));
             ExitCode::SUCCESS
         }
     }

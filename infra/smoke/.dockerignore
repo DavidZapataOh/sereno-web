@@ -1,0 +1,10 @@
+# Only the sources the enclave image builds from; never build output or Terraform state.
+*
+!Cargo.toml
+!Cargo.lock
+!enclave-kms/Cargo.toml
+!enclave-kms/src
+!enclave-kms/tests
+!enclave-kms/tampered.txt
+!latency/Cargo.toml
+!latency/src

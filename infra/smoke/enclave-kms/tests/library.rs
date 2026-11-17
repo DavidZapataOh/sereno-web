@@ -11,7 +11,7 @@ use const_oid::db::{rfc5911, rfc5912};
 use der::asn1::{OctetString, SetOfVec};
 use der::{Any, Decode, Encode};
 use smoke_enclave_kms::SmokeError;
-use smoke_enclave_kms::bench::bench_decrypt;
+use smoke_enclave_kms::bench::{BenchResult, bench_decrypt, median_and_p95};
 use smoke_enclave_kms::outcome::{Outcome, SmokeReport, classify_kms_error};
 use smoke_enclave_kms::protocol::{
     EnclaveRequest, TransferredCredentials, decode_frame, encode_frame,
@@ -124,7 +124,14 @@ fn frame_round_trips_request_and_report() {
         },
         kms_request_id: Some("request-id".to_owned()),
         kms_elapsed_ms: 42,
-        bench: Some(bench_decrypt(&[1; 32], 10, 256)),
+        // Fixed values: JSON does not round-trip every f64 bit for bit.
+        bench: Some(BenchResult {
+            records: 10,
+            record_bytes: 256,
+            iterations: 3,
+            median_ms: 1.5,
+            p95_ms: 2.25,
+        }),
     };
     let frame = encode_frame(&report).unwrap();
     assert_eq!(
@@ -158,10 +165,20 @@ fn classify_other_error_is_failed() {
 }
 
 #[test]
-fn bench_decrypt_reports_requested_record_count() {
-    let result = bench_decrypt(&[7; 32], 100, 256);
-    assert_eq!((result.records, result.record_bytes), (100, 256));
-    assert!(result.decrypt_ms > 0.0);
+fn bench_decrypt_reports_requested_shape() {
+    let result = bench_decrypt(&[7; 32], 100, 256, 5);
+    assert_eq!(
+        (result.records, result.record_bytes, result.iterations),
+        (100, 256, 5)
+    );
+    assert!(result.median_ms > 0.0 && result.median_ms <= result.p95_ms);
+}
+
+#[test]
+fn median_and_p95_use_midpoint_and_nearest_rank() {
+    let samples: Vec<f64> = (1..=30).rev().map(f64::from).collect();
+    assert_eq!(median_and_p95(&samples), (15.5, 29.0));
+    assert_eq!(median_and_p95(&[3.0, 1.0, 2.0]), (2.0, 3.0));
 }
 
 #[test]
