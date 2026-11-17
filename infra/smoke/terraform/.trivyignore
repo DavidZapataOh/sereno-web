@@ -1,0 +1,9 @@
+# The host reaches SSM, KMS, Secrets Manager, S3, package registries (443) and Temporal Cloud (7233)
+# on their public endpoints instead of NAT or interface endpoints; ingress stays closed.
+AWS-0104
+
+# The single public subnet gives the host an outbound path without a NAT gateway; no ingress rule exists.
+AWS-0164
+
+# Artifact bucket holds rebuildable images only; SSE-S3 instead of a customer managed key avoids a KMS key per smoke run.
+AWS-0132

@@ -61,6 +61,10 @@ tests/benchmark/.out/
 tests/benchmark/.lighthouseci/
 tests/benchmark/lighthouse-reports/
 
+# smoke tests
+/infra/smoke/target/
+/infra/smoke/enclave-kms/out/
+
 # terraform
 .terraform/
 *.tfstate*
