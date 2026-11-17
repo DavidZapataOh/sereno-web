@@ -22,3 +22,18 @@ output "enclave_key_arn" {
   description = "KMS key that only the attested enclave can use; null while the enclave is off."
   value       = one(aws_kms_key.enclave[*].arn)
 }
+
+output "postgres_endpoint" {
+  description = "RDS PostgreSQL host name; null while the database is off."
+  value       = one(aws_db_instance.smoke[*].address)
+}
+
+output "postgres_master_secret_arn" {
+  description = "Secrets Manager secret that holds the master password; null while the database is off."
+  value       = one(flatten(aws_db_instance.smoke[*].master_user_secret[*].secret_arn))
+}
+
+output "postgres_identifier" {
+  description = "RDS instance identifier; null while the database is off."
+  value       = one(aws_db_instance.smoke[*].identifier)
+}

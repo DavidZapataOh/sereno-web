@@ -52,3 +52,9 @@ variable "enclave_pcr8" {
     error_message = "enclave_pcr8 must be 96 hex characters when enable_enclave is true."
   }
 }
+
+variable "enable_postgres" {
+  description = "Run the RDS PostgreSQL 18 instance with its subnet and parameter groups."
+  type        = bool
+  default     = false
+}

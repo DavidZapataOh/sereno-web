@@ -122,11 +122,11 @@ resource "aws_security_group" "host" {
   }
 
   egress {
-    description = "PostgreSQL in the database subnets"
-    protocol    = "tcp"
-    from_port   = 5432
-    to_port     = 5432
-    cidr_blocks = values(local.db_subnets)
+    description     = "PostgreSQL"
+    protocol        = "tcp"
+    from_port       = 5432
+    to_port         = 5432
+    security_groups = [aws_security_group.db.id]
   }
 
   tags = {
