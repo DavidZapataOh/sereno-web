@@ -58,3 +58,14 @@ variable "enable_postgres" {
   type        = bool
   default     = false
 }
+
+variable "enable_temporal" {
+  description = "Create the sereno-smoke Temporal Cloud namespace and the Secrets Manager secrets its worker reads; needs the host role."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.enable_temporal || var.enable_host
+    error_message = "enable_temporal requires enable_host: the worker runs on the host and its role reads the secrets."
+  }
+}

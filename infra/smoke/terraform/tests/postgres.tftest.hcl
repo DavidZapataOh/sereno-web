@@ -1,5 +1,8 @@
 mock_provider "aws" {}
 
+# Never used here: every Temporal Cloud object is off, but the provider is configured anyway.
+mock_provider "temporalcloud" {}
+
 variables {
   staging_account_id = "111111111111"
   enable_host        = true

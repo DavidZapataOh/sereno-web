@@ -6,5 +6,9 @@ terraform {
       source  = "hashicorp/aws"
       version = "6.71.0"
     }
+    temporalcloud = {
+      source  = "temporalio/temporalcloud"
+      version = "1.10.0"
+    }
   }
 }

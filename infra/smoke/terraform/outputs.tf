@@ -37,3 +37,13 @@ output "postgres_identifier" {
   description = "RDS instance identifier; null while the database is off."
   value       = one(aws_db_instance.smoke[*].identifier)
 }
+
+output "temporal_namespace_id" {
+  description = "Temporal Cloud namespace ID (<name>.<account>); null while Temporal is off."
+  value       = one(temporalcloud_namespace.smoke[*].id)
+}
+
+output "temporal_grpc_address" {
+  description = "gRPC host:port that API key clients use for the namespace; null while Temporal is off."
+  value       = one(temporalcloud_namespace.smoke[*].endpoints.grpc_address)
+}

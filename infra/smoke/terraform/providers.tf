@@ -14,3 +14,7 @@ provider "aws" {
     }
   }
 }
+
+# Reads TEMPORAL_CLOUD_API_KEY from the environment; the key never appears in configuration or state.
+# https://registry.terraform.io/providers/temporalio/temporalcloud/1.10.0/docs
+provider "temporalcloud" {}
