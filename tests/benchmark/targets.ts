@@ -142,12 +142,8 @@ export const TARGETS: Target[] = [
     group: "competitor",
     origin: "https://www.copilot.money",
     locale: "en-US",
-    flows: [
-      home,
-      // Pricing is a section of the home page.
-      { id: "pricing", path: "/#pricing" },
-      { id: "signup-start", path: "/download" },
-    ],
+    // Pricing is a section of the home page and signup happens in the iOS app, so only home compares.
+    flows: [home],
   },
   reference("origin", "https://useorigin.com"),
   reference("fruitful", "https://fruitful.com"),

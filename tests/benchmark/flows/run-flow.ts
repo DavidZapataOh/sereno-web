@@ -1,5 +1,6 @@
+import { rename } from "node:fs/promises";
 import { join, relative } from "node:path";
-import type { Locator, Page } from "@playwright/test";
+import type { Browser, BrowserContext, Locator, Page } from "@playwright/test";
 import {
   applyProfile,
   assertDocumentOk,
@@ -8,7 +9,7 @@ import {
   detectChallenge,
   measurePage,
 } from "../measure";
-import type { ProfileName } from "../profiles";
+import { contextOptions, PROFILES, type ProfileName } from "../profiles";
 import { type FlowResult, flowDir } from "../run-store";
 import type { FlowSpec, Step, Target } from "../targets";
 
@@ -54,17 +55,29 @@ async function acceptConsent(page: Page, consent: Step): Promise<boolean> {
   }
 }
 
-/** Runs one flow on a fresh page whose context was created with `contextOptions(profile)`. */
+async function isChallenge(page: Page): Promise<boolean> {
+  return detectChallenge(
+    await page.title(),
+    await page.locator("body").innerText(),
+  );
+}
+
+/**
+ * Runs one flow. The check load (status, challenge, consent) happens in its own context; only its
+ * storage state reaches the measured context, so the measured load is a cold first visit.
+ * With `videoDir`, the measured context is recorded to `<videoDir>/flow.webm`.
+ */
 export async function runFlow(
-  page: Page,
+  browser: Browser,
   opts: {
     target: Target;
     flow: FlowSpec;
     profile: ProfileName;
     runDir: string;
+    videoDir?: string;
   },
 ): Promise<FlowResult> {
-  const { target, flow, profile, runDir } = opts;
+  const { target, flow, profile, runDir, videoDir } = opts;
   const result: FlowResult = {
     targetId: target.id,
     flow: flow.id,
@@ -74,29 +87,42 @@ export async function runFlow(
     screenshots: [],
     consentAccepted: false,
   };
+  let measured: BrowserContext | undefined;
   try {
     const url = new URL(flow.path, target.origin).href;
-    await applyProfile(page, profile);
-    await assertDocumentOk(await page.goto(url, { waitUntil: "load" }));
-    if (
-      detectChallenge(
-        await page.title(),
-        await page.locator("body").innerText(),
-      )
-    )
-      return { ...result, status: "blocked" };
-    if (flow.consent)
-      result.consentAccepted = await acceptConsent(page, flow.consent);
 
-    // The consent cookie stays; the HTTP cache goes so the measured load is a first visit.
-    const cdp = await page.context().newCDPSession(page);
-    await cdp.send("Network.clearBrowserCache");
-    await cdp.detach();
-    result.metrics = await measurePage(page, url, {
+    const check = await browser.newContext(contextOptions(profile));
+    let storageState: Awaited<ReturnType<BrowserContext["storageState"]>>;
+    try {
+      const page = await check.newPage();
+      await applyProfile(page, profile);
+      await assertDocumentOk(await page.goto(url, { waitUntil: "load" }));
+      if (await isChallenge(page)) return { ...result, status: "blocked" };
+      if (flow.consent)
+        result.consentAccepted = await acceptConsent(page, flow.consent);
+      storageState = await check.storageState();
+    } finally {
+      await check.close();
+    }
+
+    measured = await browser.newContext({
+      ...contextOptions(profile),
+      storageState,
+      serviceWorkers: "block",
+      recordVideo: videoDir
+        ? { dir: videoDir, size: PROFILES[profile].viewport }
+        : undefined,
+    });
+    const pages: Page[] = [];
+    measured.on("page", (p) => pages.push(p));
+    const page = await measured.newPage();
+    const metrics = await measurePage(page, url, {
       route: flow.path,
       profile,
       heroSelector: flow.heroSelector,
     });
+    if (await isChallenge(page)) return { ...result, status: "blocked" };
+    result.metrics = metrics;
 
     if (flow.steps?.length) {
       const start = performance.now();
@@ -116,6 +142,18 @@ export async function runFlow(
       mask: flow.mask?.map((selector) => page.locator(selector)),
     });
     result.screenshots.push(relative(runDir, screenshot));
+
+    await measured.close();
+    measured = undefined;
+    const video = page.video();
+    if (videoDir && video) {
+      // axe opens a blank page of its own; only the flow's recording is kept.
+      for (const other of pages)
+        if (other !== page) await other.video()?.delete();
+      const path = join(videoDir, "flow.webm");
+      await rename(await video.path(), path);
+      result.video = relative(runDir, path);
+    }
     return result;
   } catch (error) {
     const blocked =
@@ -128,5 +166,7 @@ export async function runFlow(
       metrics: undefined,
       error: error instanceof Error ? error.message : String(error),
     };
+  } finally {
+    await measured?.close();
   }
 }

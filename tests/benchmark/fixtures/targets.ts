@@ -23,5 +23,13 @@ export function fixtureTargets(origin: string): Target[] {
       locale: "en-US",
       flows: [{ id: "home", path: "/challenge.html" }],
     },
+    {
+      id: "fixture-late-challenge",
+      group: "reference",
+      origin,
+      locale: "en-US",
+      // Serves the light page first and the challenge once the visit cookie is set.
+      flows: [{ id: "home", path: "/late-challenge.html" }],
+    },
   ];
 }

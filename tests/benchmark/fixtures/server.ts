@@ -26,6 +26,19 @@ export async function startFixtureServer(): Promise<{
       res.writeHead(204).end();
       return;
     }
+    if (pathname === "/late-challenge.html") {
+      const seen = /(?:^|;\s*)seen=1(?:;|$)/.test(req.headers.cookie ?? "");
+      const body = await readFile(
+        join(ROOT, seen ? "challenge.html" : "light.html"),
+      );
+      res.writeHead(200, {
+        "content-type": TYPES[".html"],
+        "content-length": body.length,
+        "set-cookie": "seen=1; Path=/",
+      });
+      res.end(body);
+      return;
+    }
     const type = TYPES[extname(pathname)];
     const file = normalize(join(ROOT, pathname));
     if (!type || !file.startsWith(ROOT)) {

@@ -8,10 +8,10 @@ import { recordTimeouts } from "./timeout";
 const track = recordTimeouts();
 
 for (const { target, flow } of plannedFlows("pages")) {
-  test(`${target.id} ${flow.id}`, async ({ page }, testInfo) => {
+  test(`${target.id} ${flow.id}`, async ({ browser }, testInfo) => {
     const profile = testInfo.project.name as ProfileName;
     track({ targetId: target.id, flow: flow.id, profile });
-    const result = await runFlow(page, {
+    const result = await runFlow(browser, {
       target,
       flow,
       profile,

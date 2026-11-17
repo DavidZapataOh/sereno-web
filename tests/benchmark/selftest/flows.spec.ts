@@ -33,7 +33,7 @@ test("page and journey flows run across profiles", async () => {
       env: {
         ...process.env,
         BENCH_FIXTURES: "1",
-        BENCH_TARGETS: "fixture-light,fixture-challenge",
+        BENCH_TARGETS: "fixture-light,fixture-challenge,fixture-late-challenge",
         BENCH_RUN_DIR: runDir,
       },
     },
@@ -58,6 +58,12 @@ test("page and journey flows run across profiles", async () => {
     );
     expect(challenge?.status).toBe("blocked");
     expect(challenge?.metrics).toBeUndefined();
+
+    const late = run.find(
+      (r) => r.targetId === "fixture-late-challenge" && r.profile === profile,
+    );
+    expect(late?.status).toBe("blocked");
+    expect(late?.metrics).toBeUndefined();
 
     const journey = run.find(
       (r) =>
