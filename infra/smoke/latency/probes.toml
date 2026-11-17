@@ -1,0 +1,56 @@
+# Latency measurement from Colombian last-mile networks to each candidate AWS region.
+country_code = "CO"
+probe_tag = "system-ipv4-stable-1d"
+radius_km = 40.0
+probes_per_combination = 5
+# 5 probes x 3 packets x 12 results per window x 7 days = 1,260 nominal packets per combination.
+min_samples = 1000
+max_p95_ms = 120.0
+# Credits: https://atlas.ripe.net/docs/getting-started/credits
+credits_budget = 50000
+
+[measurement]
+packets = 3
+packet_size = 48
+interval_s = 900
+duration_days = 7
+traceroute_at = "20:00"
+
+[peak_window]
+start = "19:00"
+end = "22:00"
+utc_offset = "-05:00"
+
+[[city]]
+name = "Bogotá"
+lat = 4.711
+lon = -74.072
+
+[[city]]
+name = "Medellín"
+lat = 6.244
+lon = -75.581
+
+[[city]]
+name = "Cali"
+lat = 3.452
+lon = -76.532
+
+[[city]]
+name = "Barranquilla"
+lat = 10.964
+lon = -74.796
+
+# Holders confirmed 2026-11-17 with RIPEstat as-overview:
+# https://stat.ripe.net/data/as-overview/data.json?resource=AS<asn>
+[[operator]]
+name = "Claro"
+asns = [10620, 26611]
+
+[[operator]]
+name = "Movistar"
+asns = [3816]
+
+[[operator]]
+name = "Tigo"
+asns = [13489, 27831]

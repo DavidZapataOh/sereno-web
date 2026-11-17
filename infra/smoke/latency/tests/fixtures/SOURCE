@@ -1,0 +1,8 @@
+Unmodified RIPE Atlas API v2 responses, captured 2026-11-17 from the public endpoints (no API key).
+
+probes-co.json
+  https://atlas.ripe.net/api/v2/probes/?country_code=CO&asn_v4=3816&status=1&tags=system-ipv4-stable-1d
+
+ping-results.json
+  https://atlas.ripe.net/api/v2/measurements/1008/results/?start=1794873600&stop=1794874800&probe_ids=27227,65510,1000731,1018907&format=json
+  Built-in ping to l.root-servers.net from the probes above, 2026-11-16 19:00-19:20 Colombia time (UTC-05:00).
