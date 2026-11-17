@@ -25,6 +25,8 @@ pub const WORKFLOW_TYPE: &str = "SmokeWorkflow";
 
 pub type BoxError = Box<dyn Error + Send + Sync>;
 
+const API_KEY_NEEDS_TLS: &str = "an API key is only sent over TLS: the address must use https";
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SmokeInput {
     pub message: String,
@@ -43,18 +45,23 @@ pub struct SmokeRun {
     pub result: SmokeOutput,
 }
 
-/// Connects with `codec` applied to every payload. With an API key the connection uses TLS, as
-/// <https://docs.temporal.io/develop/rust/client/temporal-client> requires for Temporal Cloud.
+/// Connects with `codec` applied to every payload. With an API key the address must be `https`
+/// and the connection uses TLS, as
+/// <https://docs.temporal.io/develop/rust/client/temporal-client> requires.
 ///
 /// # Errors
-/// The address is not a URL or the connection fails.
+/// The address is not a URL, an API key is given for a non-`https` address, or the connection fails.
 pub async fn connect(
     address: &str,
     namespace: &str,
     api_key: Option<&str>,
     codec: AesGcmCodec,
 ) -> Result<Client, BoxError> {
-    let connection_options = ConnectionOptions::new(Url::from_str(address)?)
+    let url = Url::from_str(address)?;
+    if api_key.is_some() && url.scheme() != "https" {
+        return Err(API_KEY_NEEDS_TLS.into());
+    }
+    let connection_options = ConnectionOptions::new(url)
         .maybe_api_key(api_key.map(str::to_owned))
         // An API key does not turn on TLS by itself.
         .maybe_tls_options(api_key.map(|_| TlsOptions::default()))
@@ -129,4 +136,20 @@ pub async fn run_and_await(client: &Client, input: SmokeInput) -> Result<SmokeRu
         run_id,
         result,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use zeroize::Zeroizing;
+
+    #[tokio::test]
+    async fn api_key_is_refused_over_plaintext() {
+        let codec = AesGcmCodec::new(Zeroizing::new([0; 32]), "smoke/test".to_owned());
+        let error = connect("http://localhost:7233", "default", Some("key"), codec)
+            .await
+            .err()
+            .map(|e| e.to_string());
+        assert_eq!(error.as_deref(), Some(API_KEY_NEEDS_TLS));
+    }
 }

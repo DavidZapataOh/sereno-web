@@ -31,6 +31,8 @@ pub enum ConfigError {
     },
     #[error("secret {0} has no string value")]
     EmptySecret(String),
+    #[error("SMOKE_CODEC_KEY_SECRET_ID must be a secret name, not an ARN")]
+    CodecKeyIdIsArn,
 }
 
 /// Reads `TEMPORAL_ADDRESS`, `TEMPORAL_NAMESPACE`, `TEMPORAL_API_KEY_SECRET_ID` (may be empty)
@@ -57,8 +59,20 @@ pub fn from_env() -> Result<WorkerConfig, ConfigError> {
         address: required("TEMPORAL_ADDRESS")?,
         namespace: required("TEMPORAL_NAMESPACE")?,
         api_key_secret_id: var("TEMPORAL_API_KEY_SECRET_ID")?,
-        codec_key_secret_id: required("SMOKE_CODEC_KEY_SECRET_ID")?,
+        codec_key_secret_id: codec_key_id(&required("SMOKE_CODEC_KEY_SECRET_ID")?)?.to_owned(),
     })
+}
+
+/// Accepts the codec secret id only as a name: it doubles as the key id that every encrypted
+/// payload carries in clear, and an ARN would put the account ID into the workflow history.
+///
+/// # Errors
+/// The id is an ARN.
+pub fn codec_key_id(secret_id: &str) -> Result<&str, ConfigError> {
+    if secret_id.starts_with("arn:") {
+        return Err(ConfigError::CodecKeyIdIsArn);
+    }
+    Ok(secret_id)
 }
 
 /// Decodes a base64 AES-256 key, ignoring surrounding whitespace such as a trailing newline.
@@ -120,5 +134,17 @@ mod tests {
         assert!(parse_codec_key(&STANDARD.encode([0; 31])).is_err());
         assert!(parse_codec_key(&STANDARD.encode([0; 32])).is_ok());
         assert!(parse_codec_key(&format!("{}\n", STANDARD.encode([0; 32]))).is_ok());
+    }
+
+    #[test]
+    fn codec_key_id_must_be_a_secret_name() {
+        assert!(
+            codec_key_id("arn:aws:secretsmanager:us-east-1:111111111111:secret:smoke/k-AbCdEf")
+                .is_err()
+        );
+        assert_eq!(
+            codec_key_id("smoke/temporal-codec-key").ok(),
+            Some("smoke/temporal-codec-key")
+        );
     }
 }
