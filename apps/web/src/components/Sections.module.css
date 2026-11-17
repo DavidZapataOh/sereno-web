@@ -253,12 +253,24 @@
 }
 
 .splitStage {
+  position: relative;
   aspect-ratio: 1140 / 470;
 }
 
 .splitCanvas {
   inline-size: 100%;
   block-size: 100%;
+}
+
+.splitPoster {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.splitPending {
+  opacity: 0;
 }
 
 .splitRive .splitCaption {

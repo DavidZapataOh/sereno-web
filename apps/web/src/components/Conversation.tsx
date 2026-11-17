@@ -1,22 +1,20 @@
 "use client";
 
 import Image from "next/image";
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  useRive,
-  Layout,
-  Fit,
-  Alignment,
-  RuntimeLoader,
-} from "@rive-app/react-canvas";
 import poster0 from "../../assets/rive/chat-poster-0.webp";
 import poster1 from "../../assets/rive/chat-poster-1.webp";
 import poster2 from "../../assets/rive/chat-poster-2.webp";
-import { applyBindings, chatBindings } from "@/lib/rive-bindings";
+import start1x from "../../assets/rive/chat-start-1x.webp";
+import start2x from "../../assets/rive/chat-start-2x.webp";
+import start3x from "../../assets/rive/chat-start-3x.webp";
+import { chatBindings } from "@/lib/rive-bindings";
+import { afterLoadIdle } from "@/lib/after-load";
 import { isCapableDevice } from "@/lib/device-capability";
 import s from "./Conversation.module.css";
 
-RuntimeLoader.setWasmUrl("/rive/rive.wasm");
+const ChatScene = dynamic(() => import("./ChatScene"), { ssr: false });
 
 const QUESTIONS = [
   "¿Cuánto es mi planilla este mes?",
@@ -28,7 +26,6 @@ const POSTERS = [poster0, poster1, poster2];
 const CYCLE_MS = 7600;
 
 const { strings: v } = chatBindings;
-const QUESTION: keyof typeof chatBindings.numbers = "question";
 
 /** Accessible text for each answer (the canvas is not read aloud). */
 const ANSWERS = [
@@ -37,48 +34,14 @@ const ANSWERS = [
   `Este mes apartaste ${v.goalMonthly} para la moto. Llevas ${v.goalSaved} de ${v.goalTotal} (${v.goalPercent}). A este ritmo, la tienes en ${v.goalDate}.`,
 ];
 
-function Phone({ active, visible }: { active: number; visible: boolean }) {
-  const { rive, RiveComponent } = useRive({
-    src: "/rive/sereno.riv",
-    artboard: "Chat",
-    stateMachine: "Chat",
-    autoplay: false,
-    autoBind: true,
-    layout: new Layout({ fit: Fit.Contain, alignment: Alignment.Center }),
-  });
-  const started = useRef(false);
-
-  useEffect(() => {
-    const vmi = rive?.viewModelInstance;
-    if (!rive || !vmi || started.current) return;
-    started.current = true;
-    applyBindings(vmi, chatBindings);
-  }, [rive]);
-
-  // Each question change passes through the blank state so the scene replays in full.
-  useEffect(() => {
-    const q = rive?.viewModelInstance?.number(QUESTION);
-    if (!rive || !q || !visible) return;
-    rive.play();
-    q.value = -1;
-    const raf = requestAnimationFrame(() =>
-      requestAnimationFrame(() => (q.value = active)),
-    );
-    return () => cancelAnimationFrame(raf);
-  }, [rive, active, visible]);
-
-  useEffect(() => {
-    if (rive && !visible) rive.pause();
-  }, [rive, visible]);
-
-  return <RiveComponent className={s.canvas} aria-hidden="true" />;
-}
-
 export function Conversation({ titleId }: { titleId: string }) {
   const [active, setActive] = useState(0);
   const [chosen, setChosen] = useState(false);
   const [rich, setRich] = useState(false);
   const [visible, setVisible] = useState(false);
+  const [near, setNear] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [ready, setReady] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -97,6 +60,27 @@ export function Conversation({ titleId }: { titleId: string }) {
     io.observe(el);
     return () => io.disconnect();
   }, []);
+
+  // The scene loads once the page has loaded and the phone is about a screen away; until it
+  // has drawn, the poster stays.
+  useEffect(() => {
+    const el = ref.current;
+    if (!rich || !el) return;
+    const io = new IntersectionObserver(
+      ([e]) => {
+        if (!e.isIntersecting) return;
+        setNear(true);
+        io.disconnect();
+      },
+      { rootMargin: "100% 0px" },
+    );
+    io.observe(el);
+    const cancel = afterLoadIdle(() => setLoaded(true));
+    return () => {
+      io.disconnect();
+      cancel();
+    };
+  }, [rich]);
 
   // Rotates on its own until someone picks a question, then stays on it.
   useEffect(() => {
@@ -159,14 +143,34 @@ export function Conversation({ titleId }: { titleId: string }) {
       </div>
 
       <div className={s.phone}>
-        {rich ? (
-          <Phone active={active < 0 ? -1 : active} visible={visible} />
-        ) : (
-          <Image
-            src={POSTERS[shown]}
-            alt=""
-            sizes="(max-width: 900px) 90vw, 440px"
-            className={s.poster}
+        {/* Where the scene will run, its first frame stands in so Rive takes over without a jump
+            (lossless, so the image optimizer must not re-encode it); elsewhere the answers do. */}
+        {!ready &&
+          (rich ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={start1x.src}
+              srcSet={`${start1x.src} 440w, ${start2x.src} 880w, ${start3x.src} 1320w`}
+              sizes="(max-width: 900px) 380px, 400px"
+              alt=""
+              loading="lazy"
+              decoding="async"
+              className={s.poster}
+            />
+          ) : (
+            <Image
+              src={POSTERS[shown]}
+              alt=""
+              sizes="(max-width: 900px) 90vw, 440px"
+              className={s.poster}
+            />
+          ))}
+        {rich && near && loaded && (
+          <ChatScene
+            className={`${s.canvas} ${ready ? "" : s.pending}`}
+            active={active < 0 ? -1 : active}
+            visible={visible}
+            onReady={() => setReady(true)}
           />
         )}
       </div>
