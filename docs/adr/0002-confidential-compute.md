@@ -7,7 +7,7 @@ date: 2026-11-17
 
 ## Context and Problem Statement
 
-Raw financial documents must be processed where neither Sereno's operators nor the cloud account can read them. The data key that decrypts them must reach only code whose measurement matches a published, reproducible build. Where does that code run, on what machine, and how is the key bound to it?
+Raw financial documents must be decrypted only by code whose measurement matches a published, reproducible build. The data key that decrypts them must reach only that code. Where does that code run, on what machine, and how is the key bound to it? This decision covers the decryption step alone: it does not by itself keep Sereno's operators from seeing user data, because the key administrator can still change the key policy and the API and workers do not run attested yet.
 
 ## Considered Options
 
@@ -21,7 +21,7 @@ Chosen option: Nitro Enclaves on `m7g.large`, because it is the only option that
 
 - `m7g.large` (2 vCPU, 8 GiB) is the smallest Graviton size that supports Nitro Enclaves. The allocator gives the enclave 1 vCPU and 4 GiB; the parent keeps 1 vCPU and the rest of the memory.
 - The KMS key policy allows `kms:GenerateDataKey` and `kms:Decrypt` to the host role only with `kms:RecipientAttestation:PCR0` (SHA-384 of the enclave image) and `kms:RecipientAttestation:PCR8` (SHA-384 of the image signing certificate). No statement names the account root.
-- The enclave image is built reproducibly: base image by digest, Debian packages from a dated snapshot, crates from `Cargo.lock`, fixed timestamps and paths. Its PCR values are published with each build, and anyone can rebuild the same commit and compare PCR0.
+- The enclave image is built reproducibly: base image by digest, Debian packages from a dated snapshot, crates from `Cargo.lock`, fixed timestamps and paths. Its PCR values are published with each build. Two clean builds on the same Nitro parent gave the same PCR0 (`verify-reproducible.sh`); a rebuild on a second machine has not been tested yet (see Upgrade Triggers).
 
 Founder decision: first prove that vision and voice models reach the required quality on CPU inside Nitro. If they do not, that processing moves to a confidential GPU in a US region, under a transmission contract and a privacy notice that says so.
 
@@ -50,13 +50,14 @@ Published measurements of this build (SHA-384, hex). PCR8 belongs to the smoke t
 
 - Good, because KMS enforces the binding: a modified image, an image in debug mode or the parent instance itself get `AccessDenied`, as measured above.
 - Good, because one `m7g.large` carries the API, the worker and the enclave at launch.
-- Good, because a rebuild of the same commit reproduces PCR0, so the published value can be checked independently.
+- Good, because two clean rebuilds of the same commit on the same host reproduced PCR0, the precondition for checking the published value independently.
 - Bad, because the enclave has no GPU: vision and voice models must fit on 1 vCPU and 4 GiB, or the server grows, or that step leaves AWS.
 - Bad, because every enclave release changes PCR0 and needs a key policy update in the same deployment.
+- Bad, because the key administrator (`OrganizationAccountAccessRole` in the account that holds the key, which keeps `kms:PutKeyPolicy`) can rewrite the PCR conditions and then obtain the key, and nothing alerts on that today. Planned mitigation, not built yet: a CloudTrail alert on `PutKeyPolicy` for this key and a policy lockout in a later hardening step. Until those exist and the API and workers also run attested, the product does not claim that operators cannot see user data.
 
 ### Confirmation
 
-`infra/smoke/enclave-kms/verify-reproducible.sh` rebuilds the genuine image twice from scratch and a tampered one, and fails unless PCR0 is stable and the tampered PCR0 differs. The live checks in the table run `host serve` with `--expect key-released` or `--expect access-denied`, and `host direct`, each exiting 0 only on the expected outcome.
+`infra/smoke/enclave-kms/verify-reproducible.sh` rebuilds the genuine image twice from scratch and a tampered one, and fails unless PCR0 is stable and the tampered PCR0 differs. The live checks in the table run `host serve` with `--expect key-released` or `--expect access-denied`, and `host direct`, each exiting 0 only on the expected outcome. Reproducibility is confirmed on one host only; the cross-machine check in Upgrade Triggers is pending.
 
 ## Cost
 
@@ -75,6 +76,7 @@ The figures include the server's EBS volume. Alternatives priced the same way: E
 - Move the host to `r7g.large` (+USD 18.6 per month: USD 0.1071 against 0.0816 per hour) if a vision or voice model does not fit in the enclave's 4 GiB.
 - Move to `m7g.xlarge` at 4,172 users.
 - Add a second server at 8,343 users.
+- Before the first production enclave release, and no later than 2027-03, rebuild the published commit on a second machine (not the parent that built it) and require the same PCR0; if it differs, remove the non-deterministic input before publishing any PCR.
 
 ## More Information
 
