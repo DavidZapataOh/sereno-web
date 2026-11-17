@@ -1,3 +1,10 @@
+/**
+ * How long the above-the-fold Rive scenes (hero and logo) wait for the page to load before they
+ * start loading anyway: the same bound the hero had before loading was deferred, so a slow page
+ * never keeps them blank longer than it did then.
+ */
+export const RIVE_MAX_WAIT = 600;
+
 /** Whether this device gets the rich Rive layer: no reduced motion, no data saver and enough hardware. */
 export function isCapableDevice({ allowMobile = false } = {}): boolean {
   if (typeof window === "undefined") return false;

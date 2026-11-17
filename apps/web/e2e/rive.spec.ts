@@ -3,6 +3,16 @@ import { matchBaselineImages } from "./support";
 
 const START = new Date("2026-11-20T15:00:00Z");
 
+/** Whether each canvas in `scope` has been sized by Rive, which happens once its scene has loaded. */
+function canvasesSized(scope: Locator) {
+  return scope.evaluateAll((canvases) =>
+    canvases.map((c) => {
+      const canvas = c as HTMLCanvasElement;
+      return canvas.width !== 300 || canvas.height !== 150;
+    }),
+  );
+}
+
 async function snap(canvas: Locator, name: string) {
   await expect(canvas).toHaveScreenshot(name, {
     threshold: 0,
@@ -40,15 +50,10 @@ test("rive canvases match production", async ({ page }) => {
   await page.goto("/");
   await page.clock.runFor(1000);
   release();
+  // The conversation scene only loads once it is about a screen away; it is checked below.
   await expect
-    .poll(() =>
-      page.evaluate(() =>
-        [...document.querySelectorAll("canvas")].map(
-          (c) => c.width !== 300 || c.height !== 150,
-        ),
-      ),
-    )
-    .toEqual([true, true, true, true]);
+    .poll(() => canvasesSized(page.locator("canvas")))
+    .toEqual([true, true, true]);
 
   await expect
     .poll(
@@ -78,9 +83,22 @@ test("rive canvases match production", async ({ page }) => {
 
   const conversation = page.locator('section[aria-labelledby="contesta"]');
   await conversation.scrollIntoViewIfNeeded();
+  // React reveals the lazily loaded scene on a timer: step the clock until its canvas mounts,
+  // then let it load with the clock paused, as the other scenes did.
+  const phone = conversation.locator("canvas");
+  await expect
+    .poll(
+      async () => {
+        await page.clock.runFor(16);
+        return phone.count();
+      },
+      { intervals: [50], timeout: 30_000 },
+    )
+    .toBe(1);
+  await expect.poll(() => canvasesSized(phone)).toEqual([true]);
   await page.waitForTimeout(500);
   await page.clock.runFor(2000);
-  await snap(conversation.locator("canvas"), "phone.png");
+  await snap(phone, "phone.png");
   await expect(conversation.locator(".sr-only")).toContainText("$557.300");
   expect(
     imageProblems,
