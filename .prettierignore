@@ -7,3 +7,5 @@ target
 
 # Byte-exact payload for the benchmark self-test.
 tests/benchmark/fixtures/heavy.js
+docs/adr/tests/fixtures
+infra/smoke/latency/tests/fixtures
