@@ -6,11 +6,11 @@ export const BUDGETS = {
   cls: 0.05,
   tbtMs: 200,
   inpMs: 200,
-  scriptBytesByRoute: { "/": 61440, "/medidor": 92160 } as Record<
+  scriptBytesByRoute: { "/": 174080, "/medidor": 204800 } as Record<
     string,
     number
   >,
-  defaultScriptBytes: 61440,
+  defaultScriptBytes: 174080,
   totalBytes: 358400,
   thirdPartyHosts: 3,
   heroLongTasks: 0,

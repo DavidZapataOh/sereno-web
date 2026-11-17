@@ -41,7 +41,7 @@ test("page whose network never idles is still measured", async ({ page }) => {
 
 test("heavy fixture breaks the script budget", async ({ page }) => {
   const metrics = await measurePage(page, `${origin}/heavy.html`, mobile);
-  expect(metrics.jsBytes).toBeGreaterThanOrEqual(102400);
+  expect(metrics.jsBytes).toBeGreaterThanOrEqual(262144);
   expect(checkBudgets(metrics).map((v) => v.metric)).toContain("jsBytes");
 });
 

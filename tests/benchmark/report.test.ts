@@ -141,7 +141,7 @@ describe("compare", () => {
   });
 
   it("budget violations included", () => {
-    const t = compare([result("sereno", { jsBytes: 150000 })], {}, []);
+    const t = compare([result("sereno", { jsBytes: 250000 })], {}, []);
     expect(t.budgetViolations).toContainEqual(
       expect.objectContaining({ metric: "jsBytes", flow: "home" }),
     );
@@ -227,7 +227,7 @@ describe("renderMarkdown", () => {
     },
   ];
   const table = compare(
-    [result("sereno", { jsBytes: 150000 })],
+    [result("sereno", { jsBytes: 250000 })],
     {
       a: [
         result("a", { lcp: 1500 }, { consentAccepted: true }),

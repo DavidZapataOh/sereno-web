@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkBudgets } from "./budgets";
+import { BUDGETS, checkBudgets } from "./budgets";
 import type { PageMetrics } from "./types";
 
 const light: PageMetrics = {
@@ -31,12 +31,12 @@ describe("checkBudgets", () => {
 
   it("heavy page fails script and total budgets", () => {
     const violations = checkBudgets(
-      metrics({ jsBytes: 40000 + 102400, totalBytes: 500000 }),
+      metrics({ jsBytes: 40000 + 262144, totalBytes: 500000 }),
     );
     expect(violations).toContainEqual(
       expect.objectContaining({
         metric: "jsBytes",
-        limit: 61440,
+        limit: BUDGETS.scriptBytesByRoute["/"],
         severity: "error",
       }),
     );
@@ -52,8 +52,16 @@ describe("checkBudgets", () => {
   it("route budget for /medidor", () => {
     const hasJs = (m: PageMetrics) =>
       checkBudgets(m).some((v) => v.metric === "jsBytes");
-    expect(hasJs(metrics({ jsBytes: 80000, route: "/medidor" }))).toBe(false);
-    expect(hasJs(metrics({ jsBytes: 80000, route: "/" }))).toBe(true);
+    expect(hasJs(metrics({ jsBytes: 190000, route: "/medidor" }))).toBe(false);
+    expect(hasJs(metrics({ jsBytes: 190000, route: "/" }))).toBe(true);
+    const home = BUDGETS.scriptBytesByRoute["/"];
+    const meter = BUDGETS.scriptBytesByRoute["/medidor"];
+    expect(hasJs(metrics({ jsBytes: home, route: "/" }))).toBe(false);
+    expect(hasJs(metrics({ jsBytes: home + 1, route: "/" }))).toBe(true);
+    expect(hasJs(metrics({ jsBytes: meter, route: "/medidor" }))).toBe(false);
+    expect(hasJs(metrics({ jsBytes: meter + 1, route: "/medidor" }))).toBe(
+      true,
+    );
   });
 
   it("lcp between 2000 and 2500 warns, above 2500 errors", () => {
