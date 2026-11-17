@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["enclave-kms", "latency"]
+members = ["enclave-kms", "latency", "temporal"]
 
 [workspace.package]
 edition = "2024"
