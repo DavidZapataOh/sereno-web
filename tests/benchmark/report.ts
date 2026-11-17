@@ -89,6 +89,10 @@ function verdictFor(sereno: number | null, best: number | null): Verdict {
   return sereno < best ? "better" : "worse";
 }
 
+function worseOrElse(verdict: Verdict, unstable: boolean): Verdict {
+  return verdict !== "worse" && unstable ? "unstable" : verdict;
+}
+
 function groupBy(results: FlowResult[]): Map<string, FlowResult[]> {
   const groups = new Map<string, FlowResult[]>();
   for (const r of results) {
@@ -107,7 +111,13 @@ export function compare(
     ([targetId, runs]) => [targetId, groupBy(runs)] as const,
   );
   const rows: Row[] = [];
-  for (const [key, runs] of groupBy(sereno)) {
+  const serenoGroups = groupBy(sereno);
+  const keys = new Set([
+    ...serenoGroups.keys(),
+    ...rivalGroups.flatMap(([, groups]) => [...groups.keys()]),
+  ]);
+  for (const key of keys) {
+    const runs = serenoGroups.get(key) ?? [];
     const [flow, profile] = key.split("|") as [FlowId, string];
     for (const { name, read } of METRICS) {
       const value = aggregate(runs, read);
@@ -127,7 +137,7 @@ export function compare(
         metric: name,
         sereno: value,
         best,
-        verdict: unstable ? "unstable" : verdictFor(value, best?.value ?? null),
+        verdict: worseOrElse(verdictFor(value, best?.value ?? null), unstable),
       });
     }
   }
@@ -211,9 +221,16 @@ const unit = (metric: string): string =>
     axeViolations: "",
   })[metric] ?? "";
 
+const MAX_CELL = 200;
+
+function cell(value: string): string {
+  const flat = value.replace(/\s+/g, " ").trim().replaceAll("|", "\\|");
+  return flat.length > MAX_CELL ? `${flat.slice(0, MAX_CELL - 1)}…` : flat;
+}
+
 function table(headers: string[], rows: string[][]): string {
   if (!rows.length) return "_None._\n";
-  const line = (cells: string[]) => `| ${cells.join(" | ")} |`;
+  const line = (cells: string[]) => `| ${cells.map(cell).join(" | ")} |`;
   return [
     line(headers),
     line(headers.map(() => "---")),
@@ -361,7 +378,7 @@ export function renderMarkdown(
       `- Egress: ${meta.egress}`,
       "- Profiles: mobile 390x844 DPR 3, CPU 4x, 150 ms RTT, 1638.4/750 kbps; tablet 768x1024 with the same throttling; desktop 1440x900 unthrottled. Locale es-CO, timezone America/Bogota.",
       "- Lab numbers are Playwright measurements with DevTools throttling (150 ms RTT, 1638.4/750 kbps, CPU 4x). They are not directly comparable with Lighthouse's simulated throttling or with CrUX field data.",
-      "- Lower is better for every metric, including axe violations. A difference of 5% or less is equal. Verdicts compare Sereno with the best rival per flow and profile; n/a means Sereno or every rival has no value, and is never better or a pass. unstable means LCP varied more than 15% between runs.",
+      "- Lower is better for every metric, including axe violations. A difference of 5% or less is equal. Verdicts compare Sereno with the best rival per flow and profile; n/a means Sereno or every rival has no value, and is never better or a pass. unstable means LCP varied more than 15% between Sereno's own runs, and applies only when the verdict is not worse.",
       "- Lab runs measure the public pages without signing in.",
       "",
     ].join("\n"),

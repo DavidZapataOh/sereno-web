@@ -102,6 +102,44 @@ describe("compare", () => {
     expect(lcpRow(t)?.verdict).toBe("unstable");
   });
 
+  it("worse wins over unstable, unstable over better", () => {
+    const rivals = { a: [result("a", { lcp: 1800 })] };
+    const worse = compare(
+      [result("sereno", { lcp: 2400 }), result("sereno", { lcp: 3000 })],
+      rivals,
+      [],
+    );
+    expect(lcpRow(worse)?.verdict).toBe("worse");
+    const better = compare(
+      [result("sereno", { lcp: 1000 }), result("sereno", { lcp: 1300 })],
+      rivals,
+      [],
+    );
+    expect(lcpRow(better)?.verdict).toBe("unstable");
+  });
+
+  it("rival-only and all-blocked sereno flows still emit n/a rows", () => {
+    const t = compare(
+      [
+        {
+          ...result("sereno"),
+          flow: "pricing",
+          status: "blocked",
+          metrics: undefined,
+        },
+      ],
+      { a: [result("a"), { ...result("a"), flow: "pricing" }] },
+      [],
+    );
+    for (const flow of ["home", "pricing"]) {
+      const rows = t.rows.filter((r) => r.flow === flow);
+      expect(rows.length).toBeGreaterThan(0);
+      expect(rows.every((r) => r.sereno === null && r.verdict === "n/a")).toBe(
+        true,
+      );
+    }
+  });
+
   it("budget violations included", () => {
     const t = compare([result("sereno", { jsBytes: 150000 })], {}, []);
     expect(t.budgetViolations).toContainEqual(
@@ -233,6 +271,28 @@ describe("renderMarkdown", () => {
       "Lighthouse",
     ])
       expect(method).toContain(s);
+  });
+
+  it("escapes pipes and newlines in cells", () => {
+    const t = compare(
+      [],
+      {
+        a: [
+          {
+            ...result("a"),
+            status: "error",
+            metrics: undefined,
+            error: `line1\nfoo | bar ${"x".repeat(300)}`,
+          },
+        ],
+      },
+      [],
+    );
+    const out = renderMarkdown(t, meta);
+    const row = out.split("\n").find((l) => l.includes("line1")) ?? "";
+    expect(row).toContain("line1 foo \\| bar");
+    expect(row).toContain("…");
+    expect(row.length).toBeLessThan(300);
   });
 
   it("no field data is stated", () => {
