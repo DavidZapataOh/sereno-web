@@ -49,6 +49,7 @@ The smoke tests of ADRs 0002, 0003 and 0005 ran on this shape in the `staging` a
 - Good, because each limit has a trigger with a user count or a date, so the upgrades are planned, not discovered.
 - Bad, because the zone and the server are single points of failure: if either fails, Sereno is down. RDS recovers by PITR with up to 5 minutes of data lost and an hour or more to restore, and recovery in another region takes hours.
 - Bad, because the API, the worker and the enclave share one server, and the enclave's parent has about 1 vCPU and 3 GiB left for everything else (ADR 0002).
+- Bad, because all services share the server's instance role, so the isolation boundary for secrets and AWS permissions is the host, not the service (ADR 0006).
 - Bad, because there is no load balancer: no WAF in front of the API, and the server holds its own TLS private key.
 - Bad, because the server's outbound traffic to AWS services and third parties crosses the public internet, protected by TLS but not by a private network.
 - Bad, because until the `DS` record is published, resolvers cannot validate `sereno.finance` with DNSSEC.
@@ -81,6 +82,7 @@ Upgrades priced by the cost model, added to the launch column:
 - Add the private network (NAT, interface endpoints, Temporal PrivateLink, a load balancer with WAF) at about 950 paying users, together with the second zone, which brings the load balancer: both together cost USD 188.52 a month at that point.
 - Move the server to `m7g.xlarge` at 4,172 users.
 - Add a second server at 8,343 users.
+- The cost model would afford the private network alone at 410 users (USD 80.48 a month, 2 % of revenue), but private subnets need the load balancer that comes with the second-zone layout, so it is bought with the second zone at about 950 users, not alone.
 - Never keep staging always on: it would add USD 75.99 a month for an environment used 40 hours.
 
 ## More Information

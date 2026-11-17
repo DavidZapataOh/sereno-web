@@ -62,7 +62,7 @@ The cost model would pay for Sentry Team from 150 users if the rule were to spen
 
 ## Upgrade Triggers
 
-- Move to the paid plan of a provider when its usage passes 80 % of a free quota: 8,000 of Grafana's 10,000 active series, 40 of its 50 GB of logs or of traces, or 4,000 of Sentry's 5,000 errors in a month.
+- Move to the paid plan of a provider when its usage passes 80 % of a free quota: more than 8,000 of Grafana's 10,000 active series, more than 40 of its 50 GB of logs or of traces, or more than 4,000 of Sentry's 5,000 errors in a month. The cost model's baseline of 8,000 active series already sits at that threshold, so any new series trips it.
 - Move to Grafana Pro when more than 3 people need Grafana, and to Sentry Team when more than 1 person needs Sentry.
 - Move to Grafana Pro before any telemetry has to carry personal data, so that the contractual data-protection obligations apply.
 

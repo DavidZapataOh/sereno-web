@@ -20,7 +20,7 @@ date: 2026-11-17
 Chosen option: Vercel Pro, because Vercel's terms allow the Hobby plan only for personal or non-commercial use, and Pro gives the Next.js build, preview deployments and CDN with no infrastructure to run, for USD 20 a month at launch.
 
 - One developer seat: the founder is the only member who deploys.
-- Vercel Functions run in `iad1` (Washington, D.C.), the default region for new projects, which is the closest Vercel region to the API in us-east-1. The region is pinned in the project's configuration so a change of default cannot move it.
+- Vercel Functions run in `iad1` (Washington, D.C.), the default region for new projects, which is the closest Vercel region to the API in us-east-1. The region will be pinned in the project's configuration so a change of default cannot move it.
 - The web never connects to the product database. It reaches product data only through the public API, with the user's session, like any other client. Today it writes the waitlist to its own Neon database; that table moves to the product database later through the API (ADR 0003).
 - Preview deployments have no backend of their own: they call the staging API when staging is up.
 - Static content is served from Vercel's CDN; Vercel's DDoS mitigation is on by default on every plan.

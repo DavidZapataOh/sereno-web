@@ -31,8 +31,8 @@ Keys, all symmetric with `AWS_KMS` origin and automatic rotation enabled:
 
 - The primary keys live in us-east-1 (launch region, pending ADR 0001). The replicas exist so that the backups copied to us-east-2 stay decryptable if us-east-1 is lost. Rotation is set on the primary key and KMS copies it to the replicas.
 - The `enclave` key is created with no cryptographic grant. It allows `kms:GenerateDataKey` and `kms:Decrypt` only after the production image is built, and only with the image's `PCR0` and `PCR8` as conditions, the pattern proven in ADR 0002. A key with no grant cannot release anything by mistake.
-- Logs and secrets use AWS managed keys (`aws/logs`, `aws/secretsmanager`), which cost nothing and rotate every year.
-- Secrets Manager holds the third-party credentials. The cost model counts 4 secrets. Each service reads only its own secrets through its instance or task role, and caches them at start.
+- Secrets use the AWS managed key `aws/secretsmanager`, which costs nothing and AWS rotates every year. CloudWatch Logs uses its default server-side encryption (AES-256-GCM at rest), with no KMS key; associating a KMS key with a log group is optional.
+- Secrets Manager holds the third-party credentials. The cost model counts 4 secrets. At launch the API, the worker, the Collector and the enclave's parent run on one server and share its instance role (ADR 0011), so the isolation boundary for secrets is the host: the role may read only the secrets that host needs, and every service on it can read all of them. Each service caches what it reads at start.
 - RDS manages the master user password in Secrets Manager and rotates it every 7 days by default. The API and the workers do not use that password: they sign in with IAM database authentication over TLS, proven in ADR 0003.
 - Staging has 2 keys of its own, so a staging image never uses a production key.
 
@@ -45,7 +45,8 @@ The smoke test of ADR 0002 created the `enclave` key with rotation enabled and v
 - Good, because the API and the workers hold no database password: they use IAM authentication tokens, which live 15 minutes.
 - Bad, because IAM database authentication needs between 300 and 1,000 MiB of extra memory on the database instance, according to AWS. A `db.t4g.micro` has 1 GiB, so memory on the database is watched from the first day; the smoke test of ADR 0003 connected with IAM on that class but did not measure the memory.
 - Bad, because the key administrator role can still change a key policy, including the `enclave` key's. ADR 0002 records that residual trust point; the product does not claim that operators cannot see user data.
-- Bad, because logs and secrets use AWS managed keys, whose policies Sereno cannot restrict or audit as tightly as its own keys.
+- Bad, because secrets use an AWS managed key, whose policy Sereno cannot change, and log encryption is managed by CloudWatch Logs without a KMS key, so neither has a key policy or KMS audit trail of Sereno's own.
+- Bad, because every service on the launch server can read every secret the instance role allows; a compromise of one service exposes the secrets of all of them.
 - Bad, because the branch-key store table in DynamoDB and the rotated key versions are not in the cost model yet.
 
 ### Confirmation
@@ -67,6 +68,7 @@ Alternatives: Parameter Store, HashiCorp Vault and CloudHSM are not in the cost 
 ## Upgrade Triggers
 
 - None: no scale-driven upgrade; revisit on the first contract or audit that requires customer-managed keys for logs and secrets.
+- Give each service its own role and secrets when services move to separate hosts or ECS task roles, at the latest with the second server at 8,343 users (ADR 0011).
 
 ## More Information
 
@@ -75,5 +77,6 @@ Alternatives: Parameter Store, HashiCorp Vault and CloudHSM are not in the cost 
 - RDS-managed master user password in Secrets Manager, rotated every 7 days by default: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/rds-secrets-manager.html (accessed 2026-11-17)
 - IAM database authentication for RDS: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.IAMDBAuth.html (accessed 2026-11-17)
 - Hierarchical keyring and its branch-key store: https://docs.aws.amazon.com/database-encryption-sdk/latest/devguide/use-hierarchical-keyring.html (accessed 2026-11-17)
+- CloudWatch Logs default encryption and optional KMS keys: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/encrypt-log-data-kms.html (accessed 2026-11-17)
 - KMS key and request prices, us-east-1: https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/awskms/current/us-east-1/index.json (accessed 2026-11-17)
 - Secrets Manager prices, us-east-1: https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSSecretsManager/current/us-east-1/index.json (accessed 2026-11-17)
