@@ -6,26 +6,32 @@ rust-version.workspace = true
 publish.workspace = true
 
 [features]
+http = ["dep:axum", "dep:opentelemetry-http", "dep:tower-http"]
 testing = ["opentelemetry_sdk/testing"]
 
 [dependencies]
+axum = { workspace = true, features = ["matched-path"], optional = true }
 common = { path = "../common" }
 hmac.workspace = true
 opentelemetry.workspace = true
 opentelemetry-appender-tracing.workspace = true
+opentelemetry-http = { workspace = true, optional = true }
 opentelemetry-otlp.workspace = true
 opentelemetry_sdk.workspace = true
 secrecy.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
+tower-http = { workspace = true, optional = true }
 tracing.workspace = true
 tracing-opentelemetry.workspace = true
 tracing-subscriber.workspace = true
 url.workspace = true
 
 [dev-dependencies]
-telemetry = { path = ".", features = ["testing"] }
+axum.workspace = true
+telemetry = { path = ".", features = ["http", "testing"] }
 tokio.workspace = true
+tower.workspace = true
 uuid.workspace = true
 
 [lints]

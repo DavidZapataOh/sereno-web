@@ -17,6 +17,7 @@ http-body-util = "=0.1.5"
 lambda_runtime = "=1.5.0"
 opentelemetry = "=0.33.1"
 opentelemetry-appender-tracing = "=0.33.1"
+opentelemetry-http = { version = "=0.33.1", default-features = false }
 opentelemetry-otlp = { version = "=0.33.1", default-features = false, features = ["grpc-tonic", "trace", "metrics", "logs"] }
 opentelemetry_sdk = "=0.33.1"
 reqwest = { version = "=0.13.5", default-features = false, features = ["rustls"] }
@@ -28,6 +29,7 @@ thiserror = "=2.0.21"
 time = { version = "=0.3.55", features = ["macros", "serde", "formatting", "parsing"] }
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "net", "signal"] }
 tower = { version = "=0.5.3", features = ["util"] }
+tower-http = { version = "=0.7.1", default-features = false, features = ["trace"] }
 tracing = "=0.1.44"
 tracing-opentelemetry = { version = "=0.34.0", default-features = false }
 tracing-subscriber = { version = "=0.3.23", default-features = false, features = ["env-filter", "registry", "std"] }
