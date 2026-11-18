@@ -18,10 +18,12 @@ on:
     - cron: "23 11 * * *"
   workflow_dispatch:
 
-# Runs on one ref queue up instead of cancelling each other: an apply must never stop halfway.
+# A newer push supersedes a pull request's run. Applies queue on their own and never cancel: each
+# applies all of main, so when a pending one is replaced the next still carries its changes. The
+# drift check queues apart, and the state lock keeps it from planning in the middle of an apply.
 concurrency:
-  group: infra-${{ github.ref }}
-  cancel-in-progress: false
+  group: infra-${{ github.event_name == 'pull_request' && github.ref || github.event_name == 'push' && 'apply' || 'drift' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -50,8 +52,11 @@ jobs:
       smoke: ${{ steps.filter.outputs.smoke }}
       prod: ${{ steps.filter.outputs.prod }}
     steps:
+      # On push the filter diffs against the previous head, which must be local: without credentials it
+      # cannot fetch it from this private repository.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
@@ -134,7 +139,7 @@ jobs:
       - run: checkov -d infra --config-file infra/.checkov.yaml --compact --quiet
       - run: bash infra/policies/tests/run.sh
       # infra/smoke is outside checkov's scope (.checkov.yaml); trivy covers it with its own exceptions.
-      - run: trivy config --exit-code 1 --ignorefile infra/smoke/terraform/.trivyignore infra/smoke/terraform
+      - run: trivy config --exit-code 1 --skip-check-update --ignorefile infra/smoke/terraform/.trivyignore infra/smoke/terraform
       - name: terraform test
         run: |
           failed=()
@@ -345,24 +350,27 @@ jobs:
             } >"$RUNNER_TEMP/issue.md"
             gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body-file "$RUNNER_TEMP/issue.md"
           fi
-      # Staging keeps its rotator key in bootstrap whether or not a session is up.
-      - if: github.event_name != 'pull_request'
+      # Staging keeps its rotator key in bootstrap whether or not a session is up, and is checked even
+      # when the prod plan fails.
+      - if: ${{ !cancelled() && github.event_name != 'pull_request' }}
         uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
           role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID_STAGING }}:role/github-terraform-plan
           aws-region: us-east-1
       - name: Report expiring secrets in staging
-        if: github.event_name != 'pull_request'
+        if: ${{ !cancelled() && github.event_name != 'pull_request' }}
         env:
           STACK: staging
         run: *report-expiring
 
   # The apply role trusts only this workflow file on main (job_workflow_ref), so the apply stays here.
+  # It runs on every push that triggers the workflow, not only when this push's diff touches prod, so
+  # a push whose pending run was superseded is still applied by the next one; the guard protects prod.
   apply:
     needs: [changes, terraform, shell]
     if: >-
-      !cancelled() && !contains(needs.*.result, 'failure')
-      && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.prod == 'true'
+      !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+      && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     permissions:

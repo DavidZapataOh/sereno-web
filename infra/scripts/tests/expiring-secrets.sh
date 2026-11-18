@@ -105,9 +105,14 @@ expect 2 "" "days that are not a number"
 NOW=17-11-2026 run "$fixture" 14
 expect 2 "" "NOW that is not a date"
 
+# Without NOW the window starts today: a date long past is listed, one far ahead is not.
+{
+  secret sereno/prod/b/long-past 2000-01-01
+  secret sereno/prod/b/far-ahead 2999-01-01
+} | list
 unset NOW
-run "$work/empty.json" 14
-expect 0 "" "today by default"
+run "$work/list.json" 14
+expect 1 "sereno/prod/b/long-past 2000-01-01" "today by default"
 
 echo "$passed passed"
 [ "$failed" -eq 0 ]
