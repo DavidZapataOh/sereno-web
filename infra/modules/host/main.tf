@@ -1,0 +1,225 @@
+data "aws_caller_identity" "current" {}
+
+data "aws_region" "current" {}
+
+# Latest AL2023 arm64 AMI; the instance ignores later releases, so a new AMI never replaces a running host.
+data "aws_ssm_parameter" "al2023_arm64" {
+  name = "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64"
+}
+
+locals {
+  name    = "sereno-${var.stack}-host"
+  staging = var.env == "staging"
+
+  domains = {
+    for service in ["api", "auth", "mcp", "otel"] :
+    "${upper(service)}_DOMAIN" => one([for h in var.hostnames : h if startswith(h, "${service}.")])
+  }
+
+  # Set by the module and the units; systemd's EnvironmentFile would override the units' Environment.
+  reserved_env = ["PORT", "DATABASE_USER", "DATABASE_HOST", "DATABASE_PORT", "DATABASE_NAME"]
+  service_env = merge(var.service_env, {
+    DATABASE_HOST = var.db_endpoint
+    DATABASE_PORT = tostring(var.db_port)
+    DATABASE_NAME = var.db_name
+  })
+  caddy_env = merge(local.domains, { ACME_EMAIL = var.acme_email })
+
+  # https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.IAMDBAuth.IAMPolicy.html
+  db_users = ["app_api", "app_worker", "migrator"]
+  db_user_arns = [
+    for user in local.db_users :
+    "arn:aws:rds-db:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:dbuser:${var.db_resource_id}/${user}"
+  ]
+
+  caddy_backup_statements = [
+    {
+      Sid       = "ListCaddyCertificates"
+      Effect    = "Allow"
+      Action    = ["s3:ListBucket"]
+      Resource  = [var.artifacts_bucket_arn]
+      Condition = { StringLike = { "s3:prefix" = ["caddy/*"] } }
+    },
+    {
+      Sid      = "BackUpCaddyCertificates"
+      Effect   = "Allow"
+      Action   = ["s3:GetObject", "s3:PutObject"]
+      Resource = ["${var.artifacts_bucket_arn}/caddy/*"]
+    },
+  ]
+
+  host_files = "${path.module}/../../host"
+  user_data = templatefile("${path.module}/cloud-init.yaml.tftpl", {
+    enclave_cpu_count  = var.enclave_cpu_count
+    enclave_memory_mib = var.enclave_memory_mib
+    caddy_version      = var.caddy_version
+    caddy_sha256       = var.caddy_sha256
+    service_env        = local.service_env
+    caddy_env          = local.caddy_env
+    artifacts_bucket   = var.artifacts_bucket_name
+    restore_caddy      = local.staging
+    files = {
+      "/etc/caddy/Caddyfile"                       = file("${local.host_files}/Caddyfile")
+      "/etc/systemd/system/caddy.service"          = file("${local.host_files}/caddy.service")
+      "/etc/systemd/system/sereno-api@.service"    = file("${local.host_files}/sereno-api@.service")
+      "/etc/systemd/system/sereno-worker@.service" = file("${local.host_files}/sereno-worker@.service")
+    }
+    deploy_script = file("${local.host_files}/sereno-deploy.sh")
+  })
+}
+
+resource "aws_iam_role" "host" {
+  name = local.name
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Service = "ec2.amazonaws.com" }
+      Action    = "sts:AssumeRole"
+    }]
+  })
+
+  tags = {
+    component = "host"
+  }
+}
+
+resource "aws_iam_role_policy_attachment" "ssm" {
+  role       = aws_iam_role.host.name
+  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+}
+
+# Nothing here names the enclave key: its key policy admits only the attested enclave (ADR 0002).
+resource "aws_iam_role_policy" "host" {
+  name = "host"
+  role = aws_iam_role.host.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = concat(
+      [
+        {
+          Sid      = "ConnectAsServiceUsers"
+          Effect   = "Allow"
+          Action   = ["rds-db:connect"]
+          Resource = local.db_user_arns
+        },
+        {
+          Sid      = "ListDocuments"
+          Effect   = "Allow"
+          Action   = ["s3:ListBucket"]
+          Resource = [var.bucket_arns["documents"]]
+        },
+        {
+          Sid      = "ReadWriteDocuments"
+          Effect   = "Allow"
+          Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+          Resource = ["${var.bucket_arns["documents"]}/*"]
+        },
+        {
+          Sid      = "ReadReleases"
+          Effect   = "Allow"
+          Action   = ["s3:GetObject"]
+          Resource = ["${var.artifacts_bucket_arn}/releases/*"]
+        },
+        {
+          Sid      = "UseObjectAndKeystoreKeys"
+          Effect   = "Allow"
+          Action   = ["kms:Decrypt", "kms:GenerateDataKey"]
+          Resource = [var.kms_key_arns["objects"], var.kms_key_arns["keystore"]]
+        },
+        # The hierarchical keyring only reads branch keys; creating or versioning them is an administrator
+        # operation: https://docs.aws.amazon.com/database-encryption-sdk/latest/devguide/keystore-least-privilege.html
+        {
+          Sid      = "ReadBranchKeys"
+          Effect   = "Allow"
+          Action   = ["dynamodb:GetItem"]
+          Resource = [var.keystore_table_arn]
+        },
+        {
+          Sid      = "ReadHostSecrets"
+          Effect   = "Allow"
+          Action   = ["secretsmanager:GetSecretValue"]
+          Resource = values(var.secret_arns)
+        },
+      ],
+      # Staging is rebuilt every session; keeping its certificates avoids Let's Encrypt's duplicate-certificate limit.
+      [for statement in local.caddy_backup_statements : statement if local.staging],
+    )
+  })
+}
+
+resource "aws_iam_instance_profile" "host" {
+  name = local.name
+  role = aws_iam_role.host.name
+
+  tags = {
+    component = "host"
+  }
+}
+
+# https://docs.aws.amazon.com/enclaves/latest/user/nitro-enclave-cli-install.html
+resource "aws_instance" "host" {
+  #checkov:skip=CKV_AWS_88:The host is the public endpoint behind its Elastic IP; its security group admits only 443 (ADR 0011)
+  #checkov:skip=CKV_AWS_126:Host metrics go to Grafana through the OpenTelemetry Collector (ADR 0009), not CloudWatch
+  ami                    = data.aws_ssm_parameter.al2023_arm64.insecure_value
+  instance_type          = var.instance_type
+  availability_zone      = var.az
+  subnet_id              = var.subnet_id
+  vpc_security_group_ids = [var.security_group_id]
+  iam_instance_profile   = aws_iam_instance_profile.host.name
+  ebs_optimized          = true
+  # Egress during boot (packages, Caddy) until the Elastic IP replaces this address.
+  associate_public_ip_address = true
+
+  enclave_options {
+    enabled = true
+  }
+
+  metadata_options {
+    http_endpoint               = "enabled"
+    http_tokens                 = "required"
+    http_put_response_hop_limit = 1
+  }
+
+  maintenance_options {
+    auto_recovery = "default"
+  }
+
+  root_block_device {
+    volume_type = "gp3"
+    volume_size = var.root_volume_gb
+    encrypted   = true
+
+    tags = {
+      component = "host"
+    }
+  }
+
+  user_data                   = local.user_data
+  user_data_replace_on_change = true
+
+  tags = {
+    Name      = local.name
+    component = "host"
+  }
+
+  lifecycle {
+    ignore_changes = [ami]
+  }
+
+  depends_on = [aws_iam_role_policy_attachment.ssm, aws_iam_role_policy.host]
+}
+
+resource "aws_eip" "host" {
+  domain = "vpc"
+
+  tags = {
+    Name      = local.name
+    component = "host"
+  }
+}
+
+resource "aws_eip_association" "host" {
+  instance_id   = aws_instance.host.id
+  allocation_id = aws_eip.host.allocation_id
+}

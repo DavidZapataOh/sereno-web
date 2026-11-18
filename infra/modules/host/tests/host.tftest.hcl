@@ -1,0 +1,313 @@
+# Computed ids get fixed values at plan time so the tests can compare them.
+mock_provider "aws" {
+  override_during = plan
+
+  mock_resource "aws_instance" {
+    defaults = {
+      id = "i-0123456789abcdef0"
+      # Computed when unset; null here so the test sees only a key the module itself sets.
+      key_name = null
+    }
+  }
+
+  mock_resource "aws_eip" {
+    defaults = {
+      id            = "eipalloc-0123456789abcdef0"
+      allocation_id = "eipalloc-0123456789abcdef0"
+      public_ip     = "203.0.113.10"
+    }
+  }
+
+  mock_resource "aws_iam_role" {
+    defaults = {
+      arn = "arn:aws:iam::111111111111:role/sereno-staging-host"
+    }
+  }
+
+  mock_data "aws_ssm_parameter" {
+    defaults = {
+      insecure_value = "ami-0123456789abcdef0"
+    }
+  }
+
+  mock_data "aws_caller_identity" {
+    defaults = {
+      account_id = "111111111111"
+    }
+  }
+
+  mock_data "aws_region" {
+    defaults = {
+      region = "us-east-1"
+    }
+  }
+}
+
+variables {
+  env               = "staging"
+  stack             = "staging"
+  subnet_id         = "subnet-0123456789abcdef0"
+  security_group_id = "sg-0123456789abcdef0"
+  az                = "us-east-1a"
+  db_resource_id    = "db-ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+  db_endpoint       = "sereno-staging.abcdefghijkl.us-east-1.rds.amazonaws.com"
+  db_port           = 5432
+  db_name           = "sereno"
+  bucket_arns = {
+    documents = "arn:aws:s3:::sereno-staging-documents-111111111111"
+  }
+  artifacts_bucket_name = "sereno-artifacts-111111111111"
+  artifacts_bucket_arn  = "arn:aws:s3:::sereno-artifacts-111111111111"
+  kms_key_arns = {
+    db       = "arn:aws:kms:us-east-1:111111111111:key/11111111-1111-1111-1111-111111111111"
+    objects  = "arn:aws:kms:us-east-1:111111111111:key/22222222-2222-2222-2222-222222222222"
+    keystore = "arn:aws:kms:us-east-1:111111111111:key/33333333-3333-3333-3333-333333333333"
+    enclave  = "arn:aws:kms:us-east-1:111111111111:key/44444444-4444-4444-4444-444444444444"
+  }
+  keystore_table_arn = "arn:aws:dynamodb:us-east-1:111111111111:table/sereno-keystore"
+  secret_arns = {
+    "temporal/api-key"           = "arn:aws:secretsmanager:us-east-1:111111111111:secret:sereno/staging/temporal/api-key-AbCdEf"
+    "temporal/codec-key"         = "arn:aws:secretsmanager:us-east-1:111111111111:secret:sereno/staging/temporal/codec-key-AbCdEf"
+    "whatsapp/system-user-token" = "arn:aws:secretsmanager:us-east-1:111111111111:secret:sereno/staging/whatsapp/system-user-token-AbCdEf"
+    "whatsapp/app-secret"        = "arn:aws:secretsmanager:us-east-1:111111111111:secret:sereno/staging/whatsapp/app-secret-AbCdEf"
+    "grafana/tokens"             = "arn:aws:secretsmanager:us-east-1:111111111111:secret:sereno/staging/grafana/tokens-AbCdEf"
+  }
+  hostnames = ["api.staging.sereno.finance", "auth.staging.sereno.finance", "mcp.staging.sereno.finance", "otel.staging.sereno.finance"]
+  service_env = {
+    TEMPORAL_API_KEY_SECRET_ID   = "sereno/staging/temporal/api-key"
+    TEMPORAL_CODEC_KEY_SECRET_ID = "sereno/staging/temporal/codec-key"
+  }
+}
+
+run "launch_shape" {
+  command = plan
+
+  assert {
+    condition     = aws_instance.host.instance_type == "m7g.large" && aws_instance.host.enclave_options[0].enabled
+    error_message = "The host is an m7g.large with Nitro Enclaves enabled."
+  }
+
+  assert {
+    condition     = aws_instance.host.ami == "ami-0123456789abcdef0" && aws_instance.host.subnet_id == var.subnet_id && aws_instance.host.vpc_security_group_ids == toset([var.security_group_id])
+    error_message = "The host runs the AL2023 arm64 AMI from SSM in the public subnet with its security group."
+  }
+
+  assert {
+    condition     = strcontains(aws_instance.host.user_data, "cpu_count: 1") && strcontains(aws_instance.host.user_data, "memory_mib: 4096")
+    error_message = "cloud-init must reserve the launch enclave shape: 1 vCPU and 4096 MiB."
+  }
+
+  assert {
+    condition     = aws_instance.host.user_data_replace_on_change && length(aws_instance.host.user_data) < 16384
+    error_message = "A user_data change replaces the host (immutable server), and user_data fits the 16 KB EC2 limit."
+  }
+}
+
+run "imdsv2_and_no_ssh" {
+  command = plan
+
+  assert {
+    condition     = aws_instance.host.metadata_options[0].http_tokens == "required" && aws_instance.host.metadata_options[0].http_put_response_hop_limit == 1
+    error_message = "The host requires IMDSv2 with a hop limit of 1."
+  }
+
+  assert {
+    condition     = aws_instance.host.key_name == null
+    error_message = "The host has no SSH key; administration goes through Session Manager."
+  }
+
+  assert {
+    condition     = aws_iam_role_policy_attachment.ssm.policy_arn == "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+    error_message = "The host role carries AmazonSSMManagedInstanceCore for Session Manager."
+  }
+}
+
+run "fixed_public_ip" {
+  command = plan
+
+  assert {
+    condition     = aws_eip_association.host.instance_id == aws_instance.host.id && aws_eip_association.host.allocation_id == aws_eip.host.allocation_id
+    error_message = "The Elastic IP is associated with the host."
+  }
+
+  assert {
+    condition     = output.public_ip == "203.0.113.10" && aws_eip.host.domain == "vpc"
+    error_message = "public_ip is the Elastic IP, the fixed address the DNS records point at."
+  }
+}
+
+run "encrypted_root_volume" {
+  command = plan
+
+  assert {
+    condition = (
+      aws_instance.host.root_block_device[0].encrypted
+      && aws_instance.host.root_block_device[0].volume_type == "gp3"
+      && aws_instance.host.root_block_device[0].volume_size == 40
+    )
+    error_message = "The root volume is a 40 GiB encrypted gp3."
+  }
+}
+
+run "role_least_privilege" {
+  command = plan
+
+  assert {
+    condition = toset(flatten([
+      for s in jsondecode(aws_iam_role_policy.host.policy).Statement : s.Resource if contains(flatten([s.Action]), "rds-db:connect")
+      ])) == toset([
+      "arn:aws:rds-db:us-east-1:111111111111:dbuser:db-ABCDEFGHIJKLMNOPQRSTUVWXYZ/app_api",
+      "arn:aws:rds-db:us-east-1:111111111111:dbuser:db-ABCDEFGHIJKLMNOPQRSTUVWXYZ/app_worker",
+      "arn:aws:rds-db:us-east-1:111111111111:dbuser:db-ABCDEFGHIJKLMNOPQRSTUVWXYZ/migrator",
+    ])
+    error_message = "rds-db:connect is limited to app_api, app_worker and migrator."
+  }
+
+  assert {
+    condition     = !strcontains(aws_iam_role_policy.host.policy, var.kms_key_arns["enclave"]) && !strcontains(aws_iam_role_policy.host.policy, var.kms_key_arns["db"])
+    error_message = "No statement may name the enclave key (only the attested enclave uses it) or the db key."
+  }
+
+  assert {
+    condition = toset(flatten([
+      for s in jsondecode(aws_iam_role_policy.host.policy).Statement : s.Resource if contains(flatten([s.Action]), "kms:Decrypt")
+    ])) == toset([var.kms_key_arns["objects"], var.kms_key_arns["keystore"]])
+    error_message = "The host decrypts only with the objects and keystore keys."
+  }
+
+  assert {
+    condition = toset(flatten([
+      for s in jsondecode(aws_iam_role_policy.host.policy).Statement : s.Resource if contains(flatten([s.Action]), "secretsmanager:GetSecretValue")
+    ])) == toset(values(var.secret_arns))
+    error_message = "secretsmanager:GetSecretValue is limited to the host's secret set."
+  }
+
+  assert {
+    condition = alltrue([
+      for s in jsondecode(aws_iam_role_policy.host.policy).Statement :
+      s.Effect == "Allow" && alltrue([for r in flatten([s.Resource]) : r != "*"]) && alltrue([for a in flatten([s.Action]) : !endswith(a, "*")])
+    ])
+    error_message = "Every statement names its actions and resources; no wildcards."
+  }
+}
+
+run "auto_recovery_on" {
+  command = plan
+
+  assert {
+    condition     = aws_instance.host.maintenance_options[0].auto_recovery == "default"
+    error_message = "EC2 recovers the host automatically after a hardware failure."
+  }
+}
+
+run "contract_files_and_pinned_caddy" {
+  command = plan
+
+  assert {
+    condition = alltrue([for line in [
+      "DATABASE_HOST=sereno-staging.abcdefghijkl.us-east-1.rds.amazonaws.com",
+      "DATABASE_PORT=5432",
+      "DATABASE_NAME=sereno",
+      "TEMPORAL_CODEC_KEY_SECRET_ID=sereno/staging/temporal/codec-key",
+      "API_DOMAIN=api.staging.sereno.finance",
+      "AUTH_DOMAIN=auth.staging.sereno.finance",
+      "MCP_DOMAIN=mcp.staging.sereno.finance",
+      "OTEL_DOMAIN=otel.staging.sereno.finance",
+      "ACME_EMAIL=accounts@sereno.finance",
+      "ARTIFACTS_BUCKET=sereno-artifacts-111111111111",
+    ] : strcontains(aws_instance.host.user_data, line)])
+    error_message = "cloud-init writes the service contract, Caddy's domains and the artifacts bucket."
+  }
+
+  assert {
+    condition = (
+      strcontains(aws_instance.host.user_data, "https://github.com/caddyserver/caddy/releases/download/v2.11.7/caddy_2.11.7_linux_arm64.tar.gz")
+      && strcontains(aws_instance.host.user_data, "d8fc6d179a5d283028a472a5618564f6ad8a86fed513e64f032b3b0b7cc45e42")
+      && strcontains(aws_instance.host.user_data, "disable_http_challenge")
+    )
+    error_message = "Caddy comes from the pinned GitHub release, checked by SHA-256, with the Caddyfile that disables HTTP-01."
+  }
+
+  assert {
+    condition     = strcontains(aws_instance.host.user_data, "systemctl enable --now nitro-enclaves-allocator.service caddy.service sereno-api@8081.service")
+    error_message = "The allocator, Caddy and the API on 8081 are enabled at boot."
+  }
+}
+
+run "staging_restores_caddy_certificates" {
+  command = plan
+
+  assert {
+    condition = toset(flatten([
+      for s in jsondecode(aws_iam_role_policy.host.policy).Statement : s.Resource if contains(flatten([s.Action]), "s3:PutObject") && !contains(flatten([s.Action]), "s3:DeleteObject")
+    ])) == toset(["arn:aws:s3:::sereno-artifacts-111111111111/caddy/*"])
+    error_message = "In staging the host reads and writes Caddy's certificates under artifacts/caddy/."
+  }
+
+  assert {
+    condition     = strcontains(aws_instance.host.user_data, "aws s3 sync s3://sereno-artifacts-111111111111/caddy/")
+    error_message = "In staging cloud-init restores Caddy's certificates before Caddy starts."
+  }
+}
+
+run "prod_keeps_certificates_on_the_host" {
+  command = plan
+
+  variables {
+    env   = "prod"
+    stack = "prod"
+  }
+
+  assert {
+    condition     = !strcontains(aws_iam_role_policy.host.policy, "/caddy/") && !strcontains(aws_instance.host.user_data, "s3://${var.artifacts_bucket_name}/caddy/")
+    error_message = "Prod neither restores nor backs up certificates in the artifacts bucket."
+  }
+
+  assert {
+    condition = toset(flatten([
+      for s in jsondecode(aws_iam_role_policy.host.policy).Statement : s.Resource if contains(flatten([s.Action]), "s3:GetObject")
+      ])) == toset([
+      "arn:aws:s3:::sereno-staging-documents-111111111111/*",
+      "arn:aws:s3:::sereno-artifacts-111111111111/releases/*",
+    ])
+    error_message = "The host reads documents and releases only."
+  }
+}
+
+run "rejects_temporal_rotator_secret" {
+  command = plan
+
+  variables {
+    secret_arns = {
+      "temporal/api-key"         = "arn:aws:secretsmanager:us-east-1:111111111111:secret:sereno/staging/temporal/api-key-AbCdEf"
+      "temporal/rotator-api-key" = "arn:aws:secretsmanager:us-east-1:111111111111:secret:sereno/staging/temporal/rotator-api-key-AbCdEf"
+    }
+  }
+
+  expect_failures = [var.secret_arns]
+}
+
+run "rejects_secret_arn_as_id" {
+  command = plan
+
+  variables {
+    service_env = {
+      TEMPORAL_CODEC_KEY_SECRET_ID = "arn:aws:secretsmanager:us-east-1:111111111111:secret:sereno/staging/temporal/codec-key-AbCdEf"
+    }
+  }
+
+  expect_failures = [var.service_env]
+}
+
+# EnvironmentFile overrides a unit's Environment, so the contract must not redefine what the units set.
+run "rejects_unit_owned_env" {
+  command = plan
+
+  variables {
+    service_env = {
+      DATABASE_USER = "postgres"
+    }
+  }
+
+  expect_failures = [var.service_env]
+}

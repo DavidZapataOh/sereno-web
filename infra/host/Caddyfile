@@ -1,0 +1,29 @@
+# Static: every value comes from /etc/caddy/env (https://caddyserver.com/docs/caddyfile/concepts#environment-variables).
+{
+	email {$ACME_EMAIL}
+	admin 127.0.0.1:2019
+	metrics
+	# Port 80 stays closed (ADR 0011): no redirect listener, and certificates come only through
+	# TLS-ALPN-01 on 443.
+	auto_https disable_redirects
+	cert_issuer acme {
+		disable_http_challenge
+	}
+}
+
+{$API_DOMAIN}, {$AUTH_DOMAIN}, {$MCP_DOMAIN} {
+	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+
+	# All traffic goes to 8081; a deploy shifts weight to the release on 8082.
+	reverse_proxy 127.0.0.1:8081 127.0.0.1:8082 {
+		lb_policy weighted_round_robin 100 0
+		health_uri /healthz
+		health_interval 5s
+	}
+
+	log_append upstream {http.reverse_proxy.upstream.hostport}
+	log {
+		output file /var/log/caddy/access.log
+		format json
+	}
+}

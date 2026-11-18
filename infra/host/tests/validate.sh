@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Validates the host's static files with the programs that load them: the Caddyfile with the
+# pinned Caddy release, and the systemd units with systemd on Amazon Linux 2023.
+set -euo pipefail
+cd "$(dirname "$0")/../../.."
+
+host="infra/host"
+# The version the module installs, so the check and the server never drift apart.
+caddy_version="$(awk '/variable "caddy_version"/{f=1} f && /default/{gsub(/"/, "", $3); print $3; exit}' infra/modules/host/variables.tf)"
+[[ "$caddy_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "caddy_version not found in infra/modules/host/variables.tf" >&2; exit 1; }
+# Same base image as infra/build/al2023.Dockerfile.
+al2023="public.ecr.aws/amazonlinux/amazonlinux:2023.12.20261102.0@sha256:381352c430f36d8aa6b8b670de06e7e4e5642fe0cb9dbd463bb8d1e79aefc0c7"
+
+# HTTP-01 needs port 80, which the security group keeps closed (ADR 0011).
+grep -q disable_http_challenge "$host/Caddyfile"
+
+caddy() {
+  docker run --rm --platform linux/arm64 \
+    -e ACME_EMAIL=accounts@sereno.finance \
+    -e API_DOMAIN=api.staging.sereno.finance \
+    -e AUTH_DOMAIN=auth.staging.sereno.finance \
+    -e MCP_DOMAIN=mcp.staging.sereno.finance \
+    -e OTEL_DOMAIN=otel.staging.sereno.finance \
+    -v "$PWD/$host/Caddyfile:/etc/caddy/Caddyfile:ro" \
+    "caddy:$caddy_version" caddy "$@" --adapter caddyfile --config /etc/caddy/Caddyfile
+}
+
+# validate adapts and provisions every module, so a weight of zero or an unknown directive fails
+# here; a deprecation warning fails too, before the next release turns it into an error.
+log="$(caddy validate 2>&1)" || { echo "$log" >&2; exit 1; }
+if grep '"level":"warn"' <<<"$log" >&2; then exit 1; fi
+
+# The canary relies on these two loading as written: all traffic on 8081, none on 8082, and the
+# chosen upstream in every access log entry.
+adapted="$(caddy adapt 2>/dev/null)"
+jq -e '[.. | objects | select(.handler? == "reverse_proxy")]
+  | length == 1
+  and .[0].load_balancing.selection_policy == {policy: "weighted_round_robin", weights: [100, 0]}
+  and ([.[0].upstreams[].dial] == ["127.0.0.1:8081", "127.0.0.1:8082"])' <<<"$adapted" >/dev/null
+jq -e '[.. | objects | select(.handler? == "log_append")] | any(.key == "upstream" and .value == "{http.reverse_proxy.upstream.hostport}")' <<<"$adapted" >/dev/null
+jq -e '[.. | objects | select(.module? == "acme")] | length > 0 and all(.challenges.http.disabled == true)' <<<"$adapted" >/dev/null
+jq -e '.apps.http.servers | length == 1 and all(.automatic_https.disable_redirects == true and .listen == [":443"])' <<<"$adapted" >/dev/null
+
+# systemd resolves the templates from an instance name and checks that every ExecStart exists.
+docker run --rm --platform linux/arm64 -v "$PWD/$host:/host:ro" "$al2023" bash -euo pipefail -c '
+  dnf install -y -q --setopt=install_weak_deps=False systemd >/dev/null
+  install -m 0644 /host/caddy.service /host/sereno-api@.service /host/sereno-worker@.service /etc/systemd/system/
+  for bin in /usr/bin/caddy /opt/sereno/api/current/api /opt/sereno/worker/current/worker; do
+    install -D -m 0755 /dev/null "$bin"
+  done
+  out="$(systemd-analyze verify caddy.service sereno-api@8081.service sereno-worker@a.service 2>&1)" || { echo "$out" >&2; exit 1; }
+  # verify exits 0 on warnings; any message about these units is a defect.
+  if grep -E "(caddy|sereno-api@|sereno-worker@)" <<<"$out" >&2; then exit 1; fi
+'
+
+echo "host files valid (caddy $caddy_version, systemd on AL2023)"

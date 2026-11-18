@@ -1,0 +1,19 @@
+# One Temporal worker per instance; the instance name is its slot (a or b) for blue-green deploys.
+[Unit]
+Description=Sereno worker, slot %i
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/opt/sereno/worker/current/worker
+
+[Service]
+ExecStart=/opt/sereno/worker/current/worker
+Environment=DATABASE_USER=app_worker
+EnvironmentFile=/etc/sereno/env
+DynamicUser=yes
+ProtectSystem=strict
+NoNewPrivileges=yes
+MemoryMax=768M
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

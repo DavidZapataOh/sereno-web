@@ -1,0 +1,20 @@
+# One API process per instance; the instance name is its port (8081 serves, 8082 takes a new release).
+[Unit]
+Description=Sereno API on port %i
+After=network-online.target
+Wants=network-online.target
+# Before the first deploy there is nothing to run; a deploy restarts the unit.
+ConditionPathExists=/opt/sereno/api/current/api
+
+[Service]
+ExecStart=/opt/sereno/api/current/api
+Environment=PORT=%i DATABASE_USER=app_api
+EnvironmentFile=/etc/sereno/env
+DynamicUser=yes
+ProtectSystem=strict
+NoNewPrivileges=yes
+MemoryMax=768M
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

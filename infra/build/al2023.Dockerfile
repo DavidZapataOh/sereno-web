@@ -51,3 +51,8 @@ RUN mkdir /lambda \
 
 FROM scratch AS lambda
 COPY --from=lambda-zip /out/bootstrap.zip /bootstrap.zip
+
+# A host release is the bare executable, named after its package (infra/host/build-release.sh).
+FROM scratch AS release
+ARG PACKAGE
+COPY --from=builder /out/bin /${PACKAGE}

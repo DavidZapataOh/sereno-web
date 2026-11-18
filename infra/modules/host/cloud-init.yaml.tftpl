@@ -1,0 +1,61 @@
+#cloud-config
+# https://cloudinit.readthedocs.io/en/latest/reference/modules.html
+users:
+  - default
+  - name: caddy
+    system: true
+    homedir: /var/lib/caddy
+    shell: /usr/sbin/nologin
+
+packages:
+  - aws-nitro-enclaves-cli
+
+write_files:
+  # Deferred until after the package install, which ships its own allocator.yaml.
+  - path: /etc/nitro_enclaves/allocator.yaml
+    defer: true
+    content: |
+      ---
+      memory_mib: ${enclave_memory_mib}
+      cpu_count: ${enclave_cpu_count}
+  - path: /etc/sereno/env
+    permissions: "0600"
+    content: |
+%{ for key, value in service_env ~}
+      ${key}=${value}
+%{ endfor ~}
+  - path: /etc/caddy/env
+    permissions: "0600"
+    content: |
+%{ for key, value in caddy_env ~}
+      ${key}=${value}
+%{ endfor ~}
+  - path: /etc/sereno/deploy.env
+    permissions: "0600"
+    content: |
+      ARTIFACTS_BUCKET=${artifacts_bucket}
+%{ for path, content in files ~}
+  - path: ${path}
+    permissions: "0644"
+    content: |
+      ${indent(6, chomp(content))}
+%{ endfor ~}
+  - path: /usr/local/bin/sereno-deploy
+    permissions: "0755"
+    content: |
+      ${indent(6, chomp(deploy_script))}
+
+runcmd:
+  - |
+    set -eu
+    curl -fsSL --retry 5 --retry-all-errors -o /tmp/caddy.tar.gz https://github.com/caddyserver/caddy/releases/download/v${caddy_version}/caddy_${caddy_version}_linux_arm64.tar.gz
+    echo "${caddy_sha256}  /tmp/caddy.tar.gz" | sha256sum --check --quiet -
+    tar -xzf /tmp/caddy.tar.gz -C /usr/bin caddy
+    rm /tmp/caddy.tar.gz
+    install -d -o caddy -g caddy -m 0750 /var/lib/caddy /var/log/caddy
+%{ if restore_caddy ~}
+    aws s3 sync s3://${artifacts_bucket}/caddy/ /var/lib/caddy/.local/share/caddy/ --only-show-errors
+    chown -R caddy:caddy /var/lib/caddy
+%{ endif ~}
+    systemctl daemon-reload
+    systemctl enable --now nitro-enclaves-allocator.service caddy.service sereno-api@8081.service
