@@ -36,6 +36,7 @@ url.workspace = true
 [dev-dependencies]
 axum.workspace = true
 futures.workspace = true
+reqwest.workspace = true
 sentry = { workspace = true, features = ["test"] }
 sqlx = { workspace = true, features = ["postgres", "runtime-tokio"] }
 serde_json.workspace = true

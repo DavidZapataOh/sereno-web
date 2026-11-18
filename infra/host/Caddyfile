@@ -4,7 +4,10 @@
 	# Only Caddy can open /run/caddy (RuntimeDirectoryMode=0700), so no other local process can change
 	# the config through the admin API.
 	admin unix//run/caddy/admin.sock
-	metrics
+	# A host label, so the API availability SLO counts only the API's requests.
+	metrics {
+		per_host
+	}
 	# Port 80 stays closed (ADR 0011): no redirect listener, and certificates come only through
 	# TLS-ALPN-01 on 443.
 	auto_https disable_redirects

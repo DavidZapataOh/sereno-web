@@ -28,6 +28,7 @@ cp .env.local.example .env.local
 
 - `postgres`: PostgreSQL 18 on `127.0.0.1:5432` (user, password and database `sereno`) with pgvector, pg_partman and pg_cron, and the same `shared_preload_libraries` and `cron.database_name` as the RDS parameter group. `check.sh` runs `infra/smoke/postgres/check.sql`, the check RDS passed, against it (about 80 seconds, one pg_cron cycle).
 - `temporal`: `temporal server start-dev` on `127.0.0.1:7233`, web UI on `http://127.0.0.1:8233`, namespace `default`. It needs no API key and does not encrypt payloads.
+- `otel-collector`: the production OpenTelemetry Collector configuration (`infra/collector/collector.yaml`) with the `local.yaml` overlay, OTLP on `127.0.0.1:4317` (gRPC) and `127.0.0.1:4318` (HTTP, bearer token `local`). It scrubs and samples as in production and prints the result instead of sending it to Grafana Cloud: `docker compose logs -f otel-collector`.
 - `docker compose down` stops the stack and keeps its data; add `--volumes` to erase it.
 
 ## Checks

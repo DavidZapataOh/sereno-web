@@ -1,0 +1,47 @@
+# Overlay for crates/telemetry/tests/collector_*.rs, loaded after
+# collector.yaml: the same pipelines, listening inside a container and
+# exporting to files instead of Grafana Cloud.
+
+extensions:
+  basicauth/grafana:
+    client_auth:
+      username: unused
+      password: unused
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+connectors:
+  span_metrics:
+    metrics_flush_interval: 1s
+
+exporters:
+  otlp_http/grafana:
+    endpoint: http://127.0.0.1:1
+  file/traces:
+    path: /out/traces.json
+    flush_interval: 100ms
+  file/metrics:
+    path: /out/metrics.json
+    flush_interval: 100ms
+  file/logs:
+    path: /out/logs.json
+    flush_interval: 100ms
+
+service:
+  extensions: [bearertokenauth/web]
+  pipelines:
+    traces/out:
+      exporters: [file/traces]
+    # Nothing to scrape in the container: no Caddy, and host metrics would
+    # only add noise to the exported files.
+    metrics:
+      receivers: [otlp, span_metrics]
+      exporters: [file/metrics]
+    logs:
+      exporters: [file/logs]

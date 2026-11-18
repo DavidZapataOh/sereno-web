@@ -15,7 +15,7 @@
     "amounts": "See rules.digit_runs: a digit run of any length with '$' or the word COP before it, or the word COP after it, is replaced together with the currency by <amount>.",
     "letters": "Letters and digits are ASCII everywhere. The separators are the only non-ASCII characters in a pattern: the no-break space (U+00A0), the acute accent (U+00B4) and the right single quotation mark (U+2019), which people type for the apostrophe that marks millions (1'250.000). A non-ASCII letter (ñ, é) is not a letter for rules.accept or rules.joined.",
     "canaries": "Every canary must vanish when embedded in free text and when stored under a forbidden key; key_only_canaries only under a forbidden key.",
-    "residuals": "Known and accepted: a number of fewer than account_digits digits glued to hex letters that together reach 16 characters (abcdef3001234567) is a hex token and stays; dates stay, birth dates included; digit runs of fewer than min_digits digits stay; digits written with other Unicode digits or separators, or percent-encoded (300%20123%204567), are not joined into one run. Over-masked on purpose: the last two hex segments of a Rust path when one holds a digit (x::f64::add); versions with six or more digits (12.34.56), numbers next to each other (3, 12, 100, 200), and a fraction of six or more digits outside a timestamp."
+    "residuals": "Known and accepted: a number of fewer than account_digits digits glued to hex letters that together reach 16 characters (abcdef3001234567) is a hex token and stays; dates stay, birth dates included; digit runs of fewer than min_digits digits stay; digits written with other Unicode digits or separators, or percent-encoded (300%20123%204567), are not joined into one run. Over-masked on purpose: the last two hex segments of a Rust path when one holds a digit (x::f64::add); versions with six or more digits (12.34.56), numbers next to each other (3, 12, 100, 200), and a fraction of six or more digits outside a timestamp. Left partly unmasked: an IPv6 address followed by '::' and a word (2800:e2::1::Io) or glued to letters on both sides (x2001:db8::7y)."
   },
   "forbidden_key_patterns": [
     "(^|[._])(phone|email|document_number|amount|message_text|account_number|e_mail|account_no|ip_address|celular|telefono|correo|cedula|documento|nit|saldo|monto|msisdn|mobile|iban|card_number|wa_id)(e?s)?(_?[0-9]+)?(_number|_address|_addr|_cop|_ciudadania)?$",
@@ -194,10 +194,7 @@
     "cc4111111111111111",
     "DE89370400440532013000"
   ],
-  "key_only_canaries": [
-    "HBgMNTczMDAxMjM0NTY3",
-    "CANARY-MESSAGE-TEXT"
-  ],
+  "key_only_canaries": ["HBgMNTczMDAxMjM0NTY3", "CANARY-MESSAGE-TEXT"],
   "numeric": [
     {
       "key": "reference",

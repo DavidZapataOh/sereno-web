@@ -4460,6 +4460,7 @@ dependencies = [
  "opentelemetry-otlp",
  "opentelemetry_sdk",
  "regex",
+ "reqwest",
  "secrecy",
  "sentry",
  "serde_json",

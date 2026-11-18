@@ -23,6 +23,18 @@ jobs:
       - uses: taiki-e/install-action@682ce6c3c696a4cd5168a05f98e51aa02b877941 # v2.89.1
         with:
           tool: cargo-nextest@0.9.150,cargo-deny@0.20.2
+      # The variables stand in for the host unit's; validate never connects.
+      - name: Validate the Collector configuration
+        env:
+          IMAGE: otel/opentelemetry-collector-contrib:0.164.0@sha256:340c9ca6a36617084c6661bdc4f0fe92b7cda5a805d61673ec8db375fddc522b
+        run: |
+          for overlay in "" local.yaml test/to-file.yaml; do
+            docker run --rm -v "$PWD/infra/collector:/c:ro" \
+              -e SERENO_ENV=prod -e SAMPLING_PERCENTAGE=10 -e SLOW_TRACE_MS=2000 \
+              -e GRAFANA_OTLP_ENDPOINT=https://otlp.invalid/otlp -e GRAFANA_INSTANCE_ID=0 \
+              -e GRAFANA_API_TOKEN=unused -e OTLP_BEARER_TOKEN=unused \
+              "$IMAGE" validate --config=/c/collector.yaml ${overlay:+--config=/c/$overlay}
+          done
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo nextest run --workspace --locked --profile ci

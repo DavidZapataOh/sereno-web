@@ -49,6 +49,7 @@ jq -e '.apps.http.servers | [.[] | select(.listen != ["127.0.0.1:2019"])]
 jq -e '[.apps.http.servers[] | select(.listen == ["127.0.0.1:2019"]) | [.. | objects | .handler? // empty]]
   == [["subroute", "metrics"]]' <<<"$adapted" >/dev/null
 jq -e '.admin.listen == "unix//run/caddy/admin.sock"' <<<"$adapted" >/dev/null
+jq -e '.apps.http.metrics.per_host == true' <<<"$adapted" >/dev/null
 
 # systemd resolves the templates from an instance name and checks that every ExecStart exists.
 docker run --rm --platform linux/arm64 -v "$PWD/$host:/host:ro" "$al2023" bash -euo pipefail -c '

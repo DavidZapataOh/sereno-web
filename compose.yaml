@@ -47,6 +47,26 @@ services:
       timeout: 3s
       retries: 12
 
+  # The production configuration with the local.yaml overlay: prints what it
+  # would export to Grafana Cloud, after the same scrubbing and sampling.
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.164.0@sha256:340c9ca6a36617084c6661bdc4f0fe92b7cda5a805d61673ec8db375fddc522b
+    command:
+      - --config=/etc/otelcol-contrib/collector.yaml
+      - --config=/etc/otelcol-contrib/local.yaml
+    environment:
+      SERENO_ENV: local
+      SAMPLING_PERCENTAGE: "100"
+      SLOW_TRACE_MS: "2000"
+      OTLP_BEARER_TOKEN: ${OTLP_BEARER_TOKEN:-local}
+      GOMEMLIMIT: 256MiB
+    ports:
+      - "127.0.0.1:${OTLP_GRPC_PORT:-4317}:4317"
+      - "127.0.0.1:${OTLP_HTTP_PORT:-4318}:4318"
+    volumes:
+      - ./infra/collector/collector.yaml:/etc/otelcol-contrib/collector.yaml:ro
+      - ./infra/collector/local.yaml:/etc/otelcol-contrib/local.yaml:ro
+
 volumes:
   postgres-data:
   temporal-data:
