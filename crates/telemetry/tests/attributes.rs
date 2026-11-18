@@ -77,3 +77,18 @@ fn attribute_keys_are_namespaced_and_pii_keys_forbidden() {
         assert!(!FORBIDDEN_KEYS.contains(&own));
     }
 }
+
+#[test]
+fn provider_id_hash_is_stable_keyed_and_not_the_id() {
+    let id = "wamid.HBgMNTczMDAxMjM0NTY3FQIAEhgg";
+    let (a, b) = (UserHasher::new(key(1)), UserHasher::new(key(2)));
+    assert_eq!(a.hash_provider_id(id), a.hash_provider_id(id));
+    assert_ne!(a.hash_provider_id(id), b.hash_provider_id(id));
+    assert_ne!(a.hash_provider_id(id), a.hash_provider_id("wamid.other"));
+    // Reference: Python `hmac.new(bytes([1] * 32), id.encode(), hashlib.sha256).hexdigest()`.
+    assert_eq!(
+        a.hash_provider_id(id),
+        "ed27acb0b857f1cff18b20219c4c45c936456a7781b9feeb32da9595c572ad91"
+    );
+    assert!(!a.hash_provider_id(id).contains("HBgM"));
+}

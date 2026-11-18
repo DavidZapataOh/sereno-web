@@ -4,6 +4,8 @@
 //! Only the method, the route template, the scheme and the status code are
 //! recorded: never the real path, the query string, headers or the client
 //! address, so neither personal data nor scanner noise reaches a span.
+//! `url.path` (required by the conventions) is left out on purpose: real paths
+//! carry user ids and whatever a scanner sends.
 
 use std::time::Duration;
 
@@ -11,7 +13,7 @@ use axum::{
     extract::MatchedPath,
     http::{Method, Request, Response},
 };
-use opentelemetry::{Context, global};
+use opentelemetry::{Context, global, trace::TraceContextExt as _};
 use opentelemetry_http::HeaderExtractor;
 use tower_http::{
     classify::{ServerErrorsAsFailures, ServerErrorsFailureClass, SharedClassifier},
@@ -22,6 +24,8 @@ use tower_http::{
 };
 use tracing::{Span, field::Empty};
 use tracing_opentelemetry::OpenTelemetrySpanExt as _;
+
+use crate::UserHasher;
 
 pub type HttpTraceLayer = TraceLayer<
     SharedClassifier<ServerErrorsAsFailures>,
@@ -46,23 +50,32 @@ pub fn http_trace_layer() -> HttpTraceLayer {
 }
 
 /// Root span for an inbound webhook delivery, named after its `source`
-/// (`messaging.system`) and carrying the provider's message id.
+/// (`messaging.system`), linked to the request that delivered it.
 ///
-/// The provider's retries and the request that delivered them belong to no
-/// trace of ours, so each delivery starts its own trace.
+/// The provider's retries belong to no trace of ours, so each delivery starts
+/// its own trace. `messaging.message.id` is the keyed hash of the provider's
+/// id, never the id itself: WhatsApp ids embed the sender's phone number.
 #[must_use]
-pub fn inbound_webhook_span(source: &'static str, provider_message_id: &str) -> Span {
+pub fn inbound_webhook_span(
+    source: &'static str,
+    provider_message_id: &str,
+    hasher: &UserHasher,
+) -> Span {
     let name = format!("process {source}");
-    tracing::info_span!(
+    let span = tracing::info_span!(
         parent: None,
         "webhook",
         otel.name = name.as_str(),
         otel.kind = "consumer",
         messaging.system = source,
+        messaging.destination.name = source,
         messaging.operation.name = "process",
         messaging.operation.type = "process",
-        messaging.message.id = provider_message_id,
-    )
+        messaging.message.id = hasher.hash_provider_id(provider_message_id).as_str(),
+    );
+    // Ignored when invalid, that is, when no request is being traced.
+    span.add_link(Span::current().context().span().span_context().clone());
+    span
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -70,7 +83,7 @@ pub struct HttpMakeSpan;
 
 impl<B> MakeSpan<B> for HttpMakeSpan {
     fn make_span(&mut self, request: &Request<B>) -> Span {
-        let (method, method_original) = known_method(request.method());
+        let method = known_method(request.method());
         let route = request
             .extensions()
             .get::<MatchedPath>()
@@ -86,9 +99,9 @@ impl<B> MakeSpan<B> for HttpMakeSpan {
             otel.kind = "server",
             otel.status_code = Empty,
             http.request.method = method,
-            http.request.method_original = method_original,
             http.route = route,
             http.response.status_code = Empty,
+            // TLS ends at the reverse proxy: the scheme this server sees is http.
             url.scheme = request.uri().scheme_str().unwrap_or("http"),
             error.type = Empty,
         );
@@ -135,9 +148,10 @@ impl OnFailure<ServerErrorsFailureClass> for HttpOnFailure {
 }
 
 /// The conventions' well-known methods pass through; anything else becomes
-/// `_OTHER` (keeping the original aside) so arbitrary tokens cannot multiply span names.
-fn known_method(method: &Method) -> (&'static str, Option<&str>) {
-    let known = match *method {
+/// `_OTHER` so arbitrary tokens cannot multiply span names. The original is
+/// not kept: it is client text of any length.
+fn known_method(method: &Method) -> &'static str {
+    match *method {
         Method::CONNECT => "CONNECT",
         Method::DELETE => "DELETE",
         Method::GET => "GET",
@@ -147,9 +161,8 @@ fn known_method(method: &Method) -> (&'static str, Option<&str>) {
         Method::POST => "POST",
         Method::PUT => "PUT",
         Method::TRACE => "TRACE",
-        _ => return ("_OTHER", Some(method.as_str())),
-    };
-    (known, None)
+        _ => "_OTHER",
+    }
 }
 
 fn span_method(method: &'static str) -> &'static str {

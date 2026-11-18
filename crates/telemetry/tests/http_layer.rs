@@ -6,14 +6,16 @@ use axum::{
 };
 use opentelemetry::{
     Value,
-    trace::{SpanId, SpanKind, Status},
+    trace::{SpanId, SpanKind, Status, TraceContextExt as _},
 };
 use opentelemetry_sdk::trace::SpanData;
+use secrecy::SecretBox;
 use telemetry::{
-    Environment, TelemetryConfig, TestTelemetry,
+    Environment, TelemetryConfig, TestTelemetry, UserHasher,
     http::{http_trace_layer, inbound_webhook_span},
 };
 use tower::ServiceExt as _;
+use tracing_opentelemetry::OpenTelemetrySpanExt as _;
 
 #[expect(clippy::unwrap_used, reason = "fixture built from constants")]
 fn config() -> TelemetryConfig {
@@ -140,10 +142,7 @@ async fn unknown_method_is_reported_as_other() {
     assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
     assert_eq!(span.name, "HTTP /v1/users/{id}");
     assert_eq!(attr(&span, "http.request.method"), Value::from("_OTHER"));
-    assert_eq!(
-        attr(&span, "http.request.method_original"),
-        Value::from("PROPFIND")
-    );
+    assert!(no_attr(&span, "http.request.method_original"));
 }
 
 #[tokio::test]
@@ -161,38 +160,95 @@ async fn server_error_marks_span_error() {
     assert_eq!(attr(&span, "error.type"), Value::from("500"));
 }
 
-#[tokio::test]
-async fn webhook_span_is_a_root_with_provider_id() {
-    let t = telemetry::init_for_test(config());
-    let outer = tracing::info_span!("outer");
-    let outer_trace = {
-        let _entered = outer.enter();
-        let webhook = inbound_webhook_span("whatsapp", "wamid.HBgMNTczMDAxMjM0NTY3FQIAEhgg");
-        drop(webhook);
-        opentelemetry::trace::TraceContextExt::span(
-            &tracing_opentelemetry::OpenTelemetrySpanExt::context(&outer),
-        )
-        .span_context()
-        .trace_id()
-    };
-    drop(outer);
-    t.flush();
+/// A real-shaped WhatsApp message id: its base64 part embeds the sender's phone number.
+const WAMID: &str = "wamid.HBgMNTczMDAxMjM0NTY3FQIAEhgg";
+const WAMID_PHONE: &str = "573001234567";
 
-    let spans = t.spans.get_finished_spans().expect("read spans");
-    let webhook = spans
-        .iter()
-        .find(|span| span.span_kind == SpanKind::Consumer)
-        .expect("webhook span exported");
+fn hasher() -> UserHasher {
+    UserHasher::new(SecretBox::new(Box::new([7; 32])))
+}
+
+fn webhook_spans(t: &TestTelemetry) -> Vec<SpanData> {
+    t.flush();
+    t.spans
+        .get_finished_spans()
+        .expect("read spans")
+        .into_iter()
+        .filter(|span| span.span_kind == SpanKind::Consumer)
+        .collect()
+}
+
+#[tokio::test]
+async fn webhook_span_is_a_root_linked_to_the_delivering_request() {
+    let t = telemetry::init_for_test(config());
+    let hasher = hasher();
+    let delivery = tracing::info_span!("delivery");
+    let delivery_cx = {
+        let _entered = delivery.enter();
+        drop(inbound_webhook_span("whatsapp", WAMID, &hasher));
+        delivery.context().span().span_context().clone()
+    };
+    drop(delivery);
+
+    let spans = webhook_spans(&t);
+    let [webhook] = spans.as_slice() else {
+        panic!("one webhook span: {spans:#?}");
+    };
     assert_eq!(webhook.parent_span_id, SpanId::INVALID);
-    assert_ne!(webhook.span_context.trace_id(), outer_trace);
+    assert_ne!(webhook.span_context.trace_id(), delivery_cx.trace_id());
     assert_eq!(webhook.name, "process whatsapp");
-    assert_eq!(
-        attr(webhook, "messaging.message.id"),
-        Value::from("wamid.HBgMNTczMDAxMjM0NTY3FQIAEhgg")
-    );
     assert_eq!(attr(webhook, "messaging.system"), Value::from("whatsapp"));
+    assert_eq!(
+        attr(webhook, "messaging.destination.name"),
+        Value::from("whatsapp")
+    );
     assert_eq!(
         attr(webhook, "messaging.operation.type"),
         Value::from("process")
     );
+    assert_eq!(
+        attr(webhook, "messaging.message.id"),
+        Value::from(hasher.hash_provider_id(WAMID))
+    );
+    let links: Vec<_> = webhook
+        .links
+        .iter()
+        .map(|link| &link.span_context)
+        .collect();
+    assert_eq!(links, [&delivery_cx]);
+}
+
+#[tokio::test]
+async fn webhook_span_without_a_delivering_span_has_no_link() {
+    let t = telemetry::init_for_test(config());
+    drop(inbound_webhook_span("whatsapp", WAMID, &hasher()));
+
+    let spans = webhook_spans(&t);
+    assert_eq!(spans.len(), 1);
+    assert!(spans[0].links.is_empty());
+}
+
+#[tokio::test]
+async fn webhook_span_never_exports_the_provider_id() {
+    let t = telemetry::init_for_test(config());
+    let hasher = hasher();
+    drop(inbound_webhook_span("whatsapp", WAMID, &hasher));
+    drop(inbound_webhook_span("whatsapp", WAMID, &hasher));
+
+    let spans = webhook_spans(&t);
+    assert_eq!(spans.len(), 2);
+    let ids: Vec<_> = spans
+        .iter()
+        .map(|span| attr(span, "messaging.message.id"))
+        .collect();
+    assert_eq!(ids[0], ids[1], "same id, same pseudonym");
+    assert_eq!(ids[0].as_str().len(), 64);
+    for kv in spans.iter().flat_map(|span| &span.attributes) {
+        let value = kv.value.as_str();
+        assert!(
+            !value.contains(WAMID) && !value.contains("HBgM") && !value.contains(WAMID_PHONE),
+            "{} leaks the provider id: {value}",
+            kv.key
+        );
+    }
 }

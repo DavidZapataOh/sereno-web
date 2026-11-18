@@ -18,15 +18,22 @@ impl UserHasher {
     }
 
     /// Lowercase hex digest (64 characters) of the user id's 16 bytes.
-    ///
-    /// # Panics
-    ///
-    /// Never in practice: HMAC accepts keys of any length.
     #[must_use]
     pub fn hash(&self, user_id: UserId) -> String {
+        self.digest(user_id.as_uuid().as_bytes())
+    }
+
+    /// Lowercase hex digest (64 characters) of an id assigned by an external
+    /// provider, such as a WhatsApp message id, which can embed the user's phone.
+    #[must_use]
+    pub fn hash_provider_id(&self, id: &str) -> String {
+        self.digest(id.as_bytes())
+    }
+
+    fn digest(&self, bytes: &[u8]) -> String {
         let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(self.key.expose_secret())
             .expect("HMAC accepts keys of any length");
-        mac.update(user_id.as_uuid().as_bytes());
+        mac.update(bytes);
         mac.finalize()
             .into_bytes()
             .iter()
