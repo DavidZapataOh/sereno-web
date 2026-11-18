@@ -38,10 +38,10 @@ service:
   pipelines:
     traces/out:
       exporters: [file/traces]
-    # Nothing to scrape in the container: no Caddy, and host metrics would
-    # only add noise to the exported files.
+    # Caddy runs in the Collector's network namespace only for the test that
+    # starts it; host metrics would only add noise to the exported files.
     metrics:
-      receivers: [otlp, span_metrics]
+      receivers: [otlp, prometheus/caddy, span_metrics]
       exporters: [file/metrics]
     logs:
       exporters: [file/logs]

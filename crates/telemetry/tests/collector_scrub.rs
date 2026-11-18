@@ -32,6 +32,8 @@ const KEPT: &str = "kept";
 /// rules the services alone apply: forbidden keys inside nested maps (OTTL
 /// deletes top-level keys only), numbers of six or more digits stored as
 /// numbers, and free text in attributes other than `exception.message`.
+/// Contrib 0.164 has no span link context and masks only string log bodies,
+/// so the services put no attributes on span links and send string bodies.
 const DELEGATED: &[&str] = &["a1::b2::c3 y x::f64::add"];
 
 /// Every forbidden key of the fixture holding every canary, every allowed

@@ -11,7 +11,11 @@
 # attribute keys and masks personal data in span names, log bodies and
 # exception messages. It backs up the services' own scrubbers and follows the
 # same contract, crates/telemetry/tests/fixtures/pii-canaries.json, which
-# crates/telemetry/tests/collector_scrub.rs checks against this file.
+# crates/telemetry/tests/collector_scrub.rs checks against this file. Out of
+# OTTL's reach in this release, and so left to the services: attributes on
+# span links (there is no span link context), log bodies that are maps, keys
+# nested inside map values and numbers stored as numbers. The services put no
+# attributes on links and send log bodies as strings.
 
 extensions:
   # The web's traces reach the HTTP receiver through Caddy, from the internet.
@@ -31,7 +35,7 @@ receivers:
         endpoint: 127.0.0.1:4318
         auth:
           authenticator: bearertokenauth/web
-  # Only the two families the API availability SLO and its dashboard read.
+  # Only the request duration family, whose count transform/caddy keeps.
   prometheus/caddy:
     config:
       scrape_configs:
@@ -41,7 +45,7 @@ receivers:
             - targets: [127.0.0.1:2019]
           metric_relabel_configs:
             - source_labels: [__name__]
-              regex: caddy_http_request_duration_seconds_(?:bucket|sum|count)|caddy_http_requests_in_flight
+              regex: caddy_http_request_duration_seconds_(?:bucket|sum|count)
               action: keep
   # Utilisation of the whole host: CPU and memory by state, the root
   # filesystem; per-core and per-mount series stay off.
@@ -79,6 +83,20 @@ processors:
     check_interval: 1s
     limit_mib: 240
     spike_limit_mib: 48
+
+  # Of Caddy, only the request count by status code and host, which the API
+  # availability SLO reads: its 12-bucket latency histogram alone would be
+  # half the series budget, and span metrics already measure latency. The
+  # receiver's own series (up, scrape_*) go too.
+  transform/caddy:
+    error_mode: ignore
+    metric_statements:
+      - extract_count_metric(true) where metric.name == "caddy_http_request_duration_seconds"
+      - aggregate_on_attributes("sum", ["code", "host"]) where metric.name == "caddy_http_request_duration_seconds_count"
+  filter/caddy:
+    error_mode: ignore
+    metric_conditions:
+      - resource.attributes["service.name"] == "caddy" and metric.name != "caddy_http_request_duration_seconds_count"
 
   # Caddy and the host do not say which environment they run in.
   resource/environment:
@@ -264,6 +282,9 @@ connectors:
       - name: http.route
       - name: sereno.status_class
     exclude_dimensions: [span.name, collector.instance.id]
+    # A ceiling, about 50 routes by 3 status classes: past it, new
+    # combinations add to one series marked otel.metric.overflow.
+    aggregation_cardinality_limit: 150
     metrics_flush_interval: 60s
     series_expiration: 1h
 
@@ -290,7 +311,13 @@ service:
       exporters: [otlp_http/grafana]
     metrics:
       receivers: [otlp, prometheus/caddy, host_metrics, span_metrics]
-      processors: [memory_limiter, resource/environment, transform/scrub, batch]
+      processors:
+        - memory_limiter
+        - transform/caddy
+        - filter/caddy
+        - resource/environment
+        - transform/scrub
+        - batch
       exporters: [otlp_http/grafana]
     logs:
       receivers: [otlp]

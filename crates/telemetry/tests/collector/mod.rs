@@ -4,7 +4,10 @@
 
 #![allow(dead_code, reason = "each test crate uses part of it")]
 
-use std::{path::PathBuf, time::Duration};
+use std::{
+    path::PathBuf,
+    time::{Duration, Instant},
+};
 
 use serde_json::Value;
 use telemetry::{Environment, TelemetryConfig};
@@ -20,6 +23,10 @@ const TAG: &str = "0.164.0@sha256:340c9ca6a36617084c6661bdc4f0fe92b7cda5a805d616
 const CONFIG_DIR: &str = "/etc/otelcol-contrib";
 const OUT_DIR: &str = "/out";
 const READY: &str = "Everything is ready. Begin running and processing data.";
+/// The release the host module installs (`infra/modules/host`), pinned by digest.
+const CADDY_TAG: &str =
+    "2.11.7@sha256:36c24ad91a7ff7bc4c87fe22bfa8df3c4b18da0773d73fc12ee2c52b98c0bb7e";
+const CADDY_SITE_PORT: u16 = 8080;
 
 pub const BEARER_TOKEN: &str = "collector-test-token";
 
@@ -44,19 +51,22 @@ impl Signal {
 }
 
 pub struct Collector {
+    // Dropped first: it lives in the Collector's network namespace.
+    caddy: Option<ContainerAsync<GenericImage>>,
     container: ContainerAsync<GenericImage>,
 }
 
 impl Collector {
     /// Starts the Collector with the tail-sampling knobs the host's unit sets.
     pub async fn start(sampling_percentage: &str, slow_trace_ms: &str) -> Self {
-        let config = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../infra/collector");
+        let config = config_dir();
         // The file exporter appends to existing files; the image runs as a
         // non-root user that cannot create them.
         let request = Signal::ALL.into_iter().fold(
             GenericImage::new(IMAGE, TAG)
                 .with_exposed_port(4317.tcp())
                 .with_exposed_port(4318.tcp())
+                .with_exposed_port(CADDY_SITE_PORT.tcp())
                 .with_wait_for(WaitFor::message_on_stderr(READY))
                 .with_copy_to(
                     format!("{CONFIG_DIR}/collector.yaml"),
@@ -82,8 +92,24 @@ impl Collector {
             },
         );
         Self {
+            caddy: None,
             container: request.start().await.expect("start the Collector"),
         }
+    }
+
+    /// Starts Caddy (`infra/collector/test/Caddyfile`) in the Collector's
+    /// network namespace, where the Collector scrapes `127.0.0.1:2019`; returns
+    /// the URL of its site, which answers for the host `api.test`.
+    pub async fn start_caddy(&mut self) -> String {
+        let caddy = GenericImage::new("caddy", CADDY_TAG)
+            .with_wait_for(WaitFor::message_on_stderr("serving initial configuration"))
+            .with_copy_to("/etc/caddy/Caddyfile", config_dir().join("test/Caddyfile"))
+            .with_network(format!("container:{}", self.container.id()))
+            .start()
+            .await
+            .expect("start Caddy");
+        self.caddy = Some(caddy);
+        self.url(CADDY_SITE_PORT).await
     }
 
     async fn url(&self, port: u16) -> String {
@@ -129,15 +155,31 @@ impl Collector {
 
     /// Polls the exported `signal` until `done` holds, for up to a minute.
     pub async fn wait_for(&self, signal: Signal, done: impl Fn(&[Value]) -> bool) -> Vec<Value> {
-        for _ in 0..120 {
+        self.wait_for_within(signal, Duration::from_secs(60), done)
+            .await
+    }
+
+    /// Polls the exported `signal` until `done` holds, for up to `limit`.
+    pub async fn wait_for_within(
+        &self,
+        signal: Signal,
+        limit: Duration,
+        done: impl Fn(&[Value]) -> bool,
+    ) -> Vec<Value> {
+        let deadline = Instant::now() + limit;
+        while Instant::now() < deadline {
             let exported = self.exported(signal).await;
             if done(&exported) {
                 return exported;
             }
             tokio::time::sleep(Duration::from_millis(500)).await;
         }
-        panic!("the Collector did not export the expected {signal:?} within a minute");
+        panic!("the Collector did not export the expected {signal:?} within {limit:?}");
     }
+}
+
+fn config_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../infra/collector")
 }
 
 /// Values of every attribute named `key` anywhere in `exported`.
