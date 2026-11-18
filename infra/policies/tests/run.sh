@@ -3,10 +3,13 @@
 set -uo pipefail
 cd "$(dirname "$0")/../../.." || exit 1
 
+command -v checkov >/dev/null || { echo "checkov is not on PATH; install it (pipx install checkov==3.4.2) and run again." >&2; exit 2; }
+
 policies="infra/policies"
 fixtures="$policies/tests/fixtures"
 out="$(mktemp)"
-trap 'rm -f "$out"' EXIT
+err="$(mktemp)"
+trap 'rm -f "$out" "$err"' EXIT
 
 passed=0
 failed=0
@@ -16,7 +19,7 @@ expect() {
   local name="$1" check="$2" want_code="$3" want_failed="$4"
   shift 4
   checkov "$@" --framework terraform --external-checks-dir "$policies" --check "$check" \
-    --compact -o json >"$out" 2>/dev/null
+    --compact -o json >"$out" 2>"$err"
   local code=$?
   local got_failed got_passed
   got_failed="$(jq -r '[(.results.failed_checks // [])[].resource] | sort | join(" ")' "$out")"
@@ -28,6 +31,7 @@ expect() {
   else
     printf 'FAIL %s: exit %s (want %s), failed [%s] (want [%s]), passed %s\n' \
       "$name" "$code" "$want_code" "$got_failed" "$want_failed" "$got_passed"
+    cat "$err" >&2
     failed=$((failed + 1))
   fi
 }
