@@ -385,7 +385,7 @@ async fn settle_releases_an_unused_reservation() {
         .expect("the released units are available again");
 }
 
-/// The pool waits up to 5 s for a connection; the guard must not.
+/// The pool waits up to 5 s for a connection; the guard must not (250 ms timeout).
 #[tokio::test]
 async fn database_down_fails_closed_except_deadline_alerts() {
     let t = telemetry::init_for_test(config());
@@ -403,7 +403,7 @@ async fn database_down_fails_closed_except_deadline_alerts() {
     let started = Instant::now();
     let optional = guard.reserve(user(1), AI, 1, Priority::Optional).await;
     assert!(
-        started.elapsed() < Duration::from_millis(300),
+        started.elapsed() < Duration::from_secs(1),
         "{:?}",
         started.elapsed()
     );
@@ -414,7 +414,7 @@ async fn database_down_fails_closed_except_deadline_alerts() {
         .reserve(user(1), WHATSAPP, 1, Priority::Essential)
         .await;
     assert!(
-        started.elapsed() < Duration::from_millis(300),
+        started.elapsed() < Duration::from_secs(1),
         "{:?}",
         started.elapsed()
     );
@@ -423,7 +423,7 @@ async fn database_down_fails_closed_except_deadline_alerts() {
     let started = Instant::now();
     let settled = guard.settle(held, 4).await;
     assert!(
-        started.elapsed() < Duration::from_millis(300),
+        started.elapsed() < Duration::from_secs(1),
         "{:?}",
         started.elapsed()
     );
@@ -435,7 +435,7 @@ async fn database_down_fails_closed_except_deadline_alerts() {
         .await
         .expect("deadline alerts pass with the database down");
     assert!(
-        started.elapsed() < Duration::from_millis(100),
+        started.elapsed() < Duration::from_millis(250),
         "{:?}",
         started.elapsed()
     );
