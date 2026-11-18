@@ -7,3 +7,11 @@ AWS-0164
 
 # Artifact bucket holds rebuildable images only; SSE-S3 instead of a customer managed key avoids a KMS key per smoke run.
 AWS-0132
+
+# The artifact bucket lives for one smoke run (force_destroy) and holds rebuildable images, so neither
+# access logs nor versioning keep anything worth having.
+AWS-0089
+AWS-0090
+
+# The smoke VPC lives for one measurement run; GuardDuty analyses its flows without a flow log, as in modules/network.
+AWS-0178

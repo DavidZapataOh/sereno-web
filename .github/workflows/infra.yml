@@ -5,12 +5,14 @@ on:
     paths:
       - infra/**
       - services/secret-rotation/**
+      - docs/adr/**
       - .github/workflows/infra.yml
   push:
     branches: [main]
     paths:
       - infra/**
       - services/secret-rotation/**
+      - docs/adr/**
       - .github/workflows/infra.yml
   schedule:
     - cron: "23 11 * * *"
@@ -33,13 +35,69 @@ env:
   TF_INPUT: "false"
 
 jobs:
-  checks:
+  # Each check runs only when its inputs change, so a pull request pays only for what it touches.
+  changes:
     if: github.event_name == 'pull_request' || github.event_name == 'push'
-    # arm64 like the host and the Lambda, so the Docker checks run natively.
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      terraform: ${{ steps.filter.outputs.terraform }}
+      shell: ${{ steps.filter.outputs.shell }}
+      adr: ${{ steps.filter.outputs.adr }}
+      smoke: ${{ steps.filter.outputs.smoke }}
+      prod: ${{ steps.filter.outputs.prod }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: filter
+        with:
+          filters: |
+            terraform:
+              - .github/workflows/infra.yml
+              - infra/**/*.tf
+              - infra/**/*.tfvars
+              - infra/**/*.tftpl
+              - infra/**/*.hcl
+              - infra/.checkov.yaml
+              - infra/policies/**
+              - infra/host/**
+              - infra/smoke/terraform/.trivyignore
+            shell:
+              - .github/workflows/infra.yml
+              - infra/scripts/**
+              - infra/host/**
+              - infra/modules/host/variables.tf
+            adr:
+              - .github/workflows/infra.yml
+              - docs/adr/**
+            smoke:
+              - .github/workflows/infra.yml
+              - rust-toolchain.toml
+              - infra/smoke/Cargo.*
+              - infra/smoke/deny.toml
+              - infra/smoke/enclave-kms/**
+              - infra/smoke/latency/**
+              - infra/smoke/temporal/**
+            prod:
+              - .github/workflows/infra.yml
+              - infra/envs/prod/**
+              - infra/modules/**
+              - infra/host/**
+              - infra/build/**
+              - infra/scripts/build-lambda.sh
+              - services/secret-rotation/**
+
+  terraform:
+    needs: changes
+    if: needs.changes.outputs.terraform == 'true'
+    # arm64 like the host and the Lambda, and cheaper per minute than x64.
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
-    outputs:
-      test-dirs: ${{ steps.test-dirs.outputs.dirs }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -48,20 +106,22 @@ jobs:
         with:
           terraform_version: 1.17.1
           terraform_wrapper: false
-      - name: Install tflint, checkov and bats
+      - name: Install tflint, trivy and checkov
         run: |
           curl -sSfL -o "$RUNNER_TEMP/tflint.zip" \
             https://github.com/terraform-linters/tflint/releases/download/v0.65.0/tflint_linux_arm64.zip
           echo "843017c47a98be1de4d88fa038daa293770fe25cd01656c4f08b2e30d1d3b3a0  $RUNNER_TEMP/tflint.zip" | sha256sum -c -
           unzip -q -d "$RUNNER_TEMP/bin" "$RUNNER_TEMP/tflint.zip"
 
-          curl -sSfL -o "$RUNNER_TEMP/bats.tar.gz" https://github.com/bats-core/bats-core/archive/refs/tags/v1.14.0.tar.gz
-          echo "bb537b70b15b732f6d8827dd6578e3d8ce166636ce1f18ea9a074184fcce9177  $RUNNER_TEMP/bats.tar.gz" | sha256sum -c -
-          tar -xzf "$RUNNER_TEMP/bats.tar.gz" -C "$RUNNER_TEMP"
-          "$RUNNER_TEMP/bats-core-1.14.0/install.sh" "$RUNNER_TEMP"
+          curl -sSfL -o "$RUNNER_TEMP/trivy.tar.gz" \
+            https://github.com/aquasecurity/trivy/releases/download/v0.76.1/trivy_0.76.1_Linux-ARM64.tar.gz
+          echo "e174dff2a6dba5e3ae41f8d0537a6324405bd08132497340304c6b20e0f16a1f  $RUNNER_TEMP/trivy.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/trivy.tar.gz" -C "$RUNNER_TEMP/bin" trivy
 
           PIPX_BIN_DIR="$RUNNER_TEMP/bin" pipx install checkov==3.4.2
           echo "$RUNNER_TEMP/bin" >>"$GITHUB_PATH"
+          mkdir -p "$HOME/.terraform.d/plugin-cache"
+          echo "TF_PLUGIN_CACHE_DIR=$HOME/.terraform.d/plugin-cache" >>"$GITHUB_ENV"
       - run: terraform fmt -check -recursive infra
       - name: tflint
         working-directory: infra
@@ -73,6 +133,40 @@ jobs:
           tflint --recursive --config "$(pwd)/.tflint.hcl"
       - run: checkov -d infra --config-file infra/.checkov.yaml --compact --quiet
       - run: bash infra/policies/tests/run.sh
+      # infra/smoke is outside checkov's scope (.checkov.yaml); trivy covers it with its own exceptions.
+      - run: trivy config --exit-code 1 --ignorefile infra/smoke/terraform/.trivyignore infra/smoke/terraform
+      - name: terraform test
+        run: |
+          failed=()
+          for dir in $(find infra -path '*/.terraform' -prune -o -path '*/tests/*.tftest.hcl' -print | sed 's#/tests/[^/]*$##' | sort -u); do
+            echo "::group::$dir"
+            if ! { terraform -chdir="$dir" init -backend=false && terraform -chdir="$dir" test; }; then
+              failed+=("$dir")
+            fi
+            echo "::endgroup::"
+          done
+          if [ "${#failed[@]}" -gt 0 ]; then
+            printf '::error::terraform test failed in %s\n' "${failed[@]}"
+            exit 1
+          fi
+
+  shell:
+    needs: changes
+    if: needs.changes.outputs.shell == 'true'
+    # validate.sh runs linux/arm64 images, natively here.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install bats
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/bats.tar.gz" https://github.com/bats-core/bats-core/archive/refs/tags/v1.14.0.tar.gz
+          echo "bb537b70b15b732f6d8827dd6578e3d8ce166636ce1f18ea9a074184fcce9177  $RUNNER_TEMP/bats.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/bats.tar.gz" -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/bats-core-1.14.0/install.sh" "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/bin" >>"$GITHUB_PATH"
       - name: Script tests
         run: |
           failed=0
@@ -84,37 +178,23 @@ jobs:
           exit "$failed"
       - run: bash infra/host/tests/validate.sh
       - run: bats infra/host/tests
-      - name: List Terraform test directories
-        id: test-dirs
-        run: |
-          dirs="$(find infra -path '*/.terraform' -prune -o -path '*/tests/*.tftest.hcl' -print \
-            | sed 's#/tests/[^/]*$##' | sort -u | jq -Rnc '[inputs]')"
-          echo "dirs=$dirs" >>"$GITHUB_OUTPUT"
 
-  test:
-    needs: checks
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        dir: ${{ fromJSON(needs.checks.outputs.test-dirs) }}
-    env:
-      DIR: ${{ matrix.dir }}
+  adr:
+    needs: changes
+    if: needs.changes.outputs.adr == 'true'
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
-        with:
-          terraform_version: 1.17.1
-          terraform_wrapper: false
-      - run: terraform -chdir="$DIR" init -backend=false
-      - run: terraform -chdir="$DIR" test
+      - run: bash docs/adr/check.test.sh
+      - run: bash docs/adr/check.sh
 
   # The measurement tooling in infra/smoke is its own Cargo workspace, outside ci.yml's.
   smoke:
-    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    needs: changes
+    if: needs.changes.outputs.smoke == 'true'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     steps:
@@ -147,7 +227,10 @@ jobs:
 
   # Staging is planned when a session brings it up, so pull requests and the daily drift check plan prod only.
   plan:
-    if: github.event_name != 'push'
+    needs: changes
+    if: >-
+      !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+      || (github.event_name == 'pull_request' && needs.changes.outputs.prod == 'true'))
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     permissions:
@@ -199,6 +282,7 @@ jobs:
             2) echo "changes=true" >>"$GITHUB_OUTPUT" ;;
             *) exit "$code" ;;
           esac
+          echo "enabled=$(terraform -chdir=infra/envs/prod show -json tfplan | jq -r '.variables.enabled.value')" >>"$GITHUB_OUTPUT"
       - name: Comment the plan
         if: github.event_name == 'pull_request'
         env:
@@ -234,24 +318,24 @@ jobs:
             gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" \
               --body "The scheduled plan of \`infra/envs/prod\` differs from what is deployed: $RUN_URL"
           fi
-      - name: Report expiring secrets
-        if: github.event_name != 'pull_request'
-        run: |
-          enabled="$(terraform -chdir=infra/envs/prod show -json tfplan | jq -r '.variables.enabled.value')"
-          if [ "$enabled" != true ]; then exit 0; fi
-
+      # While prod is disabled its only secret is bootstrap's empty rotator key, which has no expiry to watch.
+      - name: Report expiring secrets in prod
+        if: github.event_name != 'pull_request' && steps.plan.outputs.enabled == 'true'
+        env:
+          STACK: prod
+        run: &report-expiring |
           # expiring-secrets.sh exits 1 when a secret is listed and 2 on bad input, such as a failed CLI call.
           code=0
           aws secretsmanager list-secrets --output json | infra/scripts/expiring-secrets.sh 14 >"$RUNNER_TEMP/expiring.txt" || code=$?
           if [ "$code" -gt 1 ]; then exit "$code"; fi
           if [ "$code" -eq 0 ]; then exit 0; fi
 
-          title="Secrets in prod expire within 14 days"
+          title="Secrets in $STACK expire within 14 days"
           open="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" \
             --json title --jq "map(select(.title == \"$title\")) | length")"
           if [ "$open" -eq 0 ]; then
             {
-              echo "Manual secrets whose \`expires-at\` tag is within 14 days, past, unreadable or missing:"
+              echo "Manual secrets in $STACK whose \`expires-at\` tag is within 14 days, past, unreadable or missing:"
               echo
               echo '```'
               cat "$RUNNER_TEMP/expiring.txt"
@@ -261,11 +345,24 @@ jobs:
             } >"$RUNNER_TEMP/issue.md"
             gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body-file "$RUNNER_TEMP/issue.md"
           fi
+      # Staging keeps its rotator key in bootstrap whether or not a session is up.
+      - if: github.event_name != 'pull_request'
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID_STAGING }}:role/github-terraform-plan
+          aws-region: us-east-1
+      - name: Report expiring secrets in staging
+        if: github.event_name != 'pull_request'
+        env:
+          STACK: staging
+        run: *report-expiring
 
   # The apply role trusts only this workflow file on main (job_workflow_ref), so the apply stays here.
   apply:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [checks, test, smoke]
+    needs: [changes, terraform, shell]
+    if: >-
+      !cancelled() && !contains(needs.*.result, 'failure')
+      && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.prod == 'true'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     permissions:
