@@ -1,0 +1,27 @@
+[package]
+name = "telemetry"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+testing = ["opentelemetry_sdk/testing"]
+
+[dependencies]
+opentelemetry.workspace = true
+opentelemetry-appender-tracing.workspace = true
+opentelemetry-otlp.workspace = true
+opentelemetry_sdk.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tracing-opentelemetry.workspace = true
+tracing-subscriber.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+telemetry = { path = ".", features = ["testing"] }
+tokio.workspace = true
+
+[lints]
+workspace = true
