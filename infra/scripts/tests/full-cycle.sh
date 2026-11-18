@@ -56,6 +56,7 @@ case "$1 $2" in
     fi
     echo '{"DBSnapshots": [{"Status": "available"}]}'
     ;;
+  "sts get-caller-identity") echo "${FAKE_CALLER_ACCOUNT:-333333333333}" ;;
   "iam list-users") if [ -n "${FAKE_USERS:-}" ]; then echo "$FAKE_USERS"; else echo '{"Users": []}'; fi ;;
   "iam list-access-keys") if [ -n "${FAKE_KEYS:-}" ]; then echo "$FAKE_KEYS"; else echo '{"AccessKeyMetadata": []}'; fi ;;
   *) exit 1 ;;
@@ -242,6 +243,53 @@ reset
 baseline "arn:aws:rds:us-east-1:333333333333:snapshot:rds:sereno-staging-2026-11-18-06-03=database"
 run inventory
 expect 1 "a snapshot that still exists is left"
+
+# The cycle refuses credentials of any account but staging before it touches anything.
+reset
+AWS_ACCOUNT_ID_STAGING=333333333333 FAKE_CALLER_ACCOUNT=222222222222 run
+expect 2 "ambient credentials of another account"
+if grep -q 'not the staging account' "$work/stderr"; then report ok; else report no "the account mismatch is named: [$(cat "$work/stderr")]"; fi
+
+reset
+run
+expect 2 "ambient credentials without AWS_ACCOUNT_ID_STAGING"
+if grep -q 'AWS_ACCOUNT_ID_STAGING' "$work/stderr"; then report ok; else report no "the missing account id is named: [$(cat "$work/stderr")]"; fi
+
+reset
+AWS_ACCOUNT_ID_STAGING=333333333333 run
+if ! grep -q 'not the staging account' "$work/stderr"; then report ok; else report no "the staging account's own credentials pass the check"; fi
+
+# A port is closed only when nothing answers: an SSH banner makes curl fail too (HTTP/0.9), but it is open.
+listener="$work/listener.py"
+cat >"$listener" <<'PY'
+import socket, sys
+server = socket.socket()
+server.bind(("127.0.0.1", 0))
+server.listen()
+with open(sys.argv[1], "w") as f:
+    f.write(str(server.getsockname()[1]))
+while True:
+    conn, _ = server.accept()
+    conn.sendall(b"SSH-2.0-OpenSSH_9.6\r\n")
+    conn.close()
+PY
+python3 -I "$listener" "$work/port" &
+listener_pid=$!
+for _ in $(seq 50); do [ -s "$work/port" ] && break; sleep 0.1; done
+reset
+run port-closed 127.0.0.1 "$(cat "$work/port")"
+expect 1 "a port that answers with an SSH banner is open"
+kill "$listener_pid"
+wait "$listener_pid" 2>/dev/null
+
+closed="$(python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')"
+reset
+run port-closed 127.0.0.1 "$closed"
+expect 0 "a port nothing listens on is closed"
+
+reset
+run port-closed 127.0.0.1 http
+expect 2 "port-closed needs a port number"
 
 echo "$passed passed"
 [ "$failed" -eq 0 ]

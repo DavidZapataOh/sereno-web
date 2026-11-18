@@ -5,6 +5,8 @@
 #   full-cycle.sh [--hours <1-8>] [--check-expiry]
 #       One cycle. The session expires in <hours> (1 by default); --check-expiry also moves the host's
 #       expiry to now and waits for its timer to power it off before the destroy.
+#   full-cycle.sh port-closed <host> <port>
+#       Exits 0 when nothing answers on the TCP port, 1 when something does.
 #   full-cycle.sh inventory
 #       Only the final proof: nothing tagged env=staging in us-east-1 or us-east-2 outside bootstrap, the
 #       GitHub OIDC provider and the latency targets (component=smoke); KMS keys pending deletion are listed
@@ -18,12 +20,15 @@
 # that is not down to begin with.
 set -euo pipefail
 
-usage() { echo "usage: $(basename "$0") [--hours <1-8>] [--check-expiry] | inventory" >&2; exit 2; }
+usage() { echo "usage: $(basename "$0") [--hours <1-8>] [--check-expiry] | port-closed <host> <port> | inventory" >&2; exit 2; }
 
 command=cycle hours=1 check_expiry=false
 if [ "${1:-}" = inventory ]; then
   [ $# -eq 1 ] || usage
   command=inventory
+elif [ "${1:-}" = port-closed ]; then
+  [ $# -eq 3 ] && [[ "$3" =~ ^[0-9]+$ ]] || usage
+  command=port-closed probe_host="$2" probe_port="$3"
 else
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -36,6 +41,19 @@ else
       *) usage ;;
     esac
   done
+fi
+
+# port_closed <host> <port>: curl ends with 7 (refused) or 28 (timed out) only when nothing answers. Any other
+# result, an HTTP reply or a banner such as SSH's (which curl rejects as HTTP/0.9), means the port is open.
+port_closed() {
+  local code=0
+  curl -sS --max-time 5 -o /dev/null "http://$1:$2/" 2>/dev/null || code=$?
+  [ "$code" -eq 7 ] || [ "$code" -eq 28 ]
+}
+
+if [ "$command" = port-closed ]; then
+  port_closed "$probe_host" "$probe_port" && exit 0
+  exit 1
 fi
 
 case "${AWS_PROFILE:-}" in
@@ -71,7 +89,7 @@ trap on_exit EXIT
 trap 'exit 130' INT TERM
 
 log() { printf '%s %s\n' "$(date -u +%H:%M:%SZ)" "$*"; }
-die() { log "error: $*" >&2; exit "${2:-1}"; }
+die() { log "error: $1" >&2; exit "${2:-1}"; }
 
 failures=0
 results=()
@@ -179,6 +197,18 @@ if [ "$command" = inventory ]; then
   exit "$code"
 fi
 
+# Every write below goes to the account these credentials reach, so it must be staging's.
+if [ "$local_run" = true ]; then
+  account_id="$(aws organizations list-accounts --output json |
+    jq -r '.Accounts[] | select(.Name == "sereno-staging") | .Id')"
+else
+  account_id="${AWS_ACCOUNT_ID_STAGING:-}"
+  [ -n "$account_id" ] || die "AWS_ACCOUNT_ID_STAGING is not set" 2
+fi
+[[ "$account_id" =~ ^[0-9]{12}$ ]] || die "no staging account id" 2
+caller="$(as_account staging aws sts get-caller-identity --query Account --output text)"
+[ "$caller" = "$account_id" ] || die "the credentials reach account $caller, not the staging account $account_id" 2
+
 for tool in terraform jq curl dig openssl git; do
   command -v "$tool" >/dev/null || die "$tool is not installed" 2
 done
@@ -187,8 +217,6 @@ if [ "$local_run" = true ]; then
   for file in cloudflare-api-token cloudflare-zone-id temporal-admin-api-key sentry-auth-token vercel-api-token; do
     [ -s "$config/$file" ] || die "missing $config/$file" 2
   done
-  account_id="$(aws organizations list-accounts --output json |
-    jq -r '.Accounts[] | select(.Name == "sereno-staging") | .Id')"
   export TF_VAR_assume_role_arn="arn:aws:iam::$account_id:role/OrganizationAccountAccessRole"
   export TF_VAR_cloudflare_zone_id="${TF_VAR_cloudflare_zone_id:-$(<"$config/cloudflare-zone-id")}"
   export TF_VAR_sentry_dsns="${TF_VAR_sentry_dsns:-$(gh variable get SENTRY_DSNS_JSON)}"
@@ -196,9 +224,7 @@ else
   for name in TF_VAR_cloudflare_zone_id TF_VAR_sentry_dsns CLOUDFLARE_API_TOKEN TEMPORAL_CLOUD_API_KEY SENTRY_AUTH_TOKEN VERCEL_API_TOKEN; do
     [ -n "${!name:-}" ] || die "$name is not set" 2
   done
-  account_id="$(aws sts get-caller-identity --query Account --output text)"
 fi
-[[ "$account_id" =~ ^[0-9]{12}$ ]] || die "no staging account id" 2
 export TF_IN_AUTOMATION=true TF_INPUT=false
 state_bucket="sereno-tfstate-$account_id"
 artifacts="sereno-artifacts-$account_id"
@@ -306,8 +332,15 @@ service_account="$(as_account staging aws s3 cp "s3://$state_bucket/staging-temp
   jq -r .outputs.service_account_id.value)"
 [[ "$service_account" =~ ^[0-9a-f]{32}$ ]] || die "no workers' service account in staging-temporal's state" 2
 
+# The apply packages this zip: rebuild it when a commit to its inputs is newer than the file.
 zip="$root/target/lambda/secret-rotation/bootstrap.zip"
-[ -f "$zip" ] || "$scripts/build-lambda.sh" secret-rotation
+zip_inputs=(rust-toolchain.toml Cargo.toml Cargo.lock crates services infra/build infra/scripts/build-lambda.sh)
+[ -z "$(git -C "$root" status --porcelain -- "${zip_inputs[@]}")" ] ||
+  die "the rotation function's sources have uncommitted changes" 2
+changed="$(git -C "$root" log -1 --format=%ct -- "${zip_inputs[@]}")"
+built="$(stat -f %m "$zip" 2>/dev/null || stat -c %Y "$zip" 2>/dev/null || echo 0)"
+[ "$built" -ge "$changed" ] || "$scripts/build-lambda.sh" secret-rotation
+log "rotation function zip sha256 $(shasum -a 256 "$zip" | cut -d' ' -f1)"
 
 # The release is named after the commit it is built from, so its inputs must be committed.
 version="$(git -C "$root" rev-parse HEAD)"
@@ -376,7 +409,6 @@ if systemd-run --quiet --wait --pipe --collect -p DynamicUser=yes \
 else
   echo sandbox_dns=failed
 fi
-echo "certificates_obtained=$(journalctl -b -u caddy --no-pager -o cat | grep -c 'certificate obtained successfully')"
 REMOTE
 on_host 300 "$host_checks" | tee "$work/host-checks"
 host_value() { sed -n "s/^$1=//p" "$work/host-checks"; }
@@ -398,15 +430,17 @@ if grep -q 'Verify return code: 0 (ok)' "$work/tls" && grep -q 'TLSv1.3' "$work/
 else
   fail "TLS: $(grep -E 'Verify return code|Protocol|New, ' "$work/tls" | paste -sd' ' -) $issuer"
 fi
+# Read again now that Caddy has served HTTPS: an issuance during the health check counts too.
+obtained="$(on_host 120 "journalctl -b -u caddy --no-pager -o cat | grep -c 'certificate obtained successfully' || true")"
 if [ "$certificates_saved" = true ]; then
-  if [ "$(host_value certificates_obtained)" = 0 ]; then pass "Caddy restored its certificates, none obtained"; else fail "Caddy obtained $(host_value certificates_obtained) certificates despite the backup"; fi
+  if [ "$obtained" = 0 ]; then pass "Caddy restored its certificates, none obtained"; else fail "Caddy obtained $obtained certificates despite the backup"; fi
 else
-  log "no certificates saved before this session; Caddy obtained $(host_value certificates_obtained)"
+  log "no certificates saved before this session; Caddy obtained $obtained"
 fi
 if on_host 300 sereno-tls-backup; then pass "certificates backed up to s3://$artifacts/caddy/"; else fail "certificate backup"; fi
 
 for port in 80 22; do
-  if curl -sS --max-time 5 -o /dev/null "http://$ip:$port/" 2>/dev/null; then fail "port $port answers on $ip"; else pass "port $port closed on $ip"; fi
+  if port_closed "$ip" "$port"; then pass "port $port closed on $ip"; else fail "port $port answers on $ip"; fi
 done
 resolved="$(dig +short @1.1.1.1 "$domain" A)"
 if [ "$resolved" = "$ip" ]; then pass "$domain resolves to $ip"; else fail "$domain resolves to [$resolved], not $ip"; fi
