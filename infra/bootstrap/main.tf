@@ -194,7 +194,8 @@ module "github_oidc" {
 }
 
 # ReadOnlyAccess reads object, item and log data. The plan role, reachable from any pull request, must
-# not read Caddy's TLS private keys, table items, logs or instance consoles; Terraform's plan needs none.
+# not read Caddy's TLS private keys, table items, logs, Run Command output or instance consoles;
+# neither Terraform's plan nor the staging sweep needs any of them.
 resource "aws_iam_role_policy" "plan_denies" {
   count = local.member ? 1 : 0
 
@@ -220,7 +221,9 @@ resource "aws_iam_role_policy" "plan_denies" {
         Effect = "Deny"
         Action = [
           "logs:GetLogEvents", "logs:FilterLogEvents", "logs:StartQuery", "logs:GetQueryResults",
+          "logs:StartLiveTail", "logs:GetLogObject", "logs:GetLogRecord",
           "rds:DownloadDBLogFilePortion", "rds:DownloadCompleteDBLogFile",
+          "ssm:GetCommandInvocation", "ssm:ListCommandInvocations",
           "ec2:GetConsoleOutput", "ec2:GetConsoleScreenshot",
         ]
         Resource = "*"

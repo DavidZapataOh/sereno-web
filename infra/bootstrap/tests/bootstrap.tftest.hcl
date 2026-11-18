@@ -194,10 +194,12 @@ run "plan_role_cannot_read_data" {
       && length(setsubtract(toset([
         "logs:GetLogEvents", "logs:FilterLogEvents", "logs:StartQuery", "logs:GetQueryResults",
         "rds:DownloadDBLogFilePortion", "rds:DownloadCompleteDBLogFile",
+        "logs:StartLiveTail", "logs:GetLogObject", "logs:GetLogRecord",
+        "ssm:GetCommandInvocation", "ssm:ListCommandInvocations",
         "ec2:GetConsoleOutput", "ec2:GetConsoleScreenshot",
       ]), toset(s.Action))) == 0
     ])
-    error_message = "The plan role may not read log events, database logs or instance consoles."
+    error_message = "The plan role may not read log events, database logs, Run Command output or instance consoles."
   }
 }
 
