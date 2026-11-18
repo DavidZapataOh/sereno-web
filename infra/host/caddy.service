@@ -10,6 +10,9 @@ Requires=network-online.target
 Type=notify
 User=caddy
 Group=caddy
+# Holds the admin socket.
+RuntimeDirectory=caddy
+RuntimeDirectoryMode=0700
 EnvironmentFile=/etc/caddy/env
 ExecStart=/usr/bin/caddy run --environ --config /etc/caddy/Caddyfile
 ExecReload=/usr/bin/caddy reload --config /etc/caddy/Caddyfile --force

@@ -7,6 +7,16 @@ users:
     homedir: /var/lib/caddy
     shell: /usr/sbin/nologin
 
+# The Elastic IP replaces the launch address seconds after boot; waiting for it (bounded) keeps the
+# downloads below off an address that is about to go away.
+bootcmd:
+  - |
+    for _ in $(seq 90); do
+      token="$(curl -fsS -m 2 -X PUT -H 'X-aws-ec2-metadata-token-ttl-seconds: 60' http://169.254.169.254/latest/api/token || true)"
+      [ "$(curl -fsS -m 2 -H "X-aws-ec2-metadata-token: $token" http://169.254.169.254/latest/meta-data/public-ipv4)" = "${public_ip}" ] && break
+      sleep 2
+    done
+
 packages:
   - aws-nitro-enclaves-cli
 
@@ -50,8 +60,10 @@ runcmd:
     set -eu
     curl -fsSL --retry 5 --retry-all-errors -o /tmp/caddy.tar.gz https://github.com/caddyserver/caddy/releases/download/v${caddy_version}/caddy_${caddy_version}_linux_arm64.tar.gz
     echo "${caddy_sha256}  /tmp/caddy.tar.gz" | sha256sum --check --quiet -
-    tar -xzf /tmp/caddy.tar.gz -C /usr/bin caddy
-    rm /tmp/caddy.tar.gz
+    mkdir /tmp/caddy
+    tar -xzf /tmp/caddy.tar.gz -C /tmp/caddy caddy
+    install -o root -g root -m 0755 /tmp/caddy/caddy /usr/bin/caddy
+    rm -r /tmp/caddy /tmp/caddy.tar.gz
     install -d -o caddy -g caddy -m 0750 /var/lib/caddy /var/log/caddy
 %{ if restore_caddy ~}
     aws s3 sync s3://${artifacts_bucket}/caddy/ /var/lib/caddy/.local/share/caddy/ --only-show-errors

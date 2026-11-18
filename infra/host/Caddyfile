@@ -1,7 +1,9 @@
 # Static: every value comes from /etc/caddy/env (https://caddyserver.com/docs/caddyfile/concepts#environment-variables).
 {
 	email {$ACME_EMAIL}
-	admin 127.0.0.1:2019
+	# Only Caddy can open /run/caddy (RuntimeDirectoryMode=0700), so no other local process can change
+	# the config through the admin API.
+	admin unix//run/caddy/admin.sock
 	metrics
 	# Port 80 stays closed (ADR 0011): no redirect listener, and certificates come only through
 	# TLS-ALPN-01 on 443.
@@ -26,4 +28,10 @@
 		output file /var/log/caddy/access.log
 		format json
 	}
+}
+
+# Read-only metrics for the OpenTelemetry Collector, on loopback.
+http://127.0.0.1:2019 {
+	bind 127.0.0.1
+	metrics
 }

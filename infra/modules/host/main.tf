@@ -58,6 +58,7 @@ locals {
     caddy_env          = local.caddy_env
     artifacts_bucket   = var.artifacts_bucket_name
     restore_caddy      = local.staging
+    public_ip          = aws_eip.host.public_ip
     files = {
       "/etc/caddy/Caddyfile"                       = file("${local.host_files}/Caddyfile")
       "/etc/systemd/system/caddy.service"          = file("${local.host_files}/caddy.service")

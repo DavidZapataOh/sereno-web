@@ -15,6 +15,13 @@ ProtectSystem=strict
 NoNewPrivileges=yes
 MemoryMax=768M
 Restart=always
+CapabilityBoundingSet=
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+# AF_VSOCK reaches the enclave; AF_UNIX serves local sockets.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_VSOCK
+SystemCallArchitectures=native
 
 [Install]
 WantedBy=multi-user.target

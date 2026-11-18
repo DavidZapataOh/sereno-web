@@ -21,4 +21,5 @@ docker buildx build \
   --output "type=local,dest=$out" \
   "$root"
 
-(cd "$out" && shasum -a 256 "$package" | tee "$package.sha256")
+if command -v sha256sum >/dev/null; then sha256=(sha256sum); else sha256=(shasum -a 256); fi
+(cd "$out" && "${sha256[@]}" "$package" | tee "$package.sha256")

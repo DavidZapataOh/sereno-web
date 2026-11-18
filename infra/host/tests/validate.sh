@@ -13,6 +13,9 @@ al2023="public.ecr.aws/amazonlinux/amazonlinux:2023.12.20261102.0@sha256:381352c
 
 # HTTP-01 needs port 80, which the security group keeps closed (ADR 0011).
 grep -q disable_http_challenge "$host/Caddyfile"
+# The admin socket's directory is Caddy's alone.
+grep -qx 'RuntimeDirectory=caddy' "$host/caddy.service"
+grep -qx 'RuntimeDirectoryMode=0700' "$host/caddy.service"
 
 caddy() {
   docker run --rm --platform linux/arm64 \
@@ -39,7 +42,13 @@ jq -e '[.. | objects | select(.handler? == "reverse_proxy")]
   and ([.[0].upstreams[].dial] == ["127.0.0.1:8081", "127.0.0.1:8082"])' <<<"$adapted" >/dev/null
 jq -e '[.. | objects | select(.handler? == "log_append")] | any(.key == "upstream" and .value == "{http.reverse_proxy.upstream.hostport}")' <<<"$adapted" >/dev/null
 jq -e '[.. | objects | select(.module? == "acme")] | length > 0 and all(.challenges.http.disabled == true)' <<<"$adapted" >/dev/null
-jq -e '.apps.http.servers | length == 1 and all(.automatic_https.disable_redirects == true and .listen == [":443"])' <<<"$adapted" >/dev/null
+# Only 443 faces the network. The admin API is a unix socket in a directory only Caddy can open, so
+# no other local process can rewrite the config; metrics are read-only on loopback for the Collector.
+jq -e '.apps.http.servers | [.[] | select(.listen != ["127.0.0.1:2019"])]
+  | length == 1 and .[0].listen == [":443"] and .[0].automatic_https.disable_redirects == true' <<<"$adapted" >/dev/null
+jq -e '[.apps.http.servers[] | select(.listen == ["127.0.0.1:2019"]) | [.. | objects | .handler? // empty]]
+  == [["subroute", "metrics"]]' <<<"$adapted" >/dev/null
+jq -e '.admin.listen == "unix//run/caddy/admin.sock"' <<<"$adapted" >/dev/null
 
 # systemd resolves the templates from an instance name and checks that every ExecStart exists.
 docker run --rm --platform linux/arm64 -v "$PWD/$host:/host:ro" "$al2023" bash -euo pipefail -c '
@@ -51,6 +60,11 @@ docker run --rm --platform linux/arm64 -v "$PWD/$host:/host:ro" "$al2023" bash -
   out="$(systemd-analyze verify caddy.service sereno-api@8081.service sereno-worker@a.service 2>&1)" || { echo "$out" >&2; exit 1; }
   # verify exits 0 on warnings; any message about these units is a defect.
   if grep -E "(caddy|sereno-api@|sereno-worker@)" <<<"$out" >&2; then exit 1; fi
+  # The service sandbox, scored offline (0-100, lower is tighter): a dropped hardening directive fails.
+  for unit in sereno-api@8081.service sereno-worker@a.service; do
+    systemd-analyze security --offline=true --threshold=48 "$unit" >/dev/null 2>&1 \
+      || { systemd-analyze security --offline=true "$unit" | tail -1 >&2; exit 1; }
+  done
 '
 
 echo "host files valid (caddy $caddy_version, systemd on AL2023)"

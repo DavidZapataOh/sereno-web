@@ -60,3 +60,41 @@ release_sha256() {
   [ ! -s "$CALLS" ]
   [ "$(readlink "$SERENO_ROOT/api/current")" = v1 ]
 }
+
+@test "a version named like the current link is rejected" {
+  run bash "$script" api current "$(release_sha256)"
+  [ "$status" -eq 2 ]
+
+  run bash "$script" api current.new "$(release_sha256)"
+  [ "$status" -eq 2 ]
+
+  [ ! -s "$CALLS" ]
+  [ "$(readlink "$SERENO_ROOT/api/current")" = v1 ]
+}
+
+@test "an installed version with other bytes is never overwritten" {
+  mkdir -p "$SERENO_ROOT/api/v2"
+  printf '#!/bin/sh\necho other\n' >"$SERENO_ROOT/api/v2/api"
+
+  run bash "$script" api v2 "$(release_sha256)"
+
+  [ "$status" -eq 4 ]
+  grep -qx 'echo other' "$SERENO_ROOT/api/v2/api"
+  [ "$(readlink "$SERENO_ROOT/api/current")" = v1 ]
+  [ "$(grep -c '^systemctl' "$CALLS")" -eq 0 ]
+}
+
+@test "redeploying the same bytes switches back to that version without reinstalling" {
+  run bash "$script" api v2 "$(release_sha256)"
+  [ "$status" -eq 0 ]
+  touch -t 202001010000 "$SERENO_ROOT/api/v1/api"
+  cp "$SERENO_ROOT/api/v1/api" "$RELEASE"
+  sed -i.bak 's#releases/api/v2/api#releases/api/v1/api#' "$BATS_TEST_TMPDIR/bin/aws"
+
+  run bash "$script" api v1 "$(release_sha256)"
+
+  [ "$status" -eq 0 ]
+  [ "$(readlink "$SERENO_ROOT/api/current")" = v1 ]
+  [ "$(grep -c '^systemctl restart sereno-api@8081.service' "$CALLS")" -eq 2 ]
+  [ -z "$(find "$SERENO_ROOT/api/v1/api" -newermt 2021-01-01)" ]
+}

@@ -98,6 +98,11 @@ run "launch_shape" {
   }
 
   assert {
+    condition     = strcontains(aws_instance.host.user_data, "bootcmd:") && strcontains(aws_instance.host.user_data, "meta-data/public-ipv4)\" = \"203.0.113.10\"")
+    error_message = "Before installing anything, cloud-init waits for the Elastic IP so no download runs over the address it replaces."
+  }
+
+  assert {
     condition     = aws_instance.host.user_data_replace_on_change && length(aws_instance.host.user_data) < 16384
     error_message = "A user_data change replaces the host (immutable server), and user_data fits the 16 KB EC2 limit."
   }
@@ -224,6 +229,7 @@ run "contract_files_and_pinned_caddy" {
       strcontains(aws_instance.host.user_data, "https://github.com/caddyserver/caddy/releases/download/v2.11.7/caddy_2.11.7_linux_arm64.tar.gz")
       && strcontains(aws_instance.host.user_data, "d8fc6d179a5d283028a472a5618564f6ad8a86fed513e64f032b3b0b7cc45e42")
       && strcontains(aws_instance.host.user_data, "disable_http_challenge")
+      && strcontains(aws_instance.host.user_data, "install -o root -g root -m 0755 /tmp/caddy/caddy /usr/bin/caddy")
     )
     error_message = "Caddy comes from the pinned GitHub release, checked by SHA-256, with the Caddyfile that disables HTTP-01."
   }
@@ -281,6 +287,19 @@ run "rejects_temporal_rotator_secret" {
     secret_arns = {
       "temporal/api-key"         = "arn:aws:secretsmanager:us-east-1:111111111111:secret:sereno/staging/temporal/api-key-AbCdEf"
       "temporal/rotator-api-key" = "arn:aws:secretsmanager:us-east-1:111111111111:secret:sereno/staging/temporal/rotator-api-key-AbCdEf"
+    }
+  }
+
+  expect_failures = [var.secret_arns]
+}
+
+run "rejects_temporal_admin_secret" {
+  command = plan
+
+  variables {
+    secret_arns = {
+      "temporal/api-key"       = "arn:aws:secretsmanager:us-east-1:111111111111:secret:sereno/staging/temporal/api-key-AbCdEf"
+      "temporal/admin-api-key" = "arn:aws:secretsmanager:us-east-1:111111111111:secret:sereno/staging/temporal/admin-api-key-AbCdEf"
     }
   }
 
