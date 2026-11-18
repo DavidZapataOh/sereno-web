@@ -254,6 +254,14 @@ run "staging_restores_caddy_certificates" {
     condition     = strcontains(aws_instance.host.user_data, "aws s3 sync s3://sereno-artifacts-111111111111/caddy/")
     error_message = "In staging cloud-init restores Caddy's certificates before Caddy starts."
   }
+
+  assert {
+    condition = (
+      strcontains(aws_instance.host.user_data, "path: /usr/local/bin/sereno-tls-backup")
+      && strcontains(aws_instance.host.user_data, "aws s3 sync \"$data/\" \"s3://$ARTIFACTS_BUCKET/caddy/\"")
+    )
+    error_message = "In staging the host carries sereno-tls-backup, which copies Caddy's certificates back to artifacts/caddy/."
+  }
 }
 
 run "prod_keeps_certificates_on_the_host" {
@@ -270,6 +278,11 @@ run "prod_keeps_certificates_on_the_host" {
   }
 
   assert {
+    condition     = !strcontains(aws_instance.host.user_data, "sereno-tls-backup")
+    error_message = "Prod has no certificate backup script."
+  }
+
+  assert {
     condition = toset(flatten([
       for s in jsondecode(aws_iam_role_policy.host.policy).Statement : s.Resource if contains(flatten([s.Action]), "s3:GetObject")
       ])) == toset([
@@ -278,6 +291,67 @@ run "prod_keeps_certificates_on_the_host" {
     ])
     error_message = "The host reads documents and releases only."
   }
+}
+
+run "expiry_backstop_off_by_default" {
+  command = plan
+
+  assert {
+    condition     = aws_instance.host.metadata_options[0].instance_metadata_tags == "disabled"
+    error_message = "Without the backstop the host does not expose its tags in instance metadata."
+  }
+
+  assert {
+    condition     = !strcontains(aws_instance.host.user_data, "sereno-expiry")
+    error_message = "Without the backstop the host has no expiry timer."
+  }
+}
+
+run "staging_stops_at_expiry" {
+  command = plan
+
+  variables {
+    stop_at_expiry = true
+  }
+
+  assert {
+    condition     = aws_instance.host.metadata_options[0].instance_metadata_tags == "enabled"
+    error_message = "The expiry timer reads the sereno:expires-at tag from instance metadata."
+  }
+
+  assert {
+    condition     = aws_instance.host.instance_initiated_shutdown_behavior == "stop"
+    error_message = "Powering off from the host stops the instance; the next down destroys it."
+  }
+
+  assert {
+    condition = alltrue([for line in [
+      "path: /usr/local/bin/sereno-expiry",
+      "meta-data/tags/instance/sereno:expires-at",
+      "path: /etc/systemd/system/sereno-expiry.service",
+      "path: /etc/systemd/system/sereno-expiry.timer",
+      "OnUnitActiveSec=5min",
+      "systemctl enable --now sereno-expiry.timer",
+    ] : strcontains(aws_instance.host.user_data, line)])
+    error_message = "cloud-init installs the expiry script and starts its five-minute timer."
+  }
+
+  assert {
+    condition     = length(aws_instance.host.user_data) < 16384
+    error_message = "user_data with the backstop still fits the 16 KB EC2 limit."
+  }
+}
+
+run "prod_never_stops_itself" {
+  command = plan
+
+  variables {
+    env            = "prod"
+    stack          = "prod"
+    stop_at_expiry = true
+  }
+
+  expect_failures = [var.stop_at_expiry]
 }
 
 run "rejects_temporal_rotator_secret" {

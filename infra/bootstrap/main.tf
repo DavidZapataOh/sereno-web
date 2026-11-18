@@ -13,7 +13,12 @@ locals {
   repository = "DavidZapataOh@37819456/sereno-web@1460251128"
 
   # Without GitHub environments (not available for private repositories on the Free plan),
-  # apply is bound to the infra workflow on main and plan also runs on pull requests.
+  # apply is bound to the infra workflow on main and plan also runs on pull requests. In staging,
+  # the staging workflow on main also applies: it brings sessions up and down.
+  apply_workflows = concat(
+    [".github/workflows/infra.yml@refs/heads/main"],
+    var.env == "staging" ? [".github/workflows/staging.yml@refs/heads/main"] : [],
+  )
   ci_roles = local.member ? {
     github-terraform-plan = {
       subjects     = ["pull_request", "ref:refs/heads/main"]
@@ -23,7 +28,7 @@ locals {
     }
     github-terraform-apply = {
       subjects     = ["ref:refs/heads/main"]
-      workflows    = [".github/workflows/infra.yml@refs/heads/main"]
+      workflows    = local.apply_workflows
       policy_arns  = ["arn:aws:iam::aws:policy/AdministratorAccess"]
       state_access = "write"
     }

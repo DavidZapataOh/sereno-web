@@ -50,10 +50,12 @@ write_files:
     content: |
       ${indent(6, chomp(content))}
 %{ endfor ~}
-  - path: /usr/local/bin/sereno-deploy
+%{ for path, content in scripts ~}
+  - path: ${path}
     permissions: "0755"
     content: |
-      ${indent(6, chomp(deploy_script))}
+      ${indent(6, chomp(content))}
+%{ endfor ~}
 
 runcmd:
   - |
@@ -71,3 +73,6 @@ runcmd:
 %{ endif ~}
     systemctl daemon-reload
     systemctl enable --now nitro-enclaves-allocator.service caddy.service sereno-api@8081.service
+%{ if stop_at_expiry ~}
+    systemctl enable --now sereno-expiry.timer
+%{ endif ~}

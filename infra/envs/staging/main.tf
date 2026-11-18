@@ -147,3 +147,8 @@ output "api_url" {
   description = "Public URL of the staging API; null while disabled."
   value       = module.platform.api_url
 }
+
+output "host_instance_id" {
+  description = "Instance id of the staging host, where session tooling runs SSM commands; null while disabled."
+  value       = module.platform.host_instance_id
+}

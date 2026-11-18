@@ -53,13 +53,15 @@ jq -e '.admin.listen == "unix//run/caddy/admin.sock"' <<<"$adapted" >/dev/null
 # systemd resolves the templates from an instance name and checks that every ExecStart exists.
 docker run --rm --platform linux/arm64 -v "$PWD/$host:/host:ro" "$al2023" bash -euo pipefail -c '
   dnf install -y -q --setopt=install_weak_deps=False systemd >/dev/null
-  install -m 0644 /host/caddy.service /host/sereno-api@.service /host/sereno-worker@.service /etc/systemd/system/
-  for bin in /usr/bin/caddy /opt/sereno/api/current/api /opt/sereno/worker/current/worker; do
+  install -m 0644 /host/caddy.service /host/sereno-api@.service /host/sereno-worker@.service \
+    /host/sereno-expiry.service /host/sereno-expiry.timer /etc/systemd/system/
+  for bin in /usr/bin/caddy /opt/sereno/api/current/api /opt/sereno/worker/current/worker /usr/local/bin/sereno-expiry; do
     install -D -m 0755 /dev/null "$bin"
   done
-  out="$(systemd-analyze verify caddy.service sereno-api@8081.service sereno-worker@a.service 2>&1)" || { echo "$out" >&2; exit 1; }
+  out="$(systemd-analyze verify caddy.service sereno-api@8081.service sereno-worker@a.service \
+    sereno-expiry.service sereno-expiry.timer 2>&1)" || { echo "$out" >&2; exit 1; }
   # verify exits 0 on warnings; any message about these units is a defect.
-  if grep -E "(caddy|sereno-api@|sereno-worker@)" <<<"$out" >&2; then exit 1; fi
+  if grep -E "(caddy|sereno-api@|sereno-worker@|sereno-expiry)" <<<"$out" >&2; then exit 1; fi
   # The service sandbox, scored offline (0-100, lower is tighter): a dropped hardening directive fails.
   for unit in sereno-api@8081.service sereno-worker@a.service; do
     systemd-analyze security --offline=true --threshold=48 "$unit" >/dev/null 2>&1 \

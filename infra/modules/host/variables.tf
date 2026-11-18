@@ -8,6 +8,17 @@ variable "env" {
   }
 }
 
+variable "stop_at_expiry" {
+  description = "Staging only: a timer on the host powers it off (the instance stops) once its sereno:expires-at tag has passed, read through instance metadata tags. The backstop for a session the scheduled sweep does not end."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.stop_at_expiry || var.env == "staging"
+    error_message = "Only staging stops at an expiry; prod never stops itself."
+  }
+}
+
 variable "stack" {
   description = "Stack name used in resource names."
   type        = string

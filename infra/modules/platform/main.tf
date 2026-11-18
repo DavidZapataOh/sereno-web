@@ -145,6 +145,7 @@ module "host" {
 
   env                   = var.env
   stack                 = local.stack
+  stop_at_expiry        = !local.is_prod
   service_env           = local.service_env
   subnet_id             = module.network[0].public_subnet_id
   security_group_id     = module.network[0].host_security_group_id

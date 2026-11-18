@@ -246,8 +246,8 @@ run "disabled_creates_nothing" {
   }
 
   assert {
-    condition     = length(output.contract) == 0 && output.api_url == null
-    error_message = "A disabled stack publishes no contract and no API."
+    condition     = length(output.contract) == 0 && output.api_url == null && output.host_instance_id == null
+    error_message = "A disabled stack publishes no contract, no API and no host."
   }
 }
 

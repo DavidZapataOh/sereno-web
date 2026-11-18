@@ -58,14 +58,25 @@ locals {
     caddy_env          = local.caddy_env
     artifacts_bucket   = var.artifacts_bucket_name
     restore_caddy      = local.staging
+    stop_at_expiry     = var.stop_at_expiry
     public_ip          = aws_eip.host.public_ip
-    files = {
-      "/etc/caddy/Caddyfile"                       = file("${local.host_files}/Caddyfile")
-      "/etc/systemd/system/caddy.service"          = file("${local.host_files}/caddy.service")
-      "/etc/systemd/system/sereno-api@.service"    = file("${local.host_files}/sereno-api@.service")
-      "/etc/systemd/system/sereno-worker@.service" = file("${local.host_files}/sereno-worker@.service")
-    }
-    deploy_script = file("${local.host_files}/sereno-deploy.sh")
+    files = merge(
+      {
+        "/etc/caddy/Caddyfile"                       = file("${local.host_files}/Caddyfile")
+        "/etc/systemd/system/caddy.service"          = file("${local.host_files}/caddy.service")
+        "/etc/systemd/system/sereno-api@.service"    = file("${local.host_files}/sereno-api@.service")
+        "/etc/systemd/system/sereno-worker@.service" = file("${local.host_files}/sereno-worker@.service")
+      },
+      var.stop_at_expiry ? {
+        "/etc/systemd/system/sereno-expiry.service" = file("${local.host_files}/sereno-expiry.service")
+        "/etc/systemd/system/sereno-expiry.timer"   = file("${local.host_files}/sereno-expiry.timer")
+      } : {},
+    )
+    scripts = merge(
+      { "/usr/local/bin/sereno-deploy" = file("${local.host_files}/sereno-deploy.sh") },
+      local.staging ? { "/usr/local/bin/sereno-tls-backup" = file("${local.host_files}/sereno-tls-backup.sh") } : {},
+      var.stop_at_expiry ? { "/usr/local/bin/sereno-expiry" = file("${local.host_files}/sereno-expiry.sh") } : {},
+    )
   })
 }
 
@@ -180,7 +191,12 @@ resource "aws_instance" "host" {
     http_endpoint               = "enabled"
     http_tokens                 = "required"
     http_put_response_hop_limit = 1
+    # https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/work-with-tags-in-IMDS.html
+    instance_metadata_tags = var.stop_at_expiry ? "enabled" : "disabled"
   }
+
+  # A power-off from the host (the expiry timer) stops the instance; only Terraform terminates it.
+  instance_initiated_shutdown_behavior = "stop"
 
   maintenance_options {
     auto_recovery = "default"

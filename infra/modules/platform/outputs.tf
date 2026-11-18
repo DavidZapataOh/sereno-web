@@ -8,6 +8,11 @@ output "api_url" {
   value       = var.enabled ? "https://${module.dns[0].api_domain}" : null
 }
 
+output "host_instance_id" {
+  description = "Instance id of the stack's host, the target of SSM commands; null while disabled."
+  value       = one(module.host[*].instance_id)
+}
+
 output "sentry_dsns" {
   description = "Public DSN of each Sentry project (api, worker, web). Staging takes prod's as its sentry_dsns."
   value       = local.sentry_dsns

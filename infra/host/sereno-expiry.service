@@ -1,0 +1,9 @@
+# Staging only: stops the host once its session has expired (/usr/local/bin/sereno-expiry).
+[Unit]
+Description=Stop the staging host once its session has expired
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/sereno-expiry

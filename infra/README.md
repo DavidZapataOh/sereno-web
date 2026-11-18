@@ -20,7 +20,7 @@ Terraform for Sereno's AWS accounts. Region `us-east-1`; Terraform `1.17.1`.
 
 - `sereno-tfstate-<account_id>`: Terraform state of every root in the account. Versioned, SSE-S3, TLS only, public access blocked, and denied to every principal except the founder (`OrganizationAccountAccessRole` in member accounts, the applying user in management) and the two CI roles. Locking uses the S3 lock file (`use_lockfile`), so there is no lock table.
 - In staging and prod only:
-  - GitHub's OIDC provider and two roles. `github-terraform-plan` (`ReadOnlyAccess`; reads the state and writes only `*.tflock`; denied Caddy's certificates under `caddy/` and DynamoDB items) trusts pull requests and `main`. `github-terraform-apply` (`AdministratorAccess`; reads and writes the state) trusts only `.github/workflows/infra.yml` running on `main` (`sub` and `job_workflow_ref`).
+  - GitHub's OIDC provider and two roles. `github-terraform-plan` (`ReadOnlyAccess`; reads the state and writes only `*.tflock`; denied Caddy's certificates under `caddy/` and DynamoDB items) trusts pull requests and `main`. `github-terraform-apply` (`AdministratorAccess`; reads and writes the state) trusts only `.github/workflows/infra.yml` running on `main` (`sub` and `job_workflow_ref`), and in staging also `.github/workflows/staging.yml` on `main`, which brings sessions up and down.
   - `sereno-artifacts-<account_id>`: releases (`releases/`) and staging's Caddy certificates (`caddy/`). Same hardening as the state bucket; it outlives staging sessions.
   - The empty secret `sereno/<stack>/temporal/rotator-api-key` (see below).
 
@@ -121,6 +121,26 @@ tf plan -out=tfplan
 tf show -json tfplan | infra/scripts/guard-destructive.sh -
 tf apply tfplan
 ```
+
+## Staging sessions
+
+After that first run, staging comes up only when someone needs it, from the `staging` workflow on `main` (Actions, Run workflow, or `gh workflow run staging.yml -f action=up -f hours=4`):
+
+- `up` (`hours` 1-8, 4 by default) checks the month's budget of 40 hours, opens a session in the ledger, applies `envs/staging`, tags the host with `sereno:expires-at`, deploys the latest API release with `sereno-deploy` over SSM, waits for `https://api.staging.sereno.finance/healthz` and backs up Caddy's certificates. Past the budget it runs only with a `reason`, which the ledger keeps. Running `up` on a live staging restarts its clock.
+- `down` backs up the certificates if the host still answers, destroys `envs/staging` and closes the session. Each step tolerates what is already gone.
+- Every hour, the sweep runs `down` on a session past its expiry, and opens an issue titled "Staging sweep failed" when it cannot. On the host, a timer (`sereno-expiry`) reads the same tag every five minutes and, once it has passed, backs up the certificates and powers off: the instance stops, which ends its compute charge even when the sweep cannot run (for instance, without Actions minutes). The database, keys and address keep billing until `down`.
+
+The ledger is `s3://sereno-tfstate-<staging_account_id>/staging/ledger.jsonl`, one session per line (`up`, `down`, `expires`, `reason`); every write is conditional on the version read, so concurrent runs never lose a line. To see it and the month's hours:
+
+```sh
+export AWS_PROFILE=sereno AWS_REGION=us-east-1
+ledger="$(mktemp)"
+infra/scripts/in-account.sh staging -- infra/scripts/staging-ledger.sh show sereno-tfstate-<staging_account_id> >"$ledger"
+infra/scripts/staging-hours.sh "$ledger" "$(date -u +%Y-%m)"
+rm "$ledger"
+```
+
+The latest API release is the newest `s3://sereno-artifacts-<account_id>/releases/api/<version>/api`, with its SHA-256 in `api.sha256` beside it (the two files `infra/host/build-release.sh api` writes). Caddy's certificates live under `caddy/` in the same bucket; a new staging host restores them before Caddy starts, so sessions do not ask Let's Encrypt again.
 
 `guard-destructive.sh` (a plan file, or `-` for stdin) exits 1 and lists the addresses when the plan deletes or replaces a database, KMS key or replica, DynamoDB table, S3 bucket, Elastic IP, Secrets Manager secret, Sentry project, or Temporal namespace or service account; it also fails on input that is not a plan. Run it before every prod apply and stop when it fails: changing such a resource on purpose is a reviewed migration, not a routine apply.
 

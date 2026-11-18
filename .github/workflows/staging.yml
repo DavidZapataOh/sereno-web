@@ -1,0 +1,272 @@
+name: staging
+
+# Staging runs only while someone needs it: `up` brings it up for 1 to 8 hours and `down` destroys it.
+# The hourly sweep takes down a session past its expiry; on the host, a timer stops the instance at the
+# same expiry when the sweep cannot run. Sessions are logged in s3://<state bucket>/staging/ledger.jsonl
+# against a budget of 40 hours a month (infra/scripts/staging-hours.sh).
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Bring staging up or take it down
+        type: choice
+        options: [up, down]
+        required: true
+      hours:
+        description: "up: hours until the session expires (1-8)"
+        type: number
+        default: 4
+      reason:
+        description: "up: why, required when the session passes the 40-hour monthly budget"
+        type: string
+  schedule:
+    - cron: "41 * * * *"
+
+# Manual runs queue in one group and never cancel, so a down waits for the up in progress. The sweep
+# queues in its own: GitHub replaces a pending run when another joins its group, and an hourly sweep
+# must never replace a pending manual one. Terraform waits for the state lock in either case.
+concurrency:
+  group: ${{ github.event_name == 'schedule' && 'staging-sweep' || 'staging' }}
+  cancel-in-progress: false
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+  STATE_BUCKET: sereno-tfstate-${{ vars.AWS_ACCOUNT_ID_STAGING }}
+  ARTIFACTS_BUCKET: sereno-artifacts-${{ vars.AWS_ACCOUNT_ID_STAGING }}
+
+jobs:
+  # Reads only: the plan role, on the smallest runner, once an hour.
+  sweep:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      expired: ${{ steps.status.outputs.expired }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: infra/scripts
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID_STAGING }}:role/github-terraform-plan
+          aws-region: us-east-1
+      - name: Check the session's expiry
+        id: status
+        run: |
+          status="$(infra/scripts/staging-status.sh "$STATE_BUCKET")"
+          echo "staging: $status"
+          echo "expired=$([[ "$status" == expired* ]] && echo true || echo false)" >>"$GITHUB_OUTPUT"
+
+  up:
+    if: github.event_name == 'workflow_dispatch' && inputs.action == 'up'
+    # arm64 like the host and the Lambda, which the staging root packages.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      HOURS: ${{ inputs.hours }}
+      REASON: ${{ inputs.reason }}
+    steps:
+      - name: Check the inputs
+        run: &check-inputs |
+          # The apply role trusts this workflow on main only.
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::Staging runs from main only."; exit 1; }
+          [[ "${HOURS:-4}" =~ ^[1-8]$ ]] || { echo "::error::hours must be a whole number from 1 to 8."; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID_STAGING }}:role/github-terraform-apply
+          aws-region: us-east-1
+      - name: Check the hour budget
+        run: |
+          infra/scripts/staging-ledger.sh show "$STATE_BUCKET" >"$RUNNER_TEMP/ledger.jsonl"
+          code=0
+          used="$(infra/scripts/staging-hours.sh "$RUNNER_TEMP/ledger.jsonl" "$(date -u +%Y-%m)" "$HOURS")" || code=$?
+          case "$code" in
+            0) echo "Staging used ${used} of 40 hours this month; this session adds up to ${HOURS}." ;;
+            1)
+              if [ -z "$REASON" ]; then
+                echo "::error::Staging used ${used} of 40 hours this month and ${HOURS} more pass the budget. Run again with a reason."
+                exit 1
+              fi
+              echo "::warning::Staging passes its 40-hour budget (${used} used, ${HOURS} more): ${REASON}"
+              ;;
+            *) exit "$code" ;;
+          esac
+      # The build is deterministic, so a zip cached for the same inputs is the zip a build would give.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: lambda
+        with:
+          path: target/lambda/secret-rotation
+          key: lambda-secret-rotation-${{ hashFiles('rust-toolchain.toml', 'Cargo.toml', 'Cargo.lock', 'crates/**', 'services/**', 'infra/build/**', 'infra/scripts/build-lambda.sh') }}
+      - if: steps.lambda.outputs.cache-hit != 'true'
+        run: infra/scripts/build-lambda.sh secret-rotation
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.1
+          terraform_wrapper: false
+      # Opened before the apply: hours count from the first resource, and until the host carries its tag
+      # the sweep reads the expiry from here.
+      - name: Open the session
+        id: session
+        run: |
+          expires="$(infra/scripts/staging-ledger.sh open "$STATE_BUCKET" "$HOURS" "$REASON")"
+          echo "expires=$expires" >>"$GITHUB_OUTPUT"
+      - run: terraform -chdir=infra/envs/staging init -backend-config="bucket=$STATE_BUCKET"
+      - name: Apply
+        env: &terraform-env
+          TF_VAR_cloudflare_zone_id: ${{ vars.CLOUDFLARE_ZONE_ID }}
+          TF_VAR_sentry_dsns: ${{ vars.SENTRY_DSNS_JSON }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          TEMPORAL_CLOUD_API_KEY: ${{ secrets.TEMPORAL_CLOUD_API_KEY }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          VERCEL_API_TOKEN: ${{ secrets.VERCEL_API_TOKEN }}
+        run: terraform -chdir=infra/envs/staging apply -auto-approve -lock-timeout=30m
+      - name: Tag the host with its expiry
+        id: host
+        env:
+          EXPIRES: ${{ steps.session.outputs.expires }}
+        run: |
+          id="$(terraform -chdir=infra/envs/staging output -raw host_instance_id)"
+          echo "id=$id" >>"$GITHUB_OUTPUT"
+          aws ec2 create-tags --resources "$id" --tags "Key=sereno:expires-at,Value=$EXPIRES"
+          # A host the expiry timer stopped in an earlier session starts again, now with the new expiry.
+          if [ "$(aws ec2 describe-instances --instance-ids "$id" --query 'Reservations[0].Instances[0].State.Name' --output text)" = stopped ]; then
+            aws ec2 start-instances --instance-ids "$id" >/dev/null
+            aws ec2 wait instance-running --instance-ids "$id"
+          fi
+      # The latest release is the newest releases/api/<version>/api, next to its api.sha256 (build-release.sh).
+      - name: Deploy the latest API release
+        id: deploy
+        env:
+          HOST: ${{ steps.host.outputs.id }}
+        run: |
+          key="$(aws s3api list-objects-v2 --bucket "$ARTIFACTS_BUCKET" --prefix releases/api/ \
+            --query "sort_by(Contents[?ends_with(Key, '/api')] || \`[]\`, &LastModified)[-1].Key" --output text)"
+          if ! [[ "$key" =~ ^releases/api/([0-9A-Za-z][0-9A-Za-z._-]*)/api$ ]]; then
+            echo "::error::No API release under s3://$ARTIFACTS_BUCKET/releases/api/ (found: $key)."
+            exit 1
+          fi
+          version="${BASH_REMATCH[1]}"
+          sha256="$(aws s3 cp "s3://$ARTIFACTS_BUCKET/releases/api/$version/api.sha256" - | cut -d' ' -f1)"
+          [[ "$sha256" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::releases/api/$version/api.sha256 holds no SHA-256."; exit 1; }
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+          # cloud-init installs sereno-deploy and Caddy; its exit status is left to the deploy and health check.
+          infra/scripts/ssm-run.sh "$HOST" 1200 "cloud-init status --wait >/dev/null || true; sereno-deploy api $version $sha256"
+      - name: Check the API
+        run: curl -fsS --retry 20 --retry-all-errors --retry-delay 15 https://api.staging.sereno.finance/healthz
+      # Answering over HTTPS means Caddy holds its certificate: keep it for the next session.
+      - name: Back up the certificates
+        env:
+          HOST: ${{ steps.host.outputs.id }}
+        run: infra/scripts/ssm-run.sh "$HOST" 300 sereno-tls-backup || echo "::warning::Caddy's certificates were not backed up; the next session asks Let's Encrypt again."
+      - name: Summary
+        env:
+          EXPIRES: ${{ steps.session.outputs.expires }}
+          VERSION: ${{ steps.deploy.outputs.version }}
+        run: echo "Staging is up with api ${VERSION} until ${EXPIRES} UTC." >>"$GITHUB_STEP_SUMMARY"
+
+  down:
+    needs: sweep
+    if: >-
+      !cancelled() && ((github.event_name == 'workflow_dispatch' && inputs.action == 'down')
+      || needs.sweep.outputs.expired == 'true')
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check the inputs
+        run: *check-inputs
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID_STAGING }}:role/github-terraform-apply
+          aws-region: us-east-1
+      # The sweep checked before this job waited for its runner; an up may have run since.
+      - name: Confirm the session expired
+        id: confirm
+        if: github.event_name == 'schedule'
+        run: |
+          status="$(infra/scripts/staging-status.sh "$STATE_BUCKET")"
+          echo "staging: $status"
+          echo "expired=$([[ "$status" == expired* ]] && echo true || echo false)" >>"$GITHUB_OUTPUT"
+      # Destroy evaluates the whole configuration, which hashes the rotation function's zip.
+      - if: steps.confirm.outputs.expired != 'false'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: lambda
+        with:
+          path: target/lambda/secret-rotation
+          key: lambda-secret-rotation-${{ hashFiles('rust-toolchain.toml', 'Cargo.toml', 'Cargo.lock', 'crates/**', 'services/**', 'infra/build/**', 'infra/scripts/build-lambda.sh') }}
+      - if: steps.confirm.outputs.expired != 'false' && steps.lambda.outputs.cache-hit != 'true'
+        run: infra/scripts/build-lambda.sh secret-rotation
+      - if: steps.confirm.outputs.expired != 'false'
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.1
+          terraform_wrapper: false
+      - if: steps.confirm.outputs.expired != 'false'
+        run: terraform -chdir=infra/envs/staging init -backend-config="bucket=$STATE_BUCKET"
+      # Best effort: a host that is gone or stopped (by its expiry timer, which backs up first) is skipped.
+      - name: Back up the certificates
+        if: steps.confirm.outputs.expired != 'false'
+        run: |
+          host="$(terraform -chdir=infra/envs/staging output -json | jq -r '.host_instance_id.value // empty')"
+          if [ -z "$host" ]; then
+            echo "No host in the state; nothing to back up."
+            exit 0
+          fi
+          code=0
+          infra/scripts/ssm-run.sh "$host" 300 sereno-tls-backup || code=$?
+          case "$code" in
+            0) ;;
+            3) echo "The host cannot run commands; its certificates were backed up when the session came up." ;;
+            *) echo "::warning::Caddy's certificates were not backed up; the next session may ask Let's Encrypt again." ;;
+          esac
+      - name: Destroy
+        if: steps.confirm.outputs.expired != 'false'
+        env: *terraform-env
+        run: terraform -chdir=infra/envs/staging destroy -auto-approve -lock-timeout=30m
+      - name: Close the session
+        if: steps.confirm.outputs.expired != 'false'
+        run: infra/scripts/staging-ledger.sh close "$STATE_BUCKET"
+
+  # Staging left running bills by the hour, so a sweep that could not take it down needs a person.
+  report:
+    needs: [sweep, down]
+    if: always() && github.event_name == 'schedule' && contains(needs.*.result, 'failure')
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Open an issue
+        run: |
+          title="Staging sweep failed"
+          open="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" \
+            --json title --jq "map(select(.title == \"$title\")) | length")"
+          if [ "$open" -eq 0 ]; then
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" \
+              --body "The hourly sweep could not check or take down an expired staging session, which keeps billing until someone runs \`down\` (workflow \`staging\`). The host stops itself at its expiry, but the database, keys and address remain. Run: $RUN_URL"
+          fi

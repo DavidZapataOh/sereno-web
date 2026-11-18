@@ -135,6 +135,28 @@ run "prod_apply_only_from_main" {
   }
 }
 
+# Staging sessions run in .github/workflows/staging.yml, which applies and destroys only staging.
+run "staging_apply_role_also_trusts_the_staging_workflow" {
+  command = plan
+
+  variables {
+    env = "staging"
+  }
+
+  assert {
+    condition     = module.github_oidc[0].role_subjects["github-terraform-apply"] == ["repo:DavidZapataOh@37819456/sereno-web@1460251128:ref:refs/heads/main"]
+    error_message = "The staging apply role trusts only workflows on main."
+  }
+
+  assert {
+    condition = toset(module.github_oidc[0].role_workflows["github-terraform-apply"]) == toset([
+      "DavidZapataOh/sereno-web/.github/workflows/infra.yml@refs/heads/main",
+      "DavidZapataOh/sereno-web/.github/workflows/staging.yml@refs/heads/main",
+    ])
+    error_message = "The staging apply role trusts the infra and staging workflows on main, and no other."
+  }
+}
+
 run "plan_role_cannot_read_certificates_or_items" {
   command = plan
 
