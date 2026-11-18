@@ -72,3 +72,24 @@ async fn init_with_unreachable_collector_never_blocks() {
     }
     assert!(start.elapsed() < Duration::from_millis(500));
 }
+
+#[test]
+fn temporal_sdk_spans_stay_out_of_traces_and_its_events_reach_logs() {
+    let t = telemetry::init_for_test(config("worker", Environment::Local));
+
+    tracing::info_span!(target: "temporalio_sdk::workflow_future", "RunWorkflow").in_scope(|| {
+        tracing::warn!(target: "temporalio_sdk_core::worker", "sdk warning");
+    });
+    tracing::info_span!("probe").in_scope(|| {});
+    t.flush();
+
+    let spans = t.spans.get_finished_spans().unwrap();
+    let names: Vec<_> = spans.iter().map(|span| span.name.as_ref()).collect();
+    assert_eq!(names, ["probe"]);
+    let logs = t.logs.get_emitted_logs().unwrap();
+    assert!(
+        logs.iter()
+            .any(|log| log.record.body() == Some(&AnyValue::from("sdk warning"))),
+        "{logs:#?}"
+    );
+}

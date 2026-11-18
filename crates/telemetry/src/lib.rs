@@ -7,6 +7,8 @@ pub mod db;
 pub mod http;
 mod init;
 pub mod metrics;
+#[cfg(feature = "temporal")]
+pub mod temporal;
 mod user_hash;
 
 pub use init::{Environment, TelemetryConfig, TelemetryError, TelemetryGuard, init};

@@ -5,6 +5,7 @@ all-features = true
 yanked = "deny"
 ignore = [
   { id = "RUSTSEC-2026-0440", reason = "astral-tokio-tar is unmaintained with no fix; dev-only via testcontainers, which tars our own files for copy-to-container and reads one file back only on an explicit copy-from-container, never unpacking untrusted archives" },
+  { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained with no known vulnerability; reached only through the Temporal SDK (prost-wkt, protobuf Timestamp serde), which has no chrono-free release; drop when the SDK replaces prost-wkt" },
 ]
 
 [licenses]
