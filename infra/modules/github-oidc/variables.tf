@@ -1,0 +1,42 @@
+variable "repository" {
+  description = "Repository as it appears in the OIDC sub claim. The repository uses immutable subject claims, so this is owner@owner_id/name@repository_id (GET /repos/{owner}/{repo}/actions/oidc/customization/sub returns it as sub_claim_prefix)."
+  type        = string
+
+  # https://docs.github.com/en/actions/reference/security/oidc#immutable-subject-claims
+  validation {
+    condition     = can(regex("^[A-Za-z0-9-]+@[0-9]+/[A-Za-z0-9._-]+@[0-9]+$", var.repository))
+    error_message = "repository must be owner@owner_id/name@repository_id."
+  }
+}
+
+variable "roles" {
+  description = "CI roles by name: OIDC subjects after repo:<repository>: (exact, no wildcards), managed policies, and state access (read: read the state and write only lock files; write: read and write the state)."
+  type = map(object({
+    subjects     = list(string)
+    policy_arns  = list(string)
+    state_access = string
+  }))
+
+  validation {
+    condition = alltrue([
+      for role in values(var.roles) :
+      length(role.subjects) > 0 && alltrue([for s in role.subjects : length(regexall("[*?]", s)) == 0 && s != ""])
+    ])
+    error_message = "Each role needs at least one subject, and subjects are exact: no * or ? wildcards."
+  }
+
+  validation {
+    condition     = alltrue([for role in values(var.roles) : contains(["read", "write"], role.state_access)])
+    error_message = "state_access must be read or write."
+  }
+}
+
+variable "state_bucket_arn" {
+  description = "ARN of the Terraform state bucket of the account."
+  type        = string
+
+  validation {
+    condition     = startswith(var.state_bucket_arn, "arn:aws:s3:::")
+    error_message = "state_bucket_arn must be an S3 bucket ARN."
+  }
+}

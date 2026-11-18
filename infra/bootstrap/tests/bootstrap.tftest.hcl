@@ -1,0 +1,217 @@
+# Each run sets env itself, so the file passes under any of the three tfvars.
+mock_provider "aws" {
+  override_during = plan
+
+  mock_data "aws_caller_identity" {
+    defaults = {
+      account_id = "111111111111"
+      arn        = "arn:aws:iam::111111111111:user/founder"
+    }
+  }
+
+  mock_data "aws_iam_session_context" {
+    defaults = {
+      issuer_arn = "arn:aws:iam::111111111111:user/founder"
+    }
+  }
+
+  mock_resource "aws_iam_openid_connect_provider" {
+    defaults = {
+      arn = "arn:aws:iam::111111111111:oidc-provider/token.actions.githubusercontent.com"
+    }
+  }
+
+  mock_resource "aws_iam_role" {
+    defaults = {
+      arn = "arn:aws:iam::111111111111:role/mock"
+    }
+  }
+
+  mock_resource "aws_secretsmanager_secret" {
+    defaults = {
+      arn = "arn:aws:secretsmanager:us-east-1:111111111111:secret:sereno/prod/temporal/rotator-api-key-AbCdEf"
+    }
+  }
+}
+
+run "state_bucket_hardened" {
+  command = plan
+
+  variables {
+    env = "prod"
+  }
+
+  assert {
+    condition     = aws_s3_bucket.this["tfstate"].bucket == "sereno-tfstate-111111111111" && !aws_s3_bucket.this["tfstate"].force_destroy
+    error_message = "The state bucket is sereno-tfstate-<account_id> and is never force-destroyed."
+  }
+
+  assert {
+    condition     = aws_s3_bucket_versioning.this["tfstate"].versioning_configuration[0].status == "Enabled"
+    error_message = "The state bucket keeps every version of the state."
+  }
+
+  assert {
+    condition = alltrue([
+      for r in aws_s3_bucket_server_side_encryption_configuration.this["tfstate"].rule :
+      alltrue([for d in r.apply_server_side_encryption_by_default : d.sse_algorithm == "AES256"])
+    ])
+    error_message = "The state is encrypted at rest with SSE-S3."
+  }
+
+  assert {
+    condition = (
+      aws_s3_bucket_public_access_block.this["tfstate"].block_public_acls && aws_s3_bucket_public_access_block.this["tfstate"].block_public_policy
+      && aws_s3_bucket_public_access_block.this["tfstate"].ignore_public_acls && aws_s3_bucket_public_access_block.this["tfstate"].restrict_public_buckets
+    )
+    error_message = "Public access to the state bucket is blocked."
+  }
+
+  assert {
+    condition = anytrue([
+      for s in jsondecode(aws_s3_bucket_policy.this["tfstate"].policy).Statement :
+      s.Effect == "Deny" && s.Principal == "*" && s.Action == "s3:*" && s.Condition == { Bool = { "aws:SecureTransport" = "false" } }
+      && toset(s.Resource) == toset(["arn:aws:s3:::sereno-tfstate-111111111111", "arn:aws:s3:::sereno-tfstate-111111111111/*"])
+    ])
+    error_message = "The state bucket refuses every request that is not over TLS."
+  }
+}
+
+run "state_readable_only_by_terraform_roles" {
+  command = plan
+
+  variables {
+    env = "prod"
+  }
+
+  assert {
+    condition = anytrue([
+      for s in jsondecode(aws_s3_bucket_policy.this["tfstate"].policy).Statement :
+      s.Effect == "Deny" && s.Principal == "*" && s.Action == "s3:*"
+      && toset(s.Resource) == toset(["arn:aws:s3:::sereno-tfstate-111111111111", "arn:aws:s3:::sereno-tfstate-111111111111/*"])
+      && toset(try(s.Condition.ArnNotEquals["aws:PrincipalArn"], [])) == toset([
+        "arn:aws:iam::111111111111:role/OrganizationAccountAccessRole",
+        "arn:aws:iam::111111111111:role/github-terraform-plan",
+        "arn:aws:iam::111111111111:role/github-terraform-apply",
+      ])
+    ])
+    error_message = "In a member account only the founder's access role and the two Terraform roles may touch the state."
+  }
+}
+
+run "prod_apply_only_from_main" {
+  command = plan
+
+  variables {
+    env = "prod"
+  }
+
+  assert {
+    condition     = module.github_oidc[0].role_subjects["github-terraform-apply"] == ["repo:DavidZapataOh@37819456/sereno-web@1460251128:ref:refs/heads/main"]
+    error_message = "The prod apply role trusts only workflows on main."
+  }
+
+  assert {
+    condition = toset(module.github_oidc[0].role_subjects["github-terraform-plan"]) == toset([
+      "repo:DavidZapataOh@37819456/sereno-web@1460251128:pull_request",
+      "repo:DavidZapataOh@37819456/sereno-web@1460251128:ref:refs/heads/main",
+    ])
+    error_message = "The plan role trusts pull requests and main."
+  }
+
+  assert {
+    condition     = toset(keys(module.github_oidc[0].role_arns)) == toset(["github-terraform-plan", "github-terraform-apply"])
+    error_message = "Each member account has exactly the plan and apply roles."
+  }
+}
+
+run "management_has_no_ci_roles" {
+  command = plan
+
+  variables {
+    env = "management"
+  }
+
+  assert {
+    condition     = length(module.github_oidc) == 0
+    error_message = "The management account has no CI roles; organization is applied by hand."
+  }
+
+  assert {
+    condition     = !contains(keys(aws_s3_bucket.this), "artifacts") && length(aws_secretsmanager_secret.temporal_rotator) == 0
+    error_message = "The management account runs no stack: no artifacts bucket and no rotator key."
+  }
+
+  assert {
+    condition = anytrue([
+      for s in jsondecode(aws_s3_bucket_policy.this["tfstate"].policy).Statement :
+      s.Effect == "Deny" && try(s.Condition.ArnNotEquals["aws:PrincipalArn"], null) == ["arn:aws:iam::111111111111:user/founder"]
+    ])
+    error_message = "In the management account only the founder may touch the state."
+  }
+}
+
+run "artifacts_bucket_hardened" {
+  command = plan
+
+  variables {
+    env = "staging"
+  }
+
+  assert {
+    condition     = aws_s3_bucket.this["artifacts"].bucket == "sereno-artifacts-111111111111" && !aws_s3_bucket.this["artifacts"].force_destroy
+    error_message = "The artifacts bucket is sereno-artifacts-<account_id> and outlives staging sessions."
+  }
+
+  assert {
+    condition = (
+      aws_s3_bucket_versioning.this["artifacts"].versioning_configuration[0].status == "Enabled"
+      && alltrue(flatten([for r in aws_s3_bucket_server_side_encryption_configuration.this["artifacts"].rule : [for d in r.apply_server_side_encryption_by_default : d.sse_algorithm == "AES256"]]))
+      && aws_s3_bucket_public_access_block.this["artifacts"].block_public_acls && aws_s3_bucket_public_access_block.this["artifacts"].block_public_policy
+      && aws_s3_bucket_public_access_block.this["artifacts"].ignore_public_acls && aws_s3_bucket_public_access_block.this["artifacts"].restrict_public_buckets
+    )
+    error_message = "The artifacts bucket is versioned, encrypted with SSE-S3 and closed to the public."
+  }
+
+  assert {
+    condition = anytrue([
+      for s in jsondecode(aws_s3_bucket_policy.this["artifacts"].policy).Statement :
+      s.Effect == "Deny" && s.Principal == "*" && s.Action == "s3:*" && s.Condition == { Bool = { "aws:SecureTransport" = "false" } }
+      && toset(s.Resource) == toset(["arn:aws:s3:::sereno-artifacts-111111111111", "arn:aws:s3:::sereno-artifacts-111111111111/*"])
+    ])
+    error_message = "The artifacts bucket refuses every request that is not over TLS."
+  }
+
+  assert {
+    condition     = output.artifacts_bucket_name == "sereno-artifacts-111111111111" && output.artifacts_bucket_arn == "arn:aws:s3:::sereno-artifacts-111111111111"
+    error_message = "Consumers read the artifacts bucket from the bootstrap outputs."
+  }
+}
+
+run "rotator_secret_is_empty_on_managed_key" {
+  command = plan
+
+  variables {
+    env = "staging"
+  }
+
+  assert {
+    condition     = aws_secretsmanager_secret.temporal_rotator[0].name == "sereno/staging/temporal/rotator-api-key" && aws_secretsmanager_secret.temporal_rotator[0].kms_key_id == null
+    error_message = "The rotator key is sereno/<stack>/temporal/rotator-api-key on the AWS managed key aws/secretsmanager."
+  }
+
+  assert {
+    condition     = output.temporal_rotator_secret_arn == aws_secretsmanager_secret.temporal_rotator[0].arn
+    error_message = "The secrets module reads the rotator key ARN from bootstrap."
+  }
+}
+
+run "rejects_unknown_env" {
+  command = plan
+
+  variables {
+    env = "dev"
+  }
+
+  expect_failures = [var.env]
+}

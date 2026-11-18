@@ -72,3 +72,5 @@ tests/benchmark/lighthouse-reports/
 # terraform
 .terraform/
 *.tfstate*
+*.tfbackend
+*_override.tf

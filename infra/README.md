@@ -1,0 +1,94 @@
+# infra
+
+Terraform for Sereno's AWS accounts. Region `us-east-1`; Terraform `1.17.1`.
+
+| Root | Account | Applied by |
+| --- | --- | --- |
+| `organization` | management | the founder, `AWS_PROFILE=sereno` |
+| `bootstrap` | management, staging, prod | the founder, `AWS_PROFILE=sereno` |
+
+## Preconditions
+
+- `AWS_PROFILE=sereno` reaches the management account; member accounts are reached through `OrganizationAccountAccessRole` (`assume_role_arn` in Terraform, `scripts/in-account.sh` for the CLI). No SSO, no static keys in member accounts.
+- The member accounts `sereno-staging` and `sereno-prod` exist (`organization`).
+
+## Bootstrap
+
+`bootstrap` creates, per account:
+
+- `sereno-tfstate-<account_id>`: Terraform state of every root in the account. Versioned, SSE-S3, TLS only, public access blocked, and denied to every principal except the founder (`OrganizationAccountAccessRole` in member accounts, the applying user in management) and the two CI roles. Locking uses the S3 lock file (`use_lockfile`), so there is no lock table.
+- In staging and prod only:
+  - GitHub's OIDC provider and two roles. `github-terraform-plan` (`ReadOnlyAccess`; reads the state and writes only `*.tflock`) trusts pull requests and `main`. `github-terraform-apply` (`AdministratorAccess`; reads and writes the state) trusts only `main`.
+  - `sereno-artifacts-<account_id>`: releases (`releases/`) and staging's Caddy certificates (`caddy/`). Same hardening as the state bucket; it outlives staging sessions.
+  - The empty secret `sereno/<stack>/temporal/rotator-api-key` (see below).
+
+The repository uses immutable OIDC subject claims, so the roles trust `repo:DavidZapataOh@37819456/sereno-web@1460251128:…`, not `repo:DavidZapataOh/sereno-web:…` (`gh api repos/DavidZapataOh/sereno-web/actions/oidc/customization/sub`). The OIDC roles must exist before any KMS key is created: key policies name them.
+
+The state bucket does not exist before the first apply, so the first run in an account uses local state through an override file, then moves the state into the bucket:
+
+```sh
+cd infra/bootstrap
+export AWS_PROFILE=sereno
+env=staging   # management | staging | prod
+account_id=…  # from `terraform -chdir=../organization output account_ids`, or `aws sts get-caller-identity` for management
+
+printf 'terraform {\n  backend "local" {}\n}\n' > backend_override.tf
+terraform init -reconfigure
+terraform apply -var-file="$env.tfvars" -var="assume_role_arn=arn:aws:iam::$account_id:role/OrganizationAccountAccessRole"  # omit -var in management
+rm backend_override.tf
+
+cat > "$env.s3.tfbackend" <<EOF
+bucket = "sereno-tfstate-$account_id"
+assume_role = {
+  role_arn = "arn:aws:iam::$account_id:role/OrganizationAccountAccessRole"
+}
+EOF
+# In management, the file holds only the bucket line.
+terraform init -migrate-state -backend-config="$env.s3.tfbackend"
+rm terraform.tfstate terraform.tfstate.backup
+```
+
+Later runs only need `terraform init -reconfigure -backend-config="$env.s3.tfbackend"` before `plan` or `apply`. The `*.s3.tfbackend` files hold account IDs; git ignores them, and they are best kept outside the repository.
+
+`organization` keeps its state in the management bucket:
+
+```sh
+terraform -chdir=infra/organization init -backend-config=bucket=sereno-tfstate-<management_account_id>
+```
+
+## GitHub
+
+The repository is on GitHub Free, where private repositories have no environments, so the apply role is bound to `main` instead of an environment, and every secret is a repository secret, readable by pull request jobs as well. Workflows request the token with `permissions: id-token: write` and assume the roles with `aws-actions/configure-aws-credentials`.
+
+Repository secrets:
+
+| Secret | Source |
+| --- | --- |
+| `VERCEL_API_TOKEN` | Vercel token scoped to the team |
+| `TEMPORAL_CLOUD_API_KEY` | Temporal Cloud API key with the account Admin role |
+| `SENTRY_AUTH_TOKEN` | Sentry auth token |
+| `CLOUDFLARE_API_TOKEN` | Cloudflare token that edits DNS of `sereno.finance` only |
+
+Repository variables: `AWS_ACCOUNT_ID_STAGING`, `AWS_ACCOUNT_ID_PROD`, `SENTRY_DSNS_JSON`, `CLOUDFLARE_ZONE_ID`.
+
+Set each secret from a file, never from the command line: `gh secret set NAME < file`.
+
+## Manual secrets
+
+Write the value from a file, never from the command line, and tag when it expires (`YYYY-MM-DD`, or `never`):
+
+```sh
+export AWS_PROFILE=sereno AWS_REGION=us-east-1
+scripts/in-account.sh staging -- aws secretsmanager put-secret-value --secret-id sereno/staging/<key> --secret-string file://value
+scripts/in-account.sh staging -- aws secretsmanager tag-resource --secret-id sereno/staging/<key> --tags Key=expires-at,Value=YYYY-MM-DD
+rm value
+```
+
+### Temporal rotator key and first rotation
+
+1. Apply the stack's Temporal configuration; it creates the service account `sereno-<stack>-key-rotator`, Namespace Admin of the stack's namespace only.
+2. In Temporal Cloud, signed in with an account Admin, create an API key for that service account. Save the key (the bare token, no JSON) to a file and load it into `sereno/<stack>/temporal/rotator-api-key` as above, tagged with the key's expiry date.
+3. Apply the stack's secrets. The rotation function runs on creation (`rotate_immediately`) and every 30 days, and writes the workers' key into `sereno/<stack>/temporal/api-key`.
+4. To rotate by hand: `scripts/in-account.sh <stack> -- aws secretsmanager rotate-secret --secret-id sereno/<stack>/temporal/api-key`.
+
+Before the rotator key expires, repeat step 2 and load the new value; the rotation function reads it on its next run.

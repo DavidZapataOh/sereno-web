@@ -1,0 +1,187 @@
+data "aws_caller_identity" "current" {}
+
+data "aws_iam_session_context" "current" {
+  arn = data.aws_caller_identity.current.arn
+}
+
+locals {
+  account_id = data.aws_caller_identity.current.account_id
+  member     = var.env != "management"
+
+  # The OIDC sub claim of a repository with immutable subject claims:
+  # GET /repos/DavidZapataOh/sereno-web/actions/oidc/customization/sub -> sub_claim_prefix.
+  repository = "DavidZapataOh@37819456/sereno-web@1460251128"
+
+  # Without GitHub environments (not available for private repositories on the Free plan),
+  # apply is bound to main and plan also runs on pull requests.
+  ci_roles = local.member ? {
+    github-terraform-plan = {
+      subjects     = ["pull_request", "ref:refs/heads/main"]
+      policy_arns  = ["arn:aws:iam::aws:policy/ReadOnlyAccess"]
+      state_access = "read"
+    }
+    github-terraform-apply = {
+      subjects     = ["ref:refs/heads/main"]
+      policy_arns  = ["arn:aws:iam::aws:policy/AdministratorAccess"]
+      state_access = "write"
+    }
+  } : {}
+
+  # Who may touch the state: the founder (OrganizationAccountAccessRole in member accounts, the
+  # applying principal in management) and the CI roles. Names, not role ARNs from module outputs,
+  # so the bucket policy does not depend on the roles it protects.
+  state_principals = local.member ? concat(
+    ["arn:aws:iam::${local.account_id}:role/OrganizationAccountAccessRole"],
+    [for name in keys(local.ci_roles) : "arn:aws:iam::${local.account_id}:role/${name}"],
+  ) : [data.aws_iam_session_context.current.issuer_arn]
+
+  # tfstate: Terraform state of every root in the account. artifacts: releases and, in staging,
+  # Caddy's certificates; it lives here so staging sessions never destroy it.
+  buckets = merge(
+    { tfstate = { noncurrent_days = 90 } },
+    local.member ? { artifacts = { noncurrent_days = 30 } } : {},
+  )
+  bucket_names = { for key, _ in local.buckets : key => "sereno-${key}-${local.account_id}" }
+}
+
+# SSE-S3: the state holds identifiers, not secrets (CKV_SERENO_1), so a customer managed key adds
+# no protection for its monthly cost.
+resource "aws_s3_bucket" "this" {
+  #checkov:skip=CKV_AWS_18:Server access logs need a dedicated log bucket; CloudTrail records the API calls (ADR 0011)
+  #checkov:skip=CKV2_AWS_62:Nothing consumes bucket events
+  #checkov:skip=CKV_AWS_144:Versioned in one region; the state and releases are rebuilt from the repository if the region is lost
+  #checkov:skip=CKV_AWS_145:SSE-S3 by design: the state holds identifiers, not secrets, and releases are public build outputs
+  for_each = local.buckets
+
+  bucket        = local.bucket_names[each.key]
+  force_destroy = false
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "aws_s3_bucket_versioning" "this" {
+  for_each = aws_s3_bucket.this
+
+  bucket = each.value.id
+
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "this" {
+  for_each = aws_s3_bucket.this
+
+  bucket = each.value.id
+
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
+resource "aws_s3_bucket_public_access_block" "this" {
+  for_each = aws_s3_bucket.this
+
+  bucket = each.value.id
+
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_ownership_controls" "this" {
+  for_each = aws_s3_bucket.this
+
+  bucket = each.value.id
+
+  rule {
+    object_ownership = "BucketOwnerEnforced"
+  }
+}
+
+resource "aws_s3_bucket_policy" "this" {
+  for_each = aws_s3_bucket.this
+
+  bucket = each.value.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = concat(
+      [{
+        Sid       = "DenyInsecureTransport"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = "s3:*"
+        Resource  = ["arn:aws:s3:::${local.bucket_names[each.key]}", "arn:aws:s3:::${local.bucket_names[each.key]}/*"]
+        Condition = {
+          Bool = { "aws:SecureTransport" = "false" }
+        }
+      }],
+      # If this ever locks everyone out, a root session from the management account deletes it:
+      # https://docs.aws.amazon.com/IAM/latest/UserGuide/id_root-user-privileged-task.html
+      each.key == "tfstate" ? [{
+        Sid       = "DenyAllButTerraform"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = "s3:*"
+        Resource  = ["arn:aws:s3:::${local.bucket_names[each.key]}", "arn:aws:s3:::${local.bucket_names[each.key]}/*"]
+        Condition = {
+          ArnNotEquals = { "aws:PrincipalArn" = local.state_principals }
+        }
+      }] : [],
+    )
+  })
+
+  depends_on = [aws_s3_bucket_public_access_block.this]
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "this" {
+  for_each = aws_s3_bucket.this
+
+  bucket = each.value.id
+
+  rule {
+    id     = "expire-noncurrent-versions"
+    status = "Enabled"
+
+    filter {}
+
+    noncurrent_version_expiration {
+      noncurrent_days = local.buckets[each.key].noncurrent_days
+    }
+
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 7
+    }
+  }
+
+  depends_on = [aws_s3_bucket_versioning.this]
+}
+
+# The Namespace Admin key the rotation function uses; the operator loads its value (infra/README.md),
+# so Terraform never sees it.
+resource "aws_secretsmanager_secret" "temporal_rotator" {
+  #checkov:skip=CKV_AWS_149:Secrets use the AWS managed key aws/secretsmanager (ADR 0006)
+  #checkov:skip=CKV2_AWS_57:Temporal has no rotation hook for its own admin keys; it is rotated by hand and tracked with the expires-at tag
+  count = local.member ? 1 : 0
+
+  name        = "sereno/${var.env}/temporal/rotator-api-key"
+  description = "Temporal Cloud Namespace Admin API key of the key rotation function"
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+module "github_oidc" {
+  source = "../modules/github-oidc"
+  count  = local.member ? 1 : 0
+
+  repository       = local.repository
+  roles            = local.ci_roles
+  state_bucket_arn = "arn:aws:s3:::${aws_s3_bucket.this["tfstate"].bucket}"
+}
