@@ -30,7 +30,7 @@ Compute and network:
 DNS:
 
 - `sereno.finance` is served by Cloudflare DNS (name servers `demi.ns.cloudflare.com` and `javier.ns.cloudflare.com`). API records are DNS-only, not proxied, so Cloudflare does not see or terminate the API's traffic, and clients reach the server's own IP.
-- DNSSEC: Cloudflare signs the zone. On 2026-11-17 at 23:37 UTC the zone served `DNSKEY` records and `RRSIG` signatures, but the `.finance` registry returned no `DS` record for `sereno.finance`, so the chain of trust is not complete yet. Publishing the `DS` record at the registrar is pending.
+- DNSSEC: Cloudflare signs the zone, and its `DS` record was published at the registrar on 2026-11-17, which completes the chain of trust. On 2026-11-18 the `.finance` registry returned the `DS` record for `sereno.finance` (key tag 2371, algorithm 13, digest type 2) and a validating resolver (1.1.1.1) set the `ad` flag for the zone.
 - CAA records limit issuance to Let's Encrypt and the certificate authorities Vercel uses. On 2026-11-17 the zone had no CAA record yet; they are added with the server's first certificate.
 
 Accounts and environments:
@@ -54,7 +54,6 @@ The smoke tests of ADRs 0002, 0003 and 0005 ran on this shape in the `staging` a
 - Bad, because the server's outbound traffic to AWS services and third parties crosses the public internet, protected by TLS but not by a private network.
 - Bad, because the GuardDuty bill is not modelled beyond the foundational USD 6.20 a month: EC2 Runtime Monitoring is published at USD 1.50 per monitored vCPU a month for the first 500 vCPUs, about USD 3.00 for the 2 vCPUs of an `m7g.large`, and S3 protection at USD 0.80 per million S3 data events for the first 500 million a month. The published rate for RDS protection login events was not read. These are estimates from published rates, not modelled, and expected to be small at launch volumes.
 - Bad, because the Runtime Monitoring agent's connectivity is not confirmed until the first apply: with automated agent management GuardDuty connects new enablements over a link-local address or a GuardDuty-managed `guardduty-data` endpoint, at no extra charge, and the host's security group admits outbound 443 only. The agent's coverage status must read healthy after the first deploy (accessed 2026-11-17, see More Information).
-- Bad, because until the `DS` record is published, resolvers cannot validate `sereno.finance` with DNSSEC.
 
 ### Confirmation
 
