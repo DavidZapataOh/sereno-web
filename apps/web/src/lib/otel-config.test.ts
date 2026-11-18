@@ -133,10 +133,10 @@ test("keeps names without a URL path and drops credentials from URLs", async () 
     tracer.startActiveSpan(name, (span) => span.end());
   }
   tracer.startActiveSpan(
-    "fetch GET https://ana:s3cr3t@api.sereno.finance/v1/me",
+    "fetch GET https://ana:p@ss@api.sereno.finance/v1/me",
     {
       attributes: {
-        "http.url": "https://ana:s3cr3t@api.sereno.finance/v1/me",
+        "http.url": "https://ana:p@ss@api.sereno.finance/v1/me",
         "url.full": "https://ana@api.sereno.finance/v1/me?x=1",
       },
     },
@@ -194,10 +194,16 @@ test("drops request headers from root spans and never reports to Vercel", async 
   expect(reportSpans).not.toHaveBeenCalled();
 });
 
-test("registers only the exporter to the Collector", () => {
-  const config = otelConfig({});
+test("registers only the exporter to the Collector, and none without an endpoint", () => {
+  const config = otelConfig({
+    OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: "https://otel.sereno.finance/v1/traces",
+  });
   expect(config.spanProcessors).not.toContain("auto");
   expect(config.traceExporter).toBeInstanceOf(OTLPHttpProtoTraceExporter);
+
+  const local = otelConfig({});
+  expect(local.spanProcessors).not.toContain("auto");
+  expect(local.traceExporter).toBeUndefined();
 });
 
 test("names the service web and leaves the environment to the Collector", async () => {

@@ -9,7 +9,7 @@ const HEADER_KEYS = ["http.user_agent", "user_agent.original", "http.referer"];
 
 const QUERY = /[?#][\s\S]*$/;
 const QUERY_AFTER_PATH = /(\/[^\s?#]*)[?#][\s\S]*$/;
-const USERINFO = /([a-z][a-z0-9+.-]*:\/\/)[^\s/?#@]*@/gi;
+const USERINFO = /([a-z][a-z0-9+.-]*:\/\/)[^\s/?#]*@/gi;
 
 /**
  * Keeps personal data out of exported spans: request headers, and the query,
@@ -78,10 +78,13 @@ export function otelConfig(
     serviceName: "web",
     // Without "auto", @vercel/otel registers no exporter of its own.
     spanProcessors: [new UrlRedactor()],
-    traceExporter: new OTLPHttpProtoTraceExporter({
-      url: env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT || undefined,
-      headers: parseKeyPairsIntoRecord(env.OTEL_EXPORTER_OTLP_HEADERS),
-    }),
+    // No endpoint (local development without the Collector): nothing is exported.
+    traceExporter: env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
+      ? new OTLPHttpProtoTraceExporter({
+          url: env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT,
+          headers: parseKeyPairsIntoRecord(env.OTEL_EXPORTER_OTLP_HEADERS),
+        })
+      : undefined,
     // Vercel names its environments production/preview; the Collector of each
     // stack labels the spans with its own (prod/staging) when this is absent.
     attributes: { "deployment.environment.name": undefined, env: undefined },

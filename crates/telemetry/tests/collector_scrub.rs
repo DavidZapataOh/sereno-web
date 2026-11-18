@@ -414,10 +414,13 @@ async fn url_personal_data_never_leaves_the_collector() {
         .start(&url_tracer)
         .end();
     url_tracer
-        .span_builder("fetch GET https://ana:s3cr3t@api.sereno.finance/v1/me")
+        .span_builder("fetch GET https://ana:s3cr3t@2026@api.sereno.finance/v1/me")
         .with_attributes([
             KeyValue::new("url_case", 4_i64),
-            KeyValue::new("http.url", "https://ana:s3cr3t@api.sereno.finance/v1/me"),
+            KeyValue::new(
+                "http.url",
+                "https://ana:s3cr3t@2026@api.sereno.finance/v1/me",
+            ),
         ])
         .start(&url_tracer)
         .end();
@@ -485,7 +488,7 @@ async fn url_personal_data_never_leaves_the_collector() {
         assert!(attribute_values(&traces, key).is_empty(), "kept {key}");
     }
     let text = exported_text(&traces);
-    for leak in ["3001234567", "s3cr3t", "iPhone"] {
+    for leak in ["3001234567", "s3cr3t", "2026@", "iPhone"] {
         assert!(!text.contains(leak), "leaked {leak}");
     }
 }
