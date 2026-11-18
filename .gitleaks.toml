@@ -1,0 +1,11 @@
+# https://github.com/gitleaks/gitleaks#configuration
+[extend]
+useDefault = true
+
+# The benchmark tests pass made-up bypass values to prove the real one never reaches reports or logs.
+[[allowlists]]
+description = "Sentinel bypass values in the benchmark tests"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^tests/benchmark/(lhci-gate\.test\.ts|selftest/bench\.spec\.ts)$''']
+regexes = ['''^sentinel-(bench-)?bypass-[0-9a-f]+$''']
