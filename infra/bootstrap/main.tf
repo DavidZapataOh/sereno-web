@@ -193,8 +193,8 @@ module "github_oidc" {
   state_bucket_arn = "arn:aws:s3:::${aws_s3_bucket.this["tfstate"].bucket}"
 }
 
-# ReadOnlyAccess reads object and item data. The plan role, reachable from any pull request, must not
-# read Caddy's TLS private keys or table items; Terraform's plan needs neither.
+# ReadOnlyAccess reads object, item and log data. The plan role, reachable from any pull request, must
+# not read Caddy's TLS private keys, table items, logs or instance consoles; Terraform's plan needs none.
 resource "aws_iam_role_policy" "plan_denies" {
   count = local.member ? 1 : 0
 
@@ -213,6 +213,16 @@ resource "aws_iam_role_policy" "plan_denies" {
         Sid      = "DenyTableItems"
         Effect   = "Deny"
         Action   = ["dynamodb:GetItem", "dynamodb:BatchGetItem", "dynamodb:Query", "dynamodb:Scan", "dynamodb:GetRecords", "dynamodb:PartiQLSelect"]
+        Resource = "*"
+      },
+      {
+        Sid    = "DenyLogsAndConsoles"
+        Effect = "Deny"
+        Action = [
+          "logs:GetLogEvents", "logs:FilterLogEvents", "logs:StartQuery", "logs:GetQueryResults",
+          "rds:DownloadDBLogFilePortion", "rds:DownloadCompleteDBLogFile",
+          "ec2:GetConsoleOutput", "ec2:GetConsoleScreenshot",
+        ]
         Resource = "*"
       },
     ]

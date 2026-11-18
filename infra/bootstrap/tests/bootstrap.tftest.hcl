@@ -157,7 +157,7 @@ run "staging_apply_role_also_trusts_the_staging_workflow" {
   }
 }
 
-run "plan_role_cannot_read_certificates_or_items" {
+run "plan_role_cannot_read_data" {
   command = plan
 
   variables {
@@ -185,6 +185,19 @@ run "plan_role_cannot_read_certificates_or_items" {
       && length(setsubtract(toset(["dynamodb:GetItem", "dynamodb:BatchGetItem", "dynamodb:Query", "dynamodb:Scan"]), toset(s.Action))) == 0
     ])
     error_message = "The plan role may not read DynamoDB items."
+  }
+
+  assert {
+    condition = anytrue([
+      for s in jsondecode(aws_iam_role_policy.plan_denies[0].policy).Statement :
+      s.Effect == "Deny" && s.Resource == "*"
+      && length(setsubtract(toset([
+        "logs:GetLogEvents", "logs:FilterLogEvents", "logs:StartQuery", "logs:GetQueryResults",
+        "rds:DownloadDBLogFilePortion", "rds:DownloadCompleteDBLogFile",
+        "ec2:GetConsoleOutput", "ec2:GetConsoleScreenshot",
+      ]), toset(s.Action))) == 0
+    ])
+    error_message = "The plan role may not read log events, database logs or instance consoles."
   }
 }
 
