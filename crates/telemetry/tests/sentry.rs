@@ -142,6 +142,17 @@ async fn init_with_a_dsn_binds_the_sentry_client() {
     assert_eq!(client.options().release.as_deref(), Some("1.2.3"));
 }
 
+/// A hash and an id under `sereno.` keys; the id alone would be masked.
+fn kept_sereno_values() -> [(&'static str, &'static str); 2] {
+    [
+        (
+            "sereno.user_hash",
+            "9876543210b44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b78",
+        ),
+        ("sereno.document_id", "9876543210"),
+    ]
+}
+
 fn polluted_event() -> Event<'static> {
     let fixture = fixture();
     let canaries = strings(&fixture["canaries"]);
@@ -174,6 +185,14 @@ fn polluted_event() -> Event<'static> {
     tags.insert("reason".into(), free_text[1].clone());
     fields.insert("detail".into(), Value::from(free_text[2].as_str()));
     fields.insert("sereno.flow".into(), json!("statement_ingest"));
+    for (key, value) in kept_sereno_values() {
+        fields.insert(key.into(), json!(value));
+        tags.insert(key.into(), value.into());
+    }
+    for case in fixture["numeric"].as_array().expect("array") {
+        let key = case["key"].as_str().expect("string");
+        extra.insert(key.into(), case["value"].clone());
+    }
 
     let mut contexts = Map::new();
     contexts.insert("Rust Tracing Fields".into(), Context::Other(fields));
@@ -183,6 +202,9 @@ fn polluted_event() -> Event<'static> {
     );
 
     Event {
+        event_id: sentry::protocol::Uuid::nil(),
+        timestamp: std::time::UNIX_EPOCH,
+        transaction: Some("GET /v1/users/1020304050".into()),
         message: Some(free_text[1].clone()),
         logentry: Some(LogEntry {
             message: free_text[0].clone(),
@@ -208,7 +230,7 @@ fn polluted_event() -> Event<'static> {
         }),
         request: Some(Request {
             url: Some(
-                "https://api.sereno.finance/v1/users?phone=3001234567#0011223344556677"
+                "https://api.sereno.finance/v1/users/1020304050?phone=3001234567#0011223344556677"
                     .parse()
                     .expect("url"),
             ),
@@ -249,7 +271,7 @@ fn scrub_event_removes_forbidden_keys_and_masks_free_text() {
     assert_eq!(request.data, None);
     assert_eq!(
         request.url.as_ref().map(ToString::to_string).as_deref(),
-        Some("https://api.sereno.finance/v1/users")
+        Some("https://api.sereno.finance/v1/users/%3Cnumber%3E")
     );
     assert_eq!(request.method.as_deref(), Some("POST"));
 }
@@ -292,4 +314,29 @@ fn scrub_event_keeps_what_is_not_personal_data() {
     };
     assert_eq!(fields.get("sereno.flow"), Some(&json!("statement_ingest")));
     assert_eq!(event.exception.values[0].ty, "Error");
+    for (key, value) in kept_sereno_values() {
+        assert_eq!(fields.get(key), Some(&json!(value)), "{key}");
+        assert_eq!(
+            event.tags.get(key).map(String::as_str),
+            Some(value),
+            "{key}"
+        );
+    }
+}
+
+#[test]
+fn scrub_event_masks_long_numeric_values() {
+    let event = scrub_event(polluted_event()).expect("event kept");
+
+    for case in fixture()["numeric"].as_array().expect("array") {
+        let key = case["key"].as_str().expect("string");
+        assert_eq!(event.extra.get(key), Some(&case["masked"]), "{key}");
+    }
+}
+
+#[test]
+fn scrub_event_masks_the_transaction_name() {
+    let event = scrub_event(polluted_event()).expect("event kept");
+
+    assert_eq!(event.transaction.as_deref(), Some("GET /v1/users/<number>"));
 }

@@ -12,13 +12,15 @@ use regex::Regex;
 
 use crate::{TelemetryConfig, attributes::FORBIDDEN_KEYS};
 
-/// Keys removed from every attribute map, with or without a prefix
-/// (`phone`, `user.phone`), plus the semantic-convention keys that hold
-/// personal data. The Collector deletes the same keys; both are checked
-/// against `tests/fixtures/pii-canaries.json`.
+/// Keys removed from every attribute map, matched on their [`normalized`]
+/// form: the forbidden words as the last segment, with or without a prefix
+/// or a `_number`/`_address` suffix (`phone`, `user.phone`, `phoneNumber`),
+/// plus the semantic-convention keys that hold personal data. The Collector
+/// and the web app follow the same rules, all checked against
+/// `tests/fixtures/pii-canaries.json`.
 static FORBIDDEN_KEY: LazyLock<[Regex; 2]> = LazyLock::new(|| {
     [
-        format!("(^|\\.)({})$", FORBIDDEN_KEYS.join("|")),
+        format!("(^|[._])({})(_number|_address)?$", FORBIDDEN_KEYS.join("|")),
         SEMCONV_FORBIDDEN_KEYS.to_owned(),
     ]
     .map(|pattern| Regex::new(&pattern).expect("valid forbidden key pattern"))
@@ -26,16 +28,49 @@ static FORBIDDEN_KEY: LazyLock<[Regex; 2]> = LazyLock::new(|| {
 
 const SEMCONV_FORBIDDEN_KEYS: &str = r"^(user\.(email|full_name|name)|enduser\.id|client\.address|url\.query|url\.full|http\.request\.header\..*|db\.query\.parameter\..*)$";
 
-/// Free-text masks, applied in order: emails, then amounts, then any run of
-/// seven or more digits (phones, cédulas, account numbers, unsigned amounts).
-/// The Collector and the web app mask with the same list, from the same fixture.
-const MASKS: [(&str, &str); 3] = [
+/// Free-text masks, applied in order: emails, WhatsApp message ids (their
+/// base64 embeds the phone), currency amounts, IPv6 and IPv4 addresses,
+/// numbers of six or more digits, digit groups (`50.000`, `1,250,000`) and
+/// dashed numbers (`300-123-4567`). The Collector and the web app mask with
+/// the same list, from the same fixture.
+///
+/// Without lookaround (RE2 has none), the digit masks consume the character
+/// on each side, which must not be a letter, digit or id punctuation, and put
+/// it back through `$1`/`$2`: digit runs inside hex ids, UUIDs and RFC 3339
+/// timestamps are left alone.
+const MASKS: [(&str, &str); 8] = [
     (r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", "<email>"),
-    (r"\$\s?\d[\d.,]*", "<amount>"),
-    (r"\+?\d[\d .-]{5,}\d", "<number>"),
+    (r"wamid\.[A-Za-z0-9+/=_-]+", "<wamid>"),
+    (r"(?:\$|COP) ?[0-9](?:[0-9.,]*[0-9])?", "<amount>"),
+    (
+        r"(^|[^0-9A-Za-z_.:-])(?:(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}|(?:[0-9A-Fa-f]{1,4}:){1,6}(?::[0-9A-Fa-f]{1,4}){1,6})($|[^0-9A-Za-z_:-])",
+        "$1<ip>$2",
+    ),
+    (
+        r"(^|[^0-9A-Za-z_.:-])[0-9]{1,3}\.(?:[0-9]{1,2}\.[0-9]{1,3}\.[0-9]{1,3}|[0-9]{3}\.[0-9]{1,2}\.[0-9]{1,3}|[0-9]{3}\.[0-9]{3}\.[0-9]{1,2})($|[^0-9A-Za-z_-])",
+        "$1<ip>$2",
+    ),
+    (
+        r"(^|[^0-9A-Za-z_.-])\+?[0-9](?:[ .,]?[0-9]){5,}($|[^0-9A-Za-z_+-])",
+        "$1<number>$2",
+    ),
+    (
+        r"(^|[^0-9A-Za-z_.,-])[0-9]{1,3}(?:[.,][0-9]{3})+($|[^0-9A-Za-z_+-])",
+        "$1<number>$2",
+    ),
+    (
+        r"(^|[^0-9A-Za-z_.:-])[0-9]{3}(?:-[0-9]{2,}){2,}($|[^0-9A-Za-z_-])",
+        "$1<number>$2",
+    ),
 ];
 
-static MASK_REGEXES: LazyLock<[(Regex, &str); 3]> = LazyLock::new(|| {
+/// JSON numbers with at least this many integer digits are masked.
+const NUMERIC_MIN_DIGITS: i32 = 6;
+const NUMERIC_REPLACEMENT: &str = "<number>";
+/// Values under these keys are hashes and ids by design and keep their value.
+const KEPT_VALUES_PREFIX: &str = "sereno.";
+
+static MASK_REGEXES: LazyLock<[(Regex, &str); 8]> = LazyLock::new(|| {
     MASKS.map(|(pattern, replacement)| {
         (
             Regex::new(pattern).expect("valid mask pattern"),
@@ -101,9 +136,10 @@ fn link_otel_trace(mut event: Event<'static>) -> Event<'static> {
 ///
 /// Deletes the forbidden keys from `extra`, `tags`, free-form `contexts` and
 /// breadcrumb data at any depth, drops `user` and everything in `request`
-/// except the method and the URL without its query, and masks emails,
-/// amounts and long numbers in the message, exception values, breadcrumb
-/// messages and every remaining string value.
+/// except the method and the URL without its query, and masks the message,
+/// transaction, URL path, exception values, breadcrumb messages and every
+/// remaining value, except those under `sereno.` keys: strings through
+/// [`MASKS`], numbers of six or more integer digits as `<number>`.
 #[must_use]
 pub fn scrub_event(mut event: Event<'static>) -> Option<Event<'static>> {
     event.user = None;
@@ -116,9 +152,13 @@ pub fn scrub_event(mut event: Event<'static>) -> Option<Event<'static>> {
         if let Some(url) = &mut request.url {
             url.set_query(None);
             url.set_fragment(None);
+            let mut path = url.path().to_owned();
+            mask(&mut path);
+            url.set_path(&path);
         }
     }
     mask_option(&mut event.message);
+    mask_option(&mut event.transaction);
     if let Some(entry) = &mut event.logentry {
         mask(&mut entry.message);
         entry.params.iter_mut().for_each(scrub_value);
@@ -131,7 +171,11 @@ pub fn scrub_event(mut event: Event<'static>) -> Option<Event<'static>> {
         scrub_map(&mut breadcrumb.data);
     }
     event.tags.retain(|key, _| !is_forbidden(key));
-    event.tags.values_mut().for_each(mask);
+    for (key, value) in &mut event.tags {
+        if !key.starts_with(KEPT_VALUES_PREFIX) {
+            mask(value);
+        }
+    }
     scrub_map(&mut event.extra);
     event.contexts.retain(|key, _| !is_forbidden(key));
     for context in event.contexts.values_mut() {
@@ -145,23 +189,60 @@ pub fn scrub_event(mut event: Event<'static>) -> Option<Event<'static>> {
 }
 
 fn is_forbidden(key: &str) -> bool {
-    FORBIDDEN_KEY.iter().any(|pattern| pattern.is_match(key))
+    let key = normalized(key);
+    FORBIDDEN_KEY.iter().any(|pattern| pattern.is_match(&key))
+}
+
+/// `phoneNumber` → `phone_number`, `X-Forwarded-For` → `x_forwarded_for`:
+/// `_` before an uppercase letter that follows a lowercase letter or digit,
+/// then ASCII lowercase, with `-` as `_`.
+fn normalized(key: &str) -> String {
+    let mut out = String::with_capacity(key.len() + 4);
+    let mut after_lower_or_digit = false;
+    for c in key.chars() {
+        if c.is_ascii_uppercase() && after_lower_or_digit {
+            out.push('_');
+        }
+        after_lower_or_digit = c.is_ascii_lowercase() || c.is_ascii_digit();
+        out.push(if c == '-' {
+            '_'
+        } else {
+            c.to_ascii_lowercase()
+        });
+    }
+    out
 }
 
 fn scrub_map(map: &mut Map<String, Value>) {
     map.retain(|key, _| !is_forbidden(key));
-    map.values_mut().for_each(scrub_value);
+    scrub_entries(map.iter_mut());
+}
+
+fn scrub_entries<'a>(entries: impl Iterator<Item = (&'a String, &'a mut Value)>) {
+    for (key, value) in entries {
+        if !key.starts_with(KEPT_VALUES_PREFIX) {
+            scrub_value(value);
+        }
+    }
 }
 
 fn scrub_value(value: &mut Value) {
     match value {
         Value::String(text) => mask(text),
+        Value::Number(number) => {
+            if number
+                .as_f64()
+                .is_some_and(|n| n.abs() >= 10f64.powi(NUMERIC_MIN_DIGITS - 1))
+            {
+                *value = Value::from(NUMERIC_REPLACEMENT);
+            }
+        }
         Value::Array(items) => items.iter_mut().for_each(scrub_value),
         Value::Object(map) => {
             map.retain(|key, _| !is_forbidden(key));
-            map.values_mut().for_each(scrub_value);
+            scrub_entries(map.iter_mut());
         }
-        Value::Null | Value::Bool(_) | Value::Number(_) => {}
+        Value::Null | Value::Bool(_) => {}
     }
 }
 
@@ -171,9 +252,12 @@ fn mask_option(text: &mut Option<String>) {
     }
 }
 
+/// Applies each mask until the text stops changing: a match consumes one
+/// boundary character per side, so a number right after another one (two
+/// numbers joined by `;`) is only found on the next pass.
 fn mask(text: &mut String) {
     for (pattern, replacement) in MASK_REGEXES.iter() {
-        if let Cow::Owned(masked) = pattern.replace_all(text, *replacement) {
+        while let Cow::Owned(masked) = pattern.replace_all(text, *replacement) {
             *text = masked;
         }
     }
@@ -203,6 +287,8 @@ mod tests {
             })
             .collect();
         assert_eq!(fixture["masks"], serde_json::json!(masks));
+        assert_eq!(fixture["numeric_min_digits"], NUMERIC_MIN_DIGITS);
+        assert_eq!(fixture["numeric_replacement"], NUMERIC_REPLACEMENT);
     }
 
     #[test]
@@ -216,6 +302,79 @@ mod tests {
                 !is_forbidden(key.as_str().expect("string")),
                 "dropped {key}"
             );
+        }
+    }
+
+    #[test]
+    fn ids_and_timestamps_in_the_shared_fixture_stay_intact() {
+        for text in fixture()["unchanged"].as_array().expect("array") {
+            let text = text.as_str().expect("string");
+            let mut masked = text.to_owned();
+            mask(&mut masked);
+            assert_eq!(masked, text);
+        }
+    }
+
+    /// xorshift64*: deterministic ids without a random-number dependency.
+    struct Ids(u64);
+
+    impl Ids {
+        fn hex(&mut self, len: usize) -> String {
+            (0..len)
+                .map(|_| {
+                    self.0 ^= self.0 >> 12;
+                    self.0 ^= self.0 << 25;
+                    self.0 ^= self.0 >> 27;
+                    let nibble = (self.0.wrapping_mul(0x2545_f491_4f6c_dd1d) >> 60) as u32;
+                    char::from_digit(nibble, 16).expect("nibble")
+                })
+                .collect()
+        }
+
+        fn number(&mut self, below: u64) -> u64 {
+            u64::from_str_radix(&self.hex(8), 16).expect("hex") % below
+        }
+    }
+
+    #[test]
+    fn random_ids_and_timestamps_are_never_masked() {
+        let mut ids = Ids(0x5eed_5e7e_1234_abcd);
+        for _ in 0..20_000 {
+            let uuid = format!(
+                "{}-{}-{}-{}-{}",
+                ids.hex(8),
+                ids.hex(4),
+                ids.hex(4),
+                ids.hex(4),
+                ids.hex(12)
+            );
+            let span = loop {
+                let span = ids.hex(16);
+                if span.bytes().any(|byte| byte.is_ascii_alphabetic()) {
+                    break span;
+                }
+            };
+            let timestamp = format!(
+                "2026-{:02}-{:02}T{:02}:{:02}:{:02}.{:06}{}",
+                1 + ids.number(12),
+                1 + ids.number(28),
+                ids.number(24),
+                ids.number(60),
+                ids.number(60),
+                ids.number(1_000_000),
+                ["Z", "-05:00", "+00:00"][usize::try_from(ids.number(3)).expect("index")],
+            );
+            for id in [uuid, ids.hex(64), ids.hex(32), span, timestamp] {
+                for text in [
+                    id.clone(),
+                    format!("documento {id} no encontrado"),
+                    format!("/v1/{id}/x"),
+                ] {
+                    let mut masked = text.clone();
+                    mask(&mut masked);
+                    assert_eq!(masked, text);
+                }
+            }
         }
     }
 
