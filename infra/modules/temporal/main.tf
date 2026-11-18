@@ -15,8 +15,8 @@ resource "temporalcloud_namespace" "this" {
   }
 }
 
-# Namespace-scoped service accounts have no account role and can never reach another namespace.
-# https://docs.temporal.io/cloud/service-accounts#namespace-scoped-service-accounts
+# Namespace-scoped service accounts get only an implicit Read account role and can never reach another namespace.
+# https://docs.temporal.io/cloud/manage-access/service-accounts#namespace-scoped-service-accounts
 resource "temporalcloud_service_account" "worker" {
   name        = "sereno-${var.stack}-worker"
   description = "Workers and API of sereno-${var.stack}; its API key is rotated from Secrets Manager"
