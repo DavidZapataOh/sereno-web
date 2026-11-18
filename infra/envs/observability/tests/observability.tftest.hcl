@@ -128,3 +128,12 @@ run "irm_pages_with_important_notifications" {
     error_message = "Each contact point sends to its own Grafana Alerting integration in IRM."
   }
 }
+
+run "prod_alone_watches_the_stack" {
+  command = plan
+
+  assert {
+    condition     = { for env, e in local.environments : env => [e.ai_daily_spend_alert_usd, e.stack_alerts] } == { staging = [1, false], prod = [17, true] }
+    error_message = "prod notifies above USD 17 of AI a day and alone watches the stack's free quota; staging notifies above USD 1."
+  }
+}

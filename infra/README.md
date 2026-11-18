@@ -156,7 +156,7 @@ The latest API release is the newest `s3://sereno-artifacts-<account_id>/release
 
 ## Observability
 
-`envs/observability` holds the Grafana Cloud objects of both environments in the stack they share: per environment (`modules/observability`, one folder each) the six SLOs, the `slo-extra` alert rules and the API's synthetic check; once for the stack the IRM escalation chains and integrations, their contact points (`founder-page`, `founder-notify`) and the notification policy tree. It has no AWS resources and keeps its state at `observability.tfstate` in the management account's bucket, which only the founder reads: the IRM integration URLs in it accept alerts from whoever holds them. It outlives staging's sessions, so SLO history does too.
+`envs/observability` holds the Grafana Cloud objects of both environments in the stack they share: per environment (`modules/observability`, one folder each) the six SLOs, the `slo-extra` and `cost` alert rules, the API's synthetic check and the dashboards; once for the stack the IRM escalation chains and integrations, their contact points (`founder-page`, `founder-notify`) and the notification policy tree. It has no AWS resources and keeps its state at `observability.tfstate` in the management account's bucket, which only the founder reads: the IRM integration URLs in it accept alerts from whoever holds them. It outlives staging's sessions, so SLO history does too.
 
 - prod follows `enabled` in `envs/prod/terraform.tfvars`: disabled, its SLOs exist without alert rules, `slo-extra` is paused and there is no probe; enabled, it is probed and pages.
 - staging's check exists disabled. `staging.yml` switches it on once the API answers and off before the destroy (`infra/scripts/synthetic-check.sh`), so the probes run only during sessions. Staging alerts always go to `founder-notify`.
@@ -167,6 +167,16 @@ The latest API release is the newest `s3://sereno-artifacts-<account_id>/release
   ```sh
   GRAFANA_URL=https://shorthaddock1971.grafana.net GRAFANA_AUTH="$(cat ~/.config/sereno/grafana-terraform-token)" \
     infra/scripts/grafana-rollback-contact-point.sh <~/.config/sereno/github-rollback-token
+  ```
+
+- Dashboards, per environment with uid `sereno-<env>-<name>`: `Operations` (rate, errors and duration per service from span metrics and Caddy, the host's memory, CPU and disk, Temporal's oldest waiting task and activity failures), `SLO` (each SLO against its objective and its error budget), `Cost` (AI spend by model, business-initiated WhatsApp messages by category, the cost guard's refusals and overrides, the stack's free quota) and `Ledger`. The JSON lives in `modules/observability/dashboards`, without `id` and `uid`; Terraform sets the uid and the hidden variables (`env`, the data sources, the probed URL, the SLO list). To change a dashboard, edit it in Grafana, export it, remove `id` and `uid`, and replace the file. Infrastructure cost per component is in Cost Explorer and the AWS budgets.
+- The `cost` rules: `cost-guard-hard-block` (notify) and `cost-guard-unavailable` (page) count the cost guard's refusals at the hard limit and with its counters down; `ai-spend-daily` notifies when 24 hours of AI spend pass the environment's threshold (`ai_daily_spend_alert_usd` in `main.tf`); `free-quota-80`, in prod's folder only, notifies when any Grafana Cloud Free allowance (active series, logs GB, traces GB, synthetic executions) is more than 80 % used, the point to move to Grafana Pro.
+- `temporal-cloud`, the Metrics Endpoint scrape job that reads Temporal Cloud's OpenMetrics (only Sereno's namespaces and the metrics the dashboards read, once a minute), holds a Temporal Cloud API key, so a script creates it outside Terraform; run it once, and again to rotate the key. The key belongs to a Temporal Cloud service account with the Metrics Read-Only role; the Grafana token is an access policy token with `integration-management:read`, `integration-management:write` and `stacks:read`, and the stack's Connections API URL and id are on its details page:
+
+  ```sh
+  GRAFANA_CONNECTIONS_API_URL="$(cat ~/.config/sereno/grafana-connections-api-url)" GRAFANA_STACK_ID="$(cat ~/.config/sereno/grafana-stack-id)" \
+  GRAFANA_CONNECTIONS_API_ACCESS_TOKEN="$(cat ~/.config/sereno/grafana-connections-token)" \
+    infra/scripts/grafana-temporal-scrape-job.sh <~/.config/sereno/temporal-metrics-api-key
   ```
 
 Plan and apply locally, with the tokens in the command's environment only:

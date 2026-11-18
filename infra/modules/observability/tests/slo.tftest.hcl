@@ -1,13 +1,23 @@
 mock_provider "grafana" {
   override_during = plan
+
+  # The API assigns SLO UUIDs; the SLO dashboard lists them.
+  mock_resource "grafana_slo" {
+    defaults = {
+      id = "mock-slo-uuid"
+    }
+  }
 }
 
 variables {
-  env            = "prod"
-  mode           = "live"
-  api_domain     = "api.sereno.finance"
-  datasource_uid = "grafanacloud-prom"
-  probe_ids      = [11, 22]
+  env                      = "prod"
+  mode                     = "live"
+  api_domain               = "api.sereno.finance"
+  datasource_uid           = "grafanacloud-prom"
+  usage_datasource_uid     = "grafanacloud-usage"
+  probe_ids                = [11, 22]
+  stack_alerts             = true
+  ai_daily_spend_alert_usd = 17
 }
 
 run "six_slos_with_launch_objectives" {
@@ -93,13 +103,13 @@ run "six_slos_with_launch_objectives" {
   }
 
   assert {
-    condition     = toset([for r in grafana_rule_group.slo_extra.rule : r.name]) == toset(["unverified-figures", "api-down", "worker-activity-failure-rate", "first-number-p50"])
+    condition     = toset([for r in grafana_rule_group.this["slo-extra"].rule : r.name]) == toset(["unverified-figures", "api-down", "worker-activity-failure-rate", "first-number-p50"])
     error_message = "slo-extra holds the four contract rules."
   }
 
   assert {
     condition = {
-      for r in grafana_rule_group.slo_extra.rule : r.name => [r.labels, r.for, r.is_paused, r.no_data_state]
+      for r in grafana_rule_group.this["slo-extra"].rule : r.name => [r.labels, r.for, r.is_paused, r.no_data_state]
       } == {
       "unverified-figures"           = [tomap({ severity = "page", sereno_env = "prod" }), "0s", false, "OK"]
       "api-down"                     = [tomap({ severity = "page", sereno_env = "prod" }), "4m", false, "OK"]
@@ -111,7 +121,7 @@ run "six_slos_with_launch_objectives" {
 
   assert {
     condition = {
-      for r in grafana_rule_group.slo_extra.rule : r.name => jsondecode(r.data[0].model).expr
+      for r in grafana_rule_group.this["slo-extra"].rule : r.name => jsondecode(r.data[0].model).expr
       } == {
       "unverified-figures"           = "sum(increase(unverified_figure_sent_total{deployment_environment_name=\"prod\"}[5m]))"
       "api-down"                     = "max(probe_success{job=\"api-readyz\",instance=\"https://api.sereno.finance/healthz\"})"
@@ -123,7 +133,7 @@ run "six_slos_with_launch_objectives" {
 
   assert {
     condition = {
-      for r in grafana_rule_group.slo_extra.rule : r.name => [
+      for r in grafana_rule_group.this["slo-extra"].rule : r.name => [
         jsondecode(r.data[1].model).conditions[0].evaluator.type,
         jsondecode(r.data[1].model).conditions[0].evaluator.params[0],
       ]
@@ -137,7 +147,7 @@ run "six_slos_with_launch_objectives" {
   }
 
   assert {
-    condition     = grafana_rule_group.slo_extra.name == "slo-extra" && grafana_rule_group.slo_extra.folder_uid == "sereno-prod" && grafana_folder.this.uid == "sereno-prod"
+    condition     = grafana_rule_group.this["slo-extra"].name == "slo-extra" && grafana_rule_group.this["slo-extra"].folder_uid == "sereno-prod" && grafana_folder.this.uid == "sereno-prod"
     error_message = "The rules live in the environment's folder."
   }
 }
@@ -195,14 +205,14 @@ run "staging_check_waits_for_sessions" {
   }
 
   assert {
-    condition     = alltrue([for r in grafana_rule_group.slo_extra.rule : r.labels.sereno_env == "staging" && !r.is_paused])
+    condition     = alltrue([for r in grafana_rule_group.this["slo-extra"].rule : r.labels.sereno_env == "staging" && !r.is_paused])
     error_message = "Staging's rules run and carry their environment."
   }
 
   assert {
     condition = alltrue(concat(
       [for s in grafana_slo.this : strcontains(s.query[0].freeform[0].query, "deployment_environment_name=\"staging\"") && !strcontains(s.query[0].freeform[0].query, "prod")],
-      [for r in grafana_rule_group.slo_extra.rule : strcontains(r.data[0].model, "staging") && !strcontains(r.data[0].model, "prod")],
+      [for r in grafana_rule_group.this["slo-extra"].rule : strcontains(r.data[0].model, "staging") && !strcontains(r.data[0].model, "prod")],
     ))
     error_message = "Staging's SLOs and rules read only staging's signals."
   }
@@ -227,9 +237,229 @@ run "dormant_environment_measures_without_alerting" {
 
   assert {
     condition = (
-      toset([for r in grafana_rule_group.slo_extra.rule : r.name]) == toset(["unverified-figures", "worker-activity-failure-rate", "first-number-p50"])
-      && alltrue([for r in grafana_rule_group.slo_extra.rule : r.is_paused])
+      toset([for r in grafana_rule_group.this["slo-extra"].rule : r.name]) == toset(["unverified-figures", "worker-activity-failure-rate", "first-number-p50"])
+      && alltrue([for r in grafana_rule_group.this["slo-extra"].rule : r.is_paused])
     )
     error_message = "A disabled environment has no api-down rule, and its other rules are paused."
+  }
+}
+
+run "dashboards_per_environment" {
+  command = plan
+
+  assert {
+    condition     = length(grafana_dashboard.this) == 4
+    error_message = "Four dashboards per environment."
+  }
+
+  assert {
+    condition     = sort([for d in grafana_dashboard.this : jsondecode(d.config_json).title]) == tolist(["Cost", "Ledger", "Operations", "SLO"])
+    error_message = "Operations, SLO, Cost and Ledger."
+  }
+
+  assert {
+    condition = (
+      { for k, d in grafana_dashboard.this : k => jsondecode(d.config_json).uid } == {
+        operations = "sereno-prod-operations"
+        slo        = "sereno-prod-slo"
+        cost       = "sereno-prod-cost"
+        ledger     = "sereno-prod-ledger"
+      }
+      && alltrue([for d in grafana_dashboard.this : !contains(keys(jsondecode(d.config_json)), "id") && d.folder == "sereno-prod"])
+    )
+    error_message = "Each dashboard has a fixed uid of its environment, no id, and lives in the environment's folder."
+  }
+
+  assert {
+    condition = alltrue(flatten([
+      for d in grafana_dashboard.this : [
+        for v in jsondecode(d.config_json).templating.list : (
+          v.name == "env" ? v.type == "constant" && v.query == "prod" && v.hide == 2 :
+          v.name == "datasource" ? v.type == "datasource" && v.current.value == "grafanacloud-prom" && v.hide == 2 :
+          v.name == "usage" ? v.type == "datasource" && v.current.value == "grafanacloud-usage" && v.hide == 2 :
+          v.name == "probe_target" ? v.type == "constant" && v.query == "https://api.sereno.finance/healthz" :
+          v.name == "slo"
+        )
+      ]
+    ]))
+    error_message = "The environment fixes the hidden env, data source and probe variables of every dashboard."
+  }
+
+  assert {
+    condition = alltrue(flatten([
+      for d in grafana_dashboard.this : [
+        for p in jsondecode(d.config_json).panels : contains(["$${datasource}", "$${usage}"], p.datasource.uid) if p.type != "row" && p.type != "text"
+      ]
+    ]))
+    error_message = "Panels read the data sources through the variables, never a literal UID."
+  }
+
+  assert {
+    condition = (
+      [for v in jsondecode(grafana_dashboard.this["slo"].config_json).templating.list : v.query if v.name == "slo"]
+      == [join(",", [for k in sort(keys(grafana_slo.this)) : "${k} : ${grafana_slo.this[k].id}"])]
+    )
+    error_message = "The SLO dashboard lists the environment's six SLOs by name and reads their recordings by UUID."
+  }
+
+  # The metric names each dashboard reads: those the services, the Collector, Temporal and Grafana export.
+  assert {
+    condition = {
+      for k, d in grafana_dashboard.this : k => toset(flatten([
+        for p in jsondecode(d.config_json).panels : [
+          for t in try(p.targets, []) : flatten(regexall("([a-z_][a-z0-9_]*)\\{", t.expr))
+        ]
+      ]))
+      } == {
+      operations = toset([
+        "traces_span_metrics_calls_total", "traces_span_metrics_duration_seconds_bucket",
+        "caddy_http_request_duration_seconds_count_total",
+        "system_memory_utilization_ratio", "system_cpu_utilization_ratio", "system_filesystem_utilization_ratio",
+        "temporal_cloud_v1_approximate_backlog_age", "temporal_cloud_v1_activity_fail_count", "temporal_cloud_v1_activity_timeout_count",
+        "temporal_activity_schedule_to_start_latency_seconds_bucket", "temporal_activity_execution_failed_total", "temporal_activity_execution_latency_seconds_count",
+      ])
+      slo = toset([
+        "grafana_slo_sli_window", "grafana_slo_objective", "unverified_figure_sent_total", "first_number_latency_seconds_bucket", "probe_success",
+      ])
+      cost = toset([
+        "ai_cost_usd_total", "whatsapp_messages_total", "cost_guard_blocked_total", "cost_guard_override_total",
+      ])
+      ledger = toset([
+        "ledger_post_latency_seconds_bucket", "ledger_post_latency_seconds_count", "ledger_batch_size_bucket", "ledger_invariant_failed_total",
+      ])
+    }
+    error_message = "Each dashboard reads exactly the metrics its signals export."
+  }
+
+  assert {
+    condition = alltrue(flatten([
+      for d in grafana_dashboard.this : [
+        for p in jsondecode(d.config_json).panels : [
+          for t in try(p.targets, []) : strcontains(t.expr, "deployment_environment_name=\"$env\"") if strcontains(t.expr, "deployment_environment_name")
+        ]
+      ]
+    ])) && alltrue([for k in ["operations", "slo", "cost", "ledger"] : !strcontains(file("${path.module}/dashboards/${k}.json"), "prod") && !strcontains(file("${path.module}/dashboards/${k}.json"), "staging")])
+    error_message = "Dashboards filter by the env variable and name no environment themselves."
+  }
+
+  assert {
+    condition = (
+      [for p in jsondecode(grafana_dashboard.this["cost"].config_json).panels : p.targets[0].expr if p.title == "Free quota used (whole stack)"]
+      == [for r in grafana_rule_group.this["cost"].rule : jsondecode(r.data[0].model).expr if r.name == "free-quota-80"]
+    )
+    error_message = "The Cost dashboard shows the same quota usage free-quota-80 alerts on."
+  }
+
+  assert {
+    condition = (
+      [for p in jsondecode(grafana_dashboard.this["operations"].config_json).panels : [p.targets[0].expr, p.fieldConfig.defaults.max, [for s in p.fieldConfig.defaults.thresholds.steps : s.value]] if p.title == "Host memory used"]
+      == [["max(system_memory_utilization_ratio{deployment_environment_name=\"$env\",state=\"used\"})", 1, [null, 0.75, 0.84]]]
+    )
+    error_message = "Host memory is read against the parent's budget: warning at 75 %, red at 84 % (about 3 GiB of its 3.58 GiB)."
+  }
+}
+
+run "cost_alerts" {
+  command = plan
+
+  assert {
+    condition     = grafana_rule_group.this["cost"].name == "cost" && grafana_rule_group.this["cost"].folder_uid == "sereno-prod" && grafana_rule_group.this["cost"].interval_seconds == 60
+    error_message = "The cost rules live in the environment's folder and run every minute."
+  }
+
+  assert {
+    condition = {
+      for r in grafana_rule_group.this["cost"].rule : r.name => [r.labels, r.for, r.is_paused, r.no_data_state, r.data[0].datasource_uid]
+      } == {
+      "cost-guard-hard-block"  = [tomap({ severity = "notify", sereno_env = "prod" }), "0s", false, "OK", "grafanacloud-prom"]
+      "cost-guard-unavailable" = [tomap({ severity = "page", sereno_env = "prod" }), "0s", false, "OK", "grafanacloud-prom"]
+      "ai-spend-daily"         = [tomap({ severity = "notify", sereno_env = "prod" }), "0s", false, "OK", "grafanacloud-prom"]
+      "free-quota-80"          = [tomap({ severity = "notify", sereno_env = "prod" }), "1h", false, "OK", "grafanacloud-usage"]
+    }
+    error_message = "Counters down page; hard blocks, daily AI spend and free quota notify; the quota reads Grafana's usage data source."
+  }
+
+  assert {
+    condition = {
+      for r in grafana_rule_group.this["cost"].rule : r.name => jsondecode(r.data[0].model).expr
+      } == {
+      "cost-guard-hard-block"  = "sum by (kind) (increase(cost_guard_blocked_total{deployment_environment_name=\"prod\",limit=\"hard\"}[15m]))"
+      "cost-guard-unavailable" = "sum by (kind) (increase(cost_guard_blocked_total{deployment_environment_name=\"prod\",limit=\"unavailable\"}[5m]))"
+      "ai-spend-daily"         = "sum(increase(ai_cost_usd_total{deployment_environment_name=\"prod\"}[24h]))"
+      "free-quota-80"          = "label_replace(max(grafanacloud_org_logs_usage) / 50, \"quota\", \"logs-gb\", \"\", \"\") or label_replace(sum(grafanacloud_instance_active_series) / 10000, \"quota\", \"metrics-series\", \"\", \"\") or label_replace(max(grafanacloud_org_sm_billable_check_executions) / 100000, \"quota\", \"synthetic-executions\", \"\", \"\") or label_replace(max(grafanacloud_org_traces_usage) / 50, \"quota\", \"traces-gb\", \"\", \"\")"
+    }
+    error_message = "Each cost rule reads its own signal; the quota compares month-to-date usage with Grafana Cloud Free's 10k series, 50 GB of logs and traces and 100k synthetic executions."
+  }
+
+  assert {
+    condition = {
+      for r in grafana_rule_group.this["cost"].rule : r.name => [
+        jsondecode(r.data[1].model).conditions[0].evaluator.type,
+        jsondecode(r.data[1].model).conditions[0].evaluator.params[0],
+      ]
+      } == {
+      "cost-guard-hard-block"  = ["gt", 0]
+      "cost-guard-unavailable" = ["gt", 0]
+      "ai-spend-daily"         = ["gt", 17]
+      "free-quota-80"          = ["gt", 0.8]
+    }
+    error_message = "Any hard block, any unavailable block, more than the daily AI threshold, any quota above 80 %."
+  }
+}
+
+run "ai_threshold_must_be_positive" {
+  command = plan
+
+  variables {
+    ai_daily_spend_alert_usd = 0
+  }
+
+  expect_failures = [var.ai_daily_spend_alert_usd]
+}
+
+run "staging_dashboards_and_cost_rules" {
+  command = plan
+
+  variables {
+    env          = "staging"
+    mode         = "session"
+    api_domain   = "api.staging.sereno.finance"
+    stack_alerts = false
+  }
+
+  assert {
+    condition = (
+      sort([for d in grafana_dashboard.this : jsondecode(d.config_json).uid]) == tolist(["sereno-staging-cost", "sereno-staging-ledger", "sereno-staging-operations", "sereno-staging-slo"])
+      && alltrue([for d in grafana_dashboard.this : d.folder == "sereno-staging" && one([for v in jsondecode(d.config_json).templating.list : v.query if v.name == "env"]) == "staging"])
+    )
+    error_message = "Staging has its own dashboards, fixed to staging."
+  }
+
+  assert {
+    condition = (
+      toset([for r in grafana_rule_group.this["cost"].rule : r.name]) == toset(["cost-guard-hard-block", "cost-guard-unavailable", "ai-spend-daily"])
+      && alltrue([for r in grafana_rule_group.this["cost"].rule : r.labels.sereno_env == "staging" && strcontains(r.data[0].model, "deployment_environment_name=\\\"staging\\\"")])
+    )
+    error_message = "The stack's quota is alerted once, from the environment that holds the stack alerts; staging's cost rules read staging."
+  }
+}
+
+run "dormant_cost_rules_pause_but_quota_keeps_watch" {
+  command = plan
+
+  variables {
+    mode = "dormant"
+  }
+
+  assert {
+    condition = {
+      for r in grafana_rule_group.this["cost"].rule : r.name => r.is_paused
+      } == {
+      "cost-guard-hard-block"  = true
+      "cost-guard-unavailable" = true
+      "ai-spend-daily"         = true
+      "free-quota-80"          = false
+    }
+    error_message = "A dormant environment pauses its own cost rules; the quota of the shared stack is still watched."
   }
 }

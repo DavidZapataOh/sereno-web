@@ -41,3 +41,23 @@ variable "probe_ids" {
     error_message = "Two probes: api-down fires only when both fail."
   }
 }
+
+variable "usage_datasource_uid" {
+  description = "UID of the stack's grafanacloud-usage data source, where Grafana Cloud reports the organization's usage."
+  type        = string
+}
+
+variable "stack_alerts" {
+  description = "Whether this environment's folder also holds the alerts about the stack both environments share (free-quota-80). Exactly one environment sets it."
+  type        = bool
+}
+
+variable "ai_daily_spend_alert_usd" {
+  description = "AI spend of the environment over 24 hours, in US dollars, above which ai-spend-daily notifies."
+  type        = number
+
+  validation {
+    condition     = var.ai_daily_spend_alert_usd > 0
+    error_message = "ai_daily_spend_alert_usd is a positive amount."
+  }
+}
