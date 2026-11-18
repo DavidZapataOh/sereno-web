@@ -1,2 +1,8 @@
 framework:
   - terraform
+external-checks-dir:
+  - infra/policies
+# infra/smoke is checked with trivy; the fixtures break the custom checks on purpose.
+skip-path:
+  - infra/smoke
+  - infra/policies/tests/fixtures
