@@ -7,6 +7,7 @@ pub mod db;
 pub mod http;
 mod init;
 pub mod metrics;
+pub mod sentry;
 #[cfg(feature = "temporal")]
 pub mod temporal;
 mod user_hash;

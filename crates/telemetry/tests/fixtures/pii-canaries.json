@@ -1,0 +1,43 @@
+{
+  "forbidden_key_patterns": [
+    "(^|\\.)(phone|email|document_number|amount|message_text|account_number)$",
+    "^(user\\.(email|full_name|name)|enduser\\.id|client\\.address|url\\.query|url\\.full|http\\.request\\.header\\..*|db\\.query\\.parameter\\..*)$"
+  ],
+  "masks": [
+    { "pattern": "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}", "replacement": "<email>" },
+    { "pattern": "\\$\\s?\\d[\\d.,]*", "replacement": "<amount>" },
+    { "pattern": "\\+?\\d[\\d .-]{5,}\\d", "replacement": "<number>" }
+  ],
+  "keys": {
+    "forbidden": [
+      "phone", "email", "document_number", "amount", "message_text", "account_number",
+      "user.phone", "user.email", "user.full_name", "user.name", "enduser.id", "client.address",
+      "url.query", "url.full", "http.request.header.authorization", "db.query.parameter.0"
+    ],
+    "allowed": [
+      "sereno.flow", "sereno.document_id", "sereno.user_hash", "http.route", "url.path",
+      "phone_verified", "telephone_country", "amount_bucket"
+    ]
+  },
+  "canaries": [
+    "3001234567", "300 123 4567", "+57 300 123 4567", "ana.canary@example.com",
+    "1020304050", "1.020.304.050", "1250000", "1.250.000", "$1.250.000",
+    "0011223344556677", "203.0.113.7", "CANARY-MESSAGE-TEXT"
+  ],
+  "free_text": [
+    {
+      "input": "Llamar al +57 300 123 4567, correo ana.canary@example.com, monto $1.250.000, cédula 1020304050",
+      "masked": "Llamar al <number>, correo <email>, monto <amount> cédula <number>"
+    },
+    { "input": "falló para 3001234567", "masked": "falló para <number>" },
+    {
+      "input": "transferencia de 1.250.000 a la cuenta 0011223344556677",
+      "masked": "transferencia de <number> a la cuenta <number>"
+    },
+    {
+      "input": "cliente 203.0.113.7 con cédula 1.020.304.050",
+      "masked": "cliente <number> con cédula <number>"
+    },
+    { "input": "HTTP 404 tras 3 intentos", "masked": "HTTP 404 tras 3 intentos" }
+  ]
+}

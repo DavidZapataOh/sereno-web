@@ -20,7 +20,9 @@ opentelemetry-appender-tracing.workspace = true
 opentelemetry-http = { workspace = true, optional = true }
 opentelemetry-otlp.workspace = true
 opentelemetry_sdk.workspace = true
+regex.workspace = true
 secrecy.workspace = true
+sentry.workspace = true
 sha2.workspace = true
 sqlx = { workspace = true, optional = true }
 temporalio-common = { workspace = true, optional = true }
@@ -34,6 +36,7 @@ url.workspace = true
 [dev-dependencies]
 axum.workspace = true
 futures.workspace = true
+sentry = { workspace = true, features = ["test"] }
 sqlx = { workspace = true, features = ["postgres", "runtime-tokio"] }
 serde_json.workspace = true
 telemetry = { path = ".", features = ["http", "sqlx", "temporal", "testing"] }

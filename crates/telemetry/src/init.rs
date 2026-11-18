@@ -1,4 +1,4 @@
-use std::{str::FromStr, time::Duration};
+use std::{fmt, str::FromStr, time::Duration};
 
 use opentelemetry::{KeyValue, global, trace::TracerProvider as _};
 use opentelemetry_appender_tracing::layer::OpenTelemetryTracingBridge;
@@ -36,6 +36,10 @@ const ALWAYS_OFF: [&str; 4] = ["h2", "hyper", "tonic", "sqlx::query"];
 /// again on every replay and a new trace on every poll. [`crate::temporal`]
 /// traces workflows and activities instead.
 const SDK_SPANS_OFF: &str = "temporalio_";
+/// Target prefix of the OpenTelemetry SDK and exporters, kept out of Sentry:
+/// with the Collector down they log an export error per batch, which would
+/// spend the Sentry event quota on one known condition.
+const OTEL_SDK: &str = "opentelemetry";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Environment {
@@ -130,14 +134,27 @@ pub enum TelemetryError {
     Subscriber(#[from] TryInitError),
 }
 
-/// Keeps the tracer, meter and logger providers alive; dropping it exports
-/// what is still queued and shuts them down.
+/// Keeps the tracer, meter and logger providers and the Sentry client alive;
+/// dropping it exports what is still queued and shuts them down.
 #[must_use = "dropping the guard shuts telemetry down"]
-#[derive(Debug)]
 pub struct TelemetryGuard {
     tracer: SdkTracerProvider,
     meter: SdkMeterProvider,
     logger: SdkLoggerProvider,
+    /// Flushes the Sentry queue and closes the client when dropped, after the
+    /// providers have shut down.
+    sentry: Option<::sentry::ClientInitGuard>,
+}
+
+impl fmt::Debug for TelemetryGuard {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TelemetryGuard")
+            .field("tracer", &self.tracer)
+            .field("meter", &self.meter)
+            .field("logger", &self.logger)
+            .field("sentry", &self.sentry.is_some())
+            .finish()
+    }
 }
 
 impl Drop for TelemetryGuard {
@@ -160,6 +177,10 @@ impl Drop for TelemetryGuard {
 /// Installs traces, metrics and logs over OTLP/gRPC to `config.otlp_endpoint`,
 /// the W3C trace-context propagator and the global `tracing` subscriber.
 ///
+/// With a Sentry DSN, `ERROR` events and panics also go to Sentry, scrubbed of
+/// personal data and linked to their trace (see [`crate::sentry`]). Without a
+/// DSN, or with an invalid one, Sentry stays off and the rest still starts.
+///
 /// Must run inside a Tokio runtime: the gRPC exporters are built on it.
 /// Every signal goes through a bounded queue that drops when full, so an
 /// unreachable Collector never slows the application down.
@@ -169,6 +190,10 @@ impl Drop for TelemetryGuard {
 /// Fails when an exporter cannot be built or a global subscriber already exists.
 pub fn init(config: TelemetryConfig) -> Result<TelemetryGuard, TelemetryError> {
     let resource = resource(&config);
+    let sentry = config
+        .sentry_dsn
+        .as_deref()
+        .and_then(|dsn| start_sentry(&config, dsn));
     let endpoint = String::from(config.otlp_endpoint);
     let spans = opentelemetry_otlp::SpanExporter::builder()
         .with_tonic()
@@ -185,10 +210,28 @@ pub fn init(config: TelemetryConfig) -> Result<TelemetryGuard, TelemetryError> {
         .with_endpoint(endpoint)
         .with_timeout(EXPORT_TIMEOUT)
         .build()?;
-    providers(resource, spans, metrics, logs).install(config.service_name)
+    let capture_errors = sentry.is_some();
+    let mut guard = providers(resource, spans, metrics, logs);
+    guard.sentry = sentry;
+    guard.install(config.service_name, capture_errors)
 }
 
-/// Same pipeline as [`init`], exporting to in-memory exporters.
+fn start_sentry(config: &TelemetryConfig, dsn: &str) -> Option<::sentry::ClientInitGuard> {
+    let Ok(dsn) = dsn.parse() else {
+        eprintln!(
+            "telemetry: the Sentry DSN of {} is invalid; Sentry stays off",
+            config.service_name
+        );
+        return None;
+    };
+    let mut options = crate::sentry::client_options(config);
+    options.dsn = Some(dsn);
+    Some(::sentry::init(options))
+}
+
+/// Same pipeline as [`init`], exporting to in-memory exporters. `ERROR`
+/// events reach whichever Sentry client the current hub holds, such as the
+/// one `sentry::test` binds.
 #[cfg(feature = "testing")]
 pub struct TestTelemetry {
     pub spans: InMemorySpanExporter,
@@ -227,7 +270,7 @@ pub fn init_for_test(config: TelemetryConfig) -> TestTelemetry {
         metrics.clone(),
         logs.clone(),
     )
-    .install(config.service_name)
+    .install(config.service_name, true)
     .expect("install telemetry once per test process");
     TestTelemetry {
         spans,
@@ -276,11 +319,16 @@ fn providers(
             .with_resource(resource)
             .with_batch_exporter(logs)
             .build(),
+        sentry: None,
     }
 }
 
 impl TelemetryGuard {
-    fn install(self, service_name: &'static str) -> Result<Self, TelemetryError> {
+    fn install(
+        self,
+        service_name: &'static str,
+        capture_errors: bool,
+    ) -> Result<Self, TelemetryError> {
         tracing_subscriber::registry()
             .with(env_filter())
             .with(
@@ -293,6 +341,13 @@ impl TelemetryGuard {
                     ),
             )
             .with(OpenTelemetryTracingBridge::new(&self.logger))
+            .with(capture_errors.then(|| {
+                ::sentry::integrations::tracing::ErrorLayer::new().with_filter(
+                    Targets::new()
+                        .with_default(LevelFilter::ERROR)
+                        .with_target(OTEL_SDK, LevelFilter::OFF),
+                )
+            }))
             .try_init()?;
         global::set_text_map_propagator(TraceContextPropagator::new());
         global::set_tracer_provider(self.tracer.clone());
