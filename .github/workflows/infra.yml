@@ -97,9 +97,10 @@ jobs:
               - infra/scripts/build-lambda.sh
               - services/secret-rotation/**
 
+  # On push these gate the apply, so they always run and cover all of main at the applied commit.
   terraform:
     needs: changes
-    if: needs.changes.outputs.terraform == 'true'
+    if: github.event_name == 'push' || needs.changes.outputs.terraform == 'true'
     # arm64 like the host and the Lambda, and cheaper per minute than x64.
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
@@ -157,7 +158,7 @@ jobs:
 
   shell:
     needs: changes
-    if: needs.changes.outputs.shell == 'true'
+    if: github.event_name == 'push' || needs.changes.outputs.shell == 'true'
     # validate.sh runs linux/arm64 images, natively here.
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
