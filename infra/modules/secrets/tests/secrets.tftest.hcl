@@ -181,10 +181,10 @@ run "rotation_role_least_privilege" {
       ] == [{
         Sid      = "RotateTemporalApiKey"
         Effect   = "Allow"
-        Action   = ["secretsmanager:DescribeSecret", "secretsmanager:GetSecretValue", "secretsmanager:PutSecretValue", "secretsmanager:UpdateSecretVersionStage"]
+        Action   = ["secretsmanager:DescribeSecret", "secretsmanager:GetSecretValue", "secretsmanager:ListSecretVersionIds", "secretsmanager:PutSecretValue", "secretsmanager:UpdateSecretVersionStage"]
         Resource = aws_secretsmanager_secret.this["temporal/api-key"].arn
     }]
-    error_message = "The role may describe, read, write and stage only the Temporal API key."
+    error_message = "The role may describe, read, list the versions of, write and stage only the Temporal API key."
   }
 
   assert {

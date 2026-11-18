@@ -19,9 +19,8 @@ const API_VERSION_HEADER: &str = "temporal-cloud-api-version";
 
 pub const STATE_ACTIVE: &str = "RESOURCE_STATE_ACTIVE";
 pub const STATE_ACTIVATING: &str = "RESOURCE_STATE_ACTIVATING";
-pub const STATE_DELETING: &str = "RESOURCE_STATE_DELETING";
-pub const STATE_DELETED: &str = "RESOURCE_STATE_DELETED";
-const LIST_PAGE_SIZE: &str = "100";
+const STATE_DELETING: &str = "RESOURCE_STATE_DELETING";
+const STATE_DELETED: &str = "RESOURCE_STATE_DELETED";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum OwnerType {
@@ -59,37 +58,11 @@ struct GetApiKeyResponse {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct ListApiKeysResponse {
-    #[serde(default)]
-    pub api_keys: Vec<ApiKey>,
-    #[serde(default)]
-    pub next_page_token: String,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ApiKey {
-    #[serde(default)]
-    pub id: String,
+struct ApiKey {
     #[serde(default)]
     resource_version: String,
     #[serde(default)]
-    spec: ApiKeyNames,
-    #[serde(default)]
-    pub state: String,
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ApiKeyNames {
-    #[serde(default)]
-    display_name: String,
-}
-
-impl ApiKey {
-    pub fn display_name(&self) -> &str {
-        &self.spec.display_name
-    }
+    state: String,
 }
 
 /// The `rpcStatus` body the gateway returns on errors.
@@ -169,28 +142,6 @@ impl TemporalCloud {
         }
     }
 
-    /// Every key of a service account, following `nextPageToken`.
-    pub async fn list_api_keys(&self, owner_id: &str) -> Result<Vec<ApiKey>, RotationError> {
-        let mut keys = Vec::new();
-        let mut page_token: Option<String> = None;
-        loop {
-            let body = self
-                .send(
-                    Method::GET,
-                    list_api_keys_url(owner_id, page_token.as_deref()),
-                    None,
-                )
-                .await?;
-            let page: ListApiKeysResponse = serde_json::from_slice(&body)
-                .map_err(|e| RotationError::malformed("API key list", &e))?;
-            keys.extend(page.api_keys);
-            if page.next_page_token.is_empty() {
-                return Ok(keys);
-            }
-            page_token = Some(page.next_page_token);
-        }
-    }
-
     async fn get_api_key(&self, key_id: &str) -> Result<ApiKey, RotationError> {
         let body = self
             .send(Method::GET, api_keys_url(Some(key_id)), None)
@@ -246,21 +197,6 @@ fn api_keys_url(key_id: Option<&str>) -> Url {
     url
 }
 
-fn list_api_keys_url(owner_id: &str, page_token: Option<&str>) -> Url {
-    let mut url = api_keys_url(None);
-    {
-        let mut query = url.query_pairs_mut();
-        query
-            .append_pair("ownerId", owner_id)
-            .append_pair("ownerType", "OWNER_TYPE_SERVICE_ACCOUNT")
-            .append_pair("pageSize", LIST_PAGE_SIZE);
-        if let Some(page_token) = page_token {
-            query.append_pair("pageToken", page_token);
-        }
-    }
-    url
-}
-
 impl RotationError {
     fn is_not_found(&self) -> bool {
         matches!(self, Self::Temporal { status, .. } if *status == StatusCode::NOT_FOUND)
@@ -303,28 +239,5 @@ mod tests {
             api_keys_url(Some("../users?x=1")).as_str(),
             "https://saas-api.tmprl.cloud/cloud/api-keys/..%2Fusers%3Fx=1"
         );
-    }
-
-    #[test]
-    fn lists_the_service_account_keys_page_by_page() {
-        assert_eq!(
-            list_api_keys_url("sa-123", None).as_str(),
-            "https://saas-api.tmprl.cloud/cloud/api-keys?ownerId=sa-123&ownerType=OWNER_TYPE_SERVICE_ACCOUNT&pageSize=100"
-        );
-        assert_eq!(
-            list_api_keys_url("sa-123", Some("p2")).as_str(),
-            "https://saas-api.tmprl.cloud/cloud/api-keys?ownerId=sa-123&ownerType=OWNER_TYPE_SERVICE_ACCOUNT&pageSize=100&pageToken=p2"
-        );
-
-        let page: ListApiKeysResponse = serde_json::from_str(
-            r#"{"apiKeys":[{"id":"k1","resourceVersion":"7","state":"RESOURCE_STATE_ACTIVE",
-                "spec":{"ownerId":"sa-123","ownerType":"OWNER_TYPE_SERVICE_ACCOUNT","displayName":"sereno-prod-0f1e2d3c"}}],
-                "nextPageToken":"p2"}"#,
-        )
-        .unwrap();
-        assert_eq!(page.next_page_token, "p2");
-        assert_eq!(page.api_keys[0].id, "k1");
-        assert_eq!(page.api_keys[0].display_name(), "sereno-prod-0f1e2d3c");
-        assert_eq!(page.api_keys[0].state, STATE_ACTIVE);
     }
 }

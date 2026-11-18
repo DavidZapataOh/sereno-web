@@ -56,7 +56,7 @@ resource "aws_iam_role_policy" "rotation" {
       {
         Sid      = "RotateTemporalApiKey"
         Effect   = "Allow"
-        Action   = ["secretsmanager:DescribeSecret", "secretsmanager:GetSecretValue", "secretsmanager:PutSecretValue", "secretsmanager:UpdateSecretVersionStage"]
+        Action   = ["secretsmanager:DescribeSecret", "secretsmanager:GetSecretValue", "secretsmanager:ListSecretVersionIds", "secretsmanager:PutSecretValue", "secretsmanager:UpdateSecretVersionStage"]
         Resource = aws_secretsmanager_secret.this["temporal/api-key"].arn
       },
       {

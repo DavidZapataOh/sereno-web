@@ -1,17 +1,19 @@
 //! The four Secrets Manager rotation steps for a Temporal Cloud service-account API key.
 //! <https://docs.aws.amazon.com/secretsmanager/latest/userguide/rotate-secrets_lambda-functions.html>
 //!
-//! At most two keys stay valid after a rotation: `AWSCURRENT` (new) and `AWSPREVIOUS` (the
-//! one it replaces, so a process that re-reads the secret hourly never loses access). Only
-//! the key two generations back is revoked, in `finishSecret`, before the labels move. Keys
-//! this function created but never promoted (a crash before storing one, or a rotation
-//! abandoned after `createSecret`) are deleted at the start of the next `createSecret`.
+//! At most two stored keys stay valid after a rotation: `AWSCURRENT` (new) and `AWSPREVIOUS`
+//! (the one it replaces, so a process that re-reads the secret hourly never loses access). Only
+//! the key two generations back is revoked, in `finishSecret`, before the labels move. A key
+//! stored in a version that lost its labels (a rotation abandoned after `createSecret`) is
+//! deleted by id at the start of the next `createSecret`. A key created but never stored (a
+//! crash between creating and storing it) cannot be found: the rotator may not list the keys
+//! of another service account, so that key lives until its own expiry, `KEY_LIFETIME`.
 
 use std::{collections::HashMap, env, time::Duration};
 
 use aws_sdk_secretsmanager::{
     Client as SecretsManager, error::DisplayErrorContext,
-    operation::get_secret_value::GetSecretValueError,
+    operation::get_secret_value::GetSecretValueError, types::SecretVersionsListEntry,
 };
 use lambda_runtime::{Diagnostic, tracing};
 use reqwest::StatusCode;
@@ -22,17 +24,16 @@ use zeroize::Zeroizing;
 
 use crate::{
     event::{RotationEvent, RotationStep},
-    temporal::{
-        ApiKey, CreateApiKeySpec, OwnerType, STATE_ACTIVATING, STATE_ACTIVE, STATE_DELETED,
-        STATE_DELETING, TemporalCloud,
-    },
+    temporal::{CreateApiKeySpec, OwnerType, STATE_ACTIVATING, STATE_ACTIVE, TemporalCloud},
 };
 
 const AWSCURRENT: &str = "AWSCURRENT";
 const AWSPENDING: &str = "AWSPENDING";
 const AWSPREVIOUS: &str = "AWSPREVIOUS";
 
-const KEY_LIFETIME: time::Duration = time::Duration::days(90);
+/// Rotation runs every 30 days and a key is revoked 60 days after its creation; 75 days leave
+/// 15 for a failed rotation to be retried, and bound a key that was created but never stored.
+const KEY_LIFETIME: time::Duration = time::Duration::days(75);
 /// A new key is usually active within a minute (Temporal Cloud API key docs).
 const ACTIVATION_POLLS: u32 = 30;
 const ACTIVATION_POLL_INTERVAL: Duration = Duration::from_secs(2);
@@ -167,16 +168,32 @@ pub fn finish_plan<'a>(versions: &'a HashMap<String, Vec<String>>, token: &str) 
     FinishPlan { demote, revoke }
 }
 
-/// Keys this function created for `stack` that are neither `AWSCURRENT` nor `AWSPREVIOUS`.
-/// Keys with other names (created by hand or for another stack) are never touched.
-pub fn orphaned_keys<'a>(keys: &'a [ApiKey], stack: &str, in_use: &[&str]) -> Vec<&'a str> {
-    let prefix = format!("sereno-{stack}-");
-    keys.iter()
-        .filter(|key| key.display_name().starts_with(&prefix))
-        .filter(|key| key.state != STATE_DELETING && key.state != STATE_DELETED)
-        .filter(|key| !in_use.contains(&key.id.as_str()))
-        .map(|key| key.id.as_str())
+/// Versions no stage points to any more: not `AWSCURRENT`, not `AWSPREVIOUS`, and not the
+/// version this rotation creates. Secrets Manager keeps up to 100 of them.
+pub fn stale_versions<'a>(versions: &'a [SecretVersionsListEntry], token: &str) -> Vec<&'a str> {
+    versions
+        .iter()
+        .filter(|version| {
+            !version
+                .version_stages()
+                .iter()
+                .any(|stage| stage == AWSCURRENT || stage == AWSPREVIOUS)
+        })
+        .filter_map(SecretVersionsListEntry::version_id)
+        .filter(|id| *id != token)
         .collect()
+}
+
+/// The key ids stored in stale versions that `AWSCURRENT` and `AWSPREVIOUS` do not also hold,
+/// each once.
+pub fn orphaned_keys<'a>(stored: &'a [String], in_use: &[&str]) -> Vec<&'a str> {
+    let mut orphans: Vec<&str> = Vec::new();
+    for key_id in stored {
+        if !in_use.contains(&key_id.as_str()) && !orphans.contains(&key_id.as_str()) {
+            orphans.push(key_id);
+        }
+    }
+    orphans
 }
 
 pub struct Settings {
@@ -274,7 +291,7 @@ impl Rotator {
         }
 
         let temporal = self.temporal().await?;
-        self.delete_orphans(secret_id, &temporal).await?;
+        self.delete_orphans(secret_id, token, &temporal).await?;
 
         let spec = key_spec(
             &self.settings.service_account_id,
@@ -300,6 +317,7 @@ impl Rotator {
     async fn delete_orphans(
         &self,
         secret_id: &str,
+        token: &str,
         temporal: &TemporalCloud,
     ) -> Result<(), RotationError> {
         let current = self.read_stage(secret_id, AWSCURRENT).await?;
@@ -309,14 +327,67 @@ impl Rotator {
             .flatten()
             .map(|secret| secret.key_id.as_str())
             .collect();
-        let keys = temporal
-            .list_api_keys(&self.settings.service_account_id)
-            .await?;
-        for key_id in orphaned_keys(&keys, &self.settings.stack, &in_use) {
+
+        let mut versions = Vec::new();
+        let mut pages = self
+            .secrets
+            .list_secret_version_ids()
+            .secret_id(secret_id)
+            .include_deprecated(true)
+            .into_paginator()
+            .send();
+        while let Some(page) = pages.next().await {
+            let page =
+                page.map_err(|e| RotationError::secrets_manager("ListSecretVersionIds", &e))?;
+            versions.extend_from_slice(page.versions());
+        }
+        let mut stored = Vec::new();
+        for version in stale_versions(&versions, token) {
+            if let Some(key_id) = self.stored_key_id(secret_id, version).await? {
+                stored.push(key_id);
+            }
+        }
+
+        for key_id in orphaned_keys(&stored, &in_use) {
             temporal.delete_api_key(key_id).await?;
             tracing::info!(key_id, "deleted orphaned API key");
         }
         Ok(())
+    }
+
+    /// The key id a version stores; `None` when the version has no value (a rotation that
+    /// stopped before storing one, or a version Secrets Manager removed) or one that is not
+    /// an API key secret, which then has no id to revoke.
+    async fn stored_key_id(
+        &self,
+        secret_id: &str,
+        version_id: &str,
+    ) -> Result<Option<String>, RotationError> {
+        let output = self
+            .secrets
+            .get_secret_value()
+            .secret_id(secret_id)
+            .version_id(version_id)
+            .send()
+            .await;
+        match output {
+            Ok(output) => match ApiKeySecret::from_json(output.secret_string().unwrap_or_default())
+            {
+                Ok(secret) => Ok(Some(secret.key_id)),
+                Err(error) => {
+                    tracing::warn!(version = version_id, %error, "stale version holds no API key");
+                    Ok(None)
+                }
+            },
+            Err(error)
+                if error
+                    .as_service_error()
+                    .is_some_and(GetSecretValueError::is_resource_not_found_exception) =>
+            {
+                Ok(None)
+            }
+            Err(error) => Err(RotationError::secrets_manager("GetSecretValue", &error)),
+        }
     }
 
     /// The secret in `stage`, or `None` when no version holds it yet (first rotation).
@@ -478,7 +549,7 @@ mod tests {
     }
 
     #[test]
-    fn key_spec_expires_in_90_days_and_names_by_stack() {
+    fn key_spec_expires_in_75_days_and_names_by_stack() {
         let now = datetime!(2026-11-17 12:00 UTC);
         let spec = key_spec(
             "sa-123",
@@ -486,7 +557,7 @@ mod tests {
             "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0",
             now,
         );
-        assert_eq!(spec.expiry_time, datetime!(2027-02-15 12:00 UTC));
+        assert_eq!(spec.expiry_time, datetime!(2027-01-31 12:00 UTC));
         assert_eq!(spec.display_name, "sereno-prod-0f1e2d3c");
         assert_eq!(spec.owner_id, "sa-123");
         assert_eq!(spec.owner_type, OwnerType::ServiceAccount);
@@ -579,64 +650,48 @@ mod tests {
         assert!(!error.to_string().contains(TOKEN));
     }
 
-    fn listed(id: &str, display_name: &str, state: &str) -> ApiKey {
-        serde_json::from_value(serde_json::json!({
-            "id": id,
-            "state": state,
-            "spec": {"displayName": display_name}
-        }))
-        .unwrap()
-    }
-
-    const ACTIVE: &str = "RESOURCE_STATE_ACTIVE";
-
-    #[test]
-    fn deletes_the_orphan_of_a_crash_between_create_and_store() {
-        let keys = [
-            listed("k1", "sereno-prod-11111111", ACTIVE),
-            listed("k2", "sereno-prod-22222222", ACTIVE),
-            listed("k3", "sereno-prod-33333333", ACTIVE),
-        ];
-        assert_eq!(orphaned_keys(&keys, "prod", &["k2", "k1"]), ["k3"]);
+    fn version(id: &str, stages: &[&str]) -> SecretVersionsListEntry {
+        stages
+            .iter()
+            .fold(
+                SecretVersionsListEntry::builder().version_id(id),
+                |entry, stage| entry.version_stages(*stage),
+            )
+            .build()
     }
 
     #[test]
-    fn deletes_the_key_of_an_abandoned_pending_version() {
-        let keys = [
-            listed("k1", "sereno-prod-11111111", ACTIVE),
-            listed("k2", "sereno-prod-22222222", ACTIVE),
-            listed(
-                "k3",
-                "sereno-prod-33333333",
-                "RESOURCE_STATE_ACTIVATION_FAILED",
-            ),
-            listed("k4", "sereno-prod-44444444", ACTIVE),
+    fn stale_versions_skip_the_current_previous_and_new_version() {
+        let listed = [
+            version("v1", &["AWSPREVIOUS"]),
+            version("v2", &["AWSCURRENT"]),
+            version("v3", &[]),
+            version("v4", &["AWSPENDING"]),
+            version("v5", &[]),
         ];
-        assert_eq!(orphaned_keys(&keys, "prod", &["k2", "k1"]), ["k3", "k4"]);
+        assert_eq!(stale_versions(&listed, "v4"), ["v3", "v5"]);
     }
 
     #[test]
-    fn never_deletes_the_current_or_previous_key() {
-        let keys = [
-            listed("k1", "sereno-prod-11111111", ACTIVE),
-            listed("k2", "sereno-prod-22222222", ACTIVE),
-        ];
-        assert_eq!(
-            orphaned_keys(&keys, "prod", &["k2", "k1"]),
-            Vec::<&str>::new()
-        );
-        assert_eq!(orphaned_keys(&keys, "prod", &["k2"]), ["k1"]);
+    fn first_rotation_has_no_stale_version() {
+        let listed = [version("v1", &["AWSPENDING"])];
+        assert_eq!(stale_versions(&listed, "v1"), Vec::<&str>::new());
     }
 
     #[test]
-    fn ignores_keys_of_other_stacks_and_names_and_deleted_keys() {
-        let keys = [
-            listed("s1", "sereno-staging-11111111", ACTIVE),
-            listed("p1", "sereno-production-1111", ACTIVE),
-            listed("m1", "manual-break-glass", ACTIVE),
-            listed("d1", "sereno-prod-dddddddd", "RESOURCE_STATE_DELETING"),
-            listed("d2", "sereno-prod-eeeeeeee", "RESOURCE_STATE_DELETED"),
+    fn a_version_still_staged_is_never_stale() {
+        let listed = [
+            version("v2", &["AWSCURRENT", "AWSPREVIOUS"]),
+            version("v1", &["AWSPREVIOUS", "custom"]),
+            version("v3", &["custom"]),
         ];
-        assert_eq!(orphaned_keys(&keys, "prod", &[]), Vec::<&str>::new());
+        assert_eq!(stale_versions(&listed, "v4"), ["v3"]);
+    }
+
+    #[test]
+    fn orphans_exclude_the_keys_in_use_and_repeat_none() {
+        let stored = ["k3", "k1", "k3", "k4", "k2"].map(str::to_owned);
+        assert_eq!(orphaned_keys(&stored, &["k2", "k1"]), ["k3", "k4"]);
+        assert_eq!(orphaned_keys(&[], &["k2"]), Vec::<&str>::new());
     }
 }
