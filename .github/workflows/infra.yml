@@ -194,8 +194,11 @@ jobs:
           # -detailed-exitcode: 0 no changes, 1 error, 2 changes.
           code=0
           terraform -chdir=infra/envs/prod plan -detailed-exitcode -lock-timeout=30m -out=tfplan || code=$?
-          if [ "$code" -eq 1 ]; then exit 1; fi
-          if [ "$code" -eq 2 ]; then echo "changes=true" >>"$GITHUB_OUTPUT"; else echo "changes=false" >>"$GITHUB_OUTPUT"; fi
+          case "$code" in
+            0) echo "changes=false" >>"$GITHUB_OUTPUT" ;;
+            2) echo "changes=true" >>"$GITHUB_OUTPUT" ;;
+            *) exit "$code" ;;
+          esac
       - name: Comment the plan
         if: github.event_name == 'pull_request'
         env:
