@@ -140,6 +140,17 @@ jobs:
           tflint --init
           tflint --recursive --config "$(pwd)/.tflint.hcl"
       - run: checkov -d infra --config-file infra/.checkov.yaml --compact --quiet
+      # checkov skips a file it cannot parse without failing. Only these may be skipped: test files, and
+      # alerting.tf, whose grafana_rule_group argument named `for` its HCL parser rejects.
+      - name: checkov parses every other file
+        run: |
+          checkov -d infra --config-file infra/.checkov.yaml --check CKV_SERENO_1 -o json >"$RUNNER_TEMP/checkov.json"
+          diff <(jq -r '.results.parsing_errors[]' "$RUNNER_TEMP/checkov.json" | sed "s#^$PWD/##" | sort) - <<'EOF'
+          infra/envs/observability/tests/observability.tftest.hcl
+          infra/modules/observability/alerting.tf
+          infra/modules/observability/tests/slo.tftest.hcl
+          infra/modules/security/tests/security.tftest.hcl
+          EOF
       - run: bash infra/policies/tests/run.sh
       # infra/smoke is outside checkov's scope (.checkov.yaml); trivy covers it with its own exceptions.
       - run: trivy config --exit-code 1 --skip-check-update --ignorefile infra/smoke/terraform/.trivyignore infra/smoke/terraform

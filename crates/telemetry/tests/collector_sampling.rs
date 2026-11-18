@@ -24,29 +24,31 @@ const OVERFLOW: &str = "otel.metric.overflow";
 /// `aggregation_cardinality_limit` of `span_metrics`.
 const SPAN_METRICS_LIMIT: usize = 150;
 
-/// One fast successful request, one failed and one slow (300 ms against a
-/// 200 ms threshold), each its own trace, plus an internal span that span
-/// metrics must leave out.
+/// One fast successful request, one failed, one that failed before it had a
+/// status code (a handler panic or a dropped connection) and one slow (300 ms
+/// against a 200 ms threshold), each its own trace, plus an internal span that
+/// span metrics must leave out.
 async fn send_traces(collector: &Collector) {
     let guard = telemetry::init(collector.telemetry_config().await).expect("install telemetry");
     let tracer = global::tracer("collector-test");
     let start = SystemTime::now();
     let requests = [
-        ("ok-fast", "/fast", 200, 5),
-        ("error-trace", "/error", 500, 5),
-        ("slow-trace", "/slow", 200, 300),
+        ("ok-fast", "/fast", Some(200), false, 5),
+        ("error-trace", "/error", Some(500), true, 5),
+        ("aborted-trace", "/aborted", None, true, 5),
+        ("slow-trace", "/slow", Some(200), false, 300),
     ];
-    for (name, route, status, millis) in requests {
+    for (name, route, status, failed, millis) in requests {
+        let mut attributes = vec![KeyValue::new("http.route", route)];
+        attributes
+            .extend(status.map(|code| KeyValue::new("http.response.status_code", i64::from(code))));
         let mut span = tracer
             .span_builder(name)
             .with_kind(SpanKind::Server)
             .with_start_time(start)
-            .with_attributes([
-                KeyValue::new("http.route", route),
-                KeyValue::new("http.response.status_code", i64::from(status)),
-            ])
+            .with_attributes(attributes)
             .start(&tracer);
-        if status >= 500 {
+        if failed {
             span.set_status(Status::error("Internal Server Error"));
         }
         span.end_with_timestamp(start + Duration::from_millis(millis));
@@ -81,15 +83,15 @@ async fn sampler_keeps_errors_and_slow_traces_at_zero_percent() {
 
     collector
         .wait_for(Signal::Traces, |traces| {
-            exported_span_names(traces).len() >= 2
+            exported_span_names(traces).len() >= 3
         })
         .await;
-    // Every trace arrived in the same batch, so all four decisions are in by
+    // Every trace arrived in the same batch, so all five decisions are in by
     // now; give a late one a few more ticks of the decision timer.
     tokio::time::sleep(Duration::from_secs(3)).await;
     assert_eq!(
         exported_span_names(&collector.exported(Signal::Traces).await),
-        BTreeSet::from(["error-trace".to_owned(), "slow-trace".to_owned()]),
+        BTreeSet::from(["aborted-trace", "error-trace", "slow-trace"].map(str::to_owned)),
     );
 }
 
@@ -159,6 +161,7 @@ async fn spanmetrics_count_unsampled_traces() {
     send_traces(&collector).await;
 
     let expected = BTreeMap::from([
+        ("/aborted".to_owned(), 1),
         ("/error".to_owned(), 1),
         ("/fast".to_owned(), 1),
         ("/slow".to_owned(), 1),
@@ -191,15 +194,23 @@ async fn spanmetrics_count_unsampled_traces() {
         .map(|(attributes, _)| {
             (
                 attributes["http.route"].clone(),
-                attributes["sereno.status_class"].clone(),
+                attributes
+                    .get("sereno.status_class")
+                    .cloned()
+                    .unwrap_or_default(),
             )
         })
         .collect();
     assert_eq!(
         classes,
-        [("/error", "5xx"), ("/fast", "2xx"), ("/slow", "2xx")]
-            .map(|(route, class)| (route.to_owned(), class.to_owned()))
-            .into(),
+        [
+            ("/aborted", "5xx"),
+            ("/error", "5xx"),
+            ("/fast", "2xx"),
+            ("/slow", "2xx")
+        ]
+        .map(|(route, class)| (route.to_owned(), class.to_owned()))
+        .into(),
     );
     for (_, point) in data_points(&metrics, DURATION) {
         let bounds: Vec<f64> = point["explicitBounds"]

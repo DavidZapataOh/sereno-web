@@ -160,6 +160,8 @@ The latest API release is the newest `s3://sereno-artifacts-<account_id>/release
 
 - prod follows `enabled` in `envs/prod/terraform.tfvars`: disabled, its SLOs exist without alert rules, `slo-extra` is paused and there is no probe; enabled, it is probed and pages.
 - staging's check exists disabled. `staging.yml` switches it on once the API answers and off before the destroy (`infra/scripts/synthetic-check.sh`), so the probes run only during sessions. Staging alerts always go to `founder-notify`.
+- Burn-rate alerts are Grafana SLO's own: fast burn (`severity=page`) fires on 14.4x the budget rate over 5 minutes and 1 hour, or 6x over 30 minutes and 6 hours; slow burn (`severity=notify`) on 3x over 2 and 24 hours, or 1x over 6 and 72 hours.
+- The web's fast burn in prod also sends the `repository_dispatch` event `web-slo-fast-burn` to `sereno-web`, and repeats it every 4 hours while it fires. It can fire on the 6x over 6 hours condition, long after a deploy, so the workflow that handles it must be idempotent and roll back only when a deploy happened inside the burn window (the last 6 hours); otherwise it only reports.
 - `github-web-rollback`, the contact point that asks `sereno-web` to roll back when the web's SLO burns fast in prod, holds a GitHub token, so a script creates it outside Terraform; run it before the first apply, and again to rotate the token. The token is a fine-grained PAT with `Contents: write` on `sereno-web` only:
 
   ```sh

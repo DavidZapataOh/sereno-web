@@ -17,17 +17,18 @@ mock_provider "grafana" {
   }
 }
 
+# The prod root's tfvars decide prod's mode; fixtures stand in for it in both states.
 variables {
-  grafana_url  = "https://example.grafana.net"
-  prod_enabled = false
+  grafana_url = "https://example.grafana.net"
+  prod_tfvars = "tests/fixtures/prod-disabled.tfvars"
 }
 
-run "one_module_per_environment" {
+run "disabled_prod_is_dormant" {
   command = plan
 
   assert {
     condition     = output.environments == { staging = "session", prod = "dormant" }
-    error_message = "staging runs in sessions; prod is dormant while it is disabled."
+    error_message = "staging runs in sessions; prod is dormant while envs/prod has enabled = false."
   }
 
   assert {
@@ -36,29 +37,29 @@ run "one_module_per_environment" {
   }
 }
 
-run "prod_enabled_goes_live" {
+run "enabled_prod_goes_live" {
   command = plan
 
   variables {
-    prod_enabled = true
+    prod_tfvars = "tests/fixtures/prod-enabled.tfvars"
   }
 
   assert {
     condition     = output.environments == { staging = "session", prod = "live" }
-    error_message = "An enabled prod is probed and alerts."
+    error_message = "With enabled = true in envs/prod, prod is probed and alerts."
   }
 }
 
-run "prod_enabled_follows_the_prod_root" {
+run "prod_tfvars_defaults_to_the_prod_root" {
   command = plan
 
   variables {
-    prod_enabled = null
+    prod_tfvars = null
   }
 
   assert {
     condition     = output.environments.prod == (provider::terraform::decode_tfvars(file("../prod/terraform.tfvars")).enabled ? "live" : "dormant")
-    error_message = "Without an explicit value, prod follows enabled in envs/prod/terraform.tfvars."
+    error_message = "By default prod's mode comes from enabled in envs/prod/terraform.tfvars."
   }
 }
 

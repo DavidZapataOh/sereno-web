@@ -252,6 +252,9 @@ processors:
     error_mode: ignore
     trace_statements:
       - set(span.attributes["sereno.status_class"], Concat([Substring(String(span.attributes["http.response.status_code"]), 0, 1), "xx"], "")) where span.attributes["http.response.status_code"] != nil
+      # A server span that failed before it had a status code (a panic, a dropped
+      # connection) still failed the user: it counts against availability.
+      - set(span.attributes["sereno.status_class"], "5xx") where span.attributes["http.response.status_code"] == nil and span.status.code == STATUS_CODE_ERROR
 
   # 100 % of errors and of traces slower than SLOW_TRACE_MS, and
   # SAMPLING_PERCENTAGE of the rest.

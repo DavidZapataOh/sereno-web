@@ -1,6 +1,7 @@
 # Every SLI is a freeform ratio of good to total events (https://grafana.com/docs/grafana-cloud/alerting-and-irm/slo/).
-# Grafana SLO derives the burn-rate alerts from the objective: fast burn is 14.4x over 1 h and 5 min,
-# slow burn 6x over 6 h and 30 min.
+# Grafana SLO derives the burn-rate alerts from the objective: fast burn fires on 14.4x over 5 min and 1 h,
+# or 6x over 30 min and 6 h; slow burn on 3x over 2 h and 24 h, or 1x over 6 h and 72 h
+# (https://grafana.com/docs/grafana-cloud/observe-and-act/alert-and-measure-reliability/slo/set-up/configure-burn-rate-notifications/).
 locals {
   # Mimir appends _total to every monotonic sum it receives over OTLP, including Caddy's request count,
   # which the Collector extracts from Caddy's histogram as a counter.

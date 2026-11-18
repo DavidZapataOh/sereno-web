@@ -7,7 +7,7 @@ provider "grafana" {
 }
 
 locals {
-  prod_enabled = coalesce(var.prod_enabled, provider::terraform::decode_tfvars(file("${path.module}/../prod/terraform.tfvars")).enabled)
+  prod_enabled = provider::terraform::decode_tfvars(file(coalesce(var.prod_tfvars, "${path.module}/../prod/terraform.tfvars"))).enabled
 
   environments = {
     staging = { mode = "session", api_domain = "api.staging.sereno.finance" }

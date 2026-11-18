@@ -14,6 +14,8 @@ locals {
       severity  = "page"
     }
     # Caddy cannot count requests when the host is down, so the probes cover it: both failing for 4 minutes.
+    # Synthetic Monitoring's metrics carry no deployment_environment_name; the probed URL (instance) is what
+    # tells the environments apart.
     "api-down" = {
       summary   = "The API does not answer either probe."
       expr      = "max(probe_success{job=\"api-readyz\",instance=\"${local.probe_target}\"})"

@@ -9,8 +9,8 @@ variable "datasource_uid" {
   default     = "grafanacloud-prom"
 }
 
-variable "prod_enabled" {
-  description = "Whether prod runs. Null (the default) reads enabled from envs/prod/terraform.tfvars, so the two roots cannot disagree."
-  type        = bool
+variable "prod_tfvars" {
+  description = "tfvars file whose enabled flag says whether prod runs. Null (the default) reads envs/prod/terraform.tfvars, so the two roots cannot disagree."
+  type        = string
   default     = null
 }
