@@ -1,4 +1,4 @@
-use std::future::Future;
+use std::{fmt, future::Future, io, time::Duration};
 
 use common::UserId;
 use jiff::{Timestamp, civil};
@@ -8,6 +8,13 @@ use telemetry::db::{self, SafeDbError};
 use tracing::{Instrument as _, Span};
 
 use crate::{Budget, Budgets, CostKind, Limit, Priority, TemplateCategory, budget_day, limit_for};
+
+/// Longest wait for the counters, connection included, before a call is
+/// refused. A reservation is one indexed upsert (about 0.3 ms); waiting longer
+/// only queues paid work behind a struggling database, whatever pool settings
+/// the service uses. A query cut off after Postgres committed leaves its units
+/// charged: the error refuses work, it never lets spend through.
+const QUERY_TIMEOUT: Duration = Duration::from_millis(250);
 
 /// Adds `$4` to the user's counter for the day only while the total stays
 /// within the limit `$5`. A single statement: concurrent reservations of one
@@ -33,7 +40,8 @@ const ADJUST: &str = "UPDATE cost_counter SET units = units + $4 WHERE user_id =
 /// deadline alerts is refused.
 ///
 /// Build it after `telemetry::init`: its instruments bind to the meter
-/// provider installed at construction.
+/// provider installed at construction. Call it from a Tokio runtime, which
+/// runs the deadline-alert override checks.
 pub struct CostGuard {
     pool: PgPool,
     budgets: Budgets,
@@ -53,7 +61,7 @@ pub struct Reservation {
     counted: bool,
 }
 
-#[derive(Debug, thiserror::Error)]
+#[derive(thiserror::Error)]
 pub enum CostGuardError {
     /// The budget for this priority has no room left today.
     #[error("daily budget exhausted at the {} limit", limit_label(*.limit))]
@@ -61,6 +69,20 @@ pub enum CostGuardError {
     /// The counters could not be read or written.
     #[error("cost counters unavailable: {}", SafeDbError::from(.0))]
     Unavailable(sqlx::Error),
+}
+
+/// Shows a database error only as its [`SafeDbError`]: the raw error quotes
+/// the values Postgres complained about.
+impl fmt::Debug for CostGuardError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Exceeded { limit } => f.debug_struct("Exceeded").field("limit", limit).finish(),
+            Self::Unavailable(err) => f
+                .debug_tuple("Unavailable")
+                .field(&SafeDbError::from(err))
+                .finish(),
+        }
+    }
 }
 
 impl CostGuard {
@@ -83,9 +105,9 @@ impl CostGuard {
     /// Holds `units` of `kind` against the user's budget for today in Bogota.
     ///
     /// Allowed while the day's total plus `units` stays at or below the limit
-    /// `priority` stops at. A [`Priority::DeadlineAlert`] is always allowed and
-    /// never counted; one that would take the day past the hard limit is
-    /// recorded as an override.
+    /// `priority` stops at. A [`Priority::DeadlineAlert`] is allowed at once
+    /// and never counted; one that would take the day past the hard limit is
+    /// recorded as an override in the background.
     ///
     /// # Errors
     ///
@@ -101,8 +123,7 @@ impl CostGuard {
         let day = budget_day((self.clock)()).date;
         let budget = self.budget(kind);
         let (Some(limit), Some(stop)) = (limit_for(&budget, priority), priority.stops_at()) else {
-            self.check_deadline_override(user, kind, day, units, budget.hard)
-                .await;
+            self.record_deadline_override(user, kind, day, units, budget.hard);
             return Ok(Reservation {
                 user,
                 kind,
@@ -153,7 +174,8 @@ impl CostGuard {
     ///
     /// # Errors
     ///
-    /// [`CostGuardError::Unavailable`] when the counter cannot be updated.
+    /// [`CostGuardError::Unavailable`] when the counter cannot be updated in
+    /// time; the reservation then stays charged at its reserved units.
     pub async fn settle(
         &self,
         reservation: Reservation,
@@ -198,9 +220,10 @@ impl CostGuard {
         CostGuardError::Exceeded { limit }
     }
 
-    /// Counts a deadline alert that takes the day past `hard`. Reads only:
-    /// the alert goes out whatever the counters say, or if they are down.
-    async fn check_deadline_override(
+    /// Counts a deadline alert that takes the day past `hard`, off the
+    /// request path: the alert goes out whatever the counters say, or if
+    /// they are down. Reads only.
+    fn record_deadline_override(
         &self,
         user: UserId,
         kind: CostKind,
@@ -208,29 +231,32 @@ impl CostGuard {
         units: u64,
         hard: u64,
     ) {
-        let spent = traced(
-            db::span("SELECT", "cost_counter"),
-            sqlx::query_scalar::<_, i64>(SPENT)
-                .bind(user.as_uuid())
-                .bind(kind.code())
-                .bind(day.to_string())
-                .fetch_optional(&self.pool),
-        )
-        .await;
-        match spent {
-            Ok(spent) => {
-                // `units >= 0` is a table constraint.
-                let spent = spent.map_or(0, i64::cast_unsigned);
-                if spent.checked_add(units).is_none_or(|total| total > hard) {
-                    self.metrics
-                        .overridden
-                        .add(1, &[KeyValue::new("reason", "deadline")]);
+        let pool = self.pool.clone();
+        let overridden = self.metrics.overridden.clone();
+        let read = async move {
+            let spent = traced(
+                db::span("SELECT", "cost_counter"),
+                sqlx::query_scalar::<_, i64>(SPENT)
+                    .bind(user.as_uuid())
+                    .bind(kind.code())
+                    .bind(day.to_string())
+                    .fetch_optional(&pool),
+            )
+            .await;
+            match spent {
+                Ok(spent) => {
+                    // `units >= 0` is a table constraint.
+                    let spent = spent.map_or(0, i64::cast_unsigned);
+                    if spent.checked_add(units).is_none_or(|total| total > hard) {
+                        overridden.add(1, &[KeyValue::new("reason", "deadline")]);
+                    }
+                }
+                Err(err) => {
+                    tracing::warn!(error = %SafeDbError::from(&err), cost.kind = kind.code(), "cost counters unavailable; deadline alert sent without checking the budget");
                 }
             }
-            Err(err) => {
-                tracing::warn!(error = %SafeDbError::from(&err), cost.kind = kind.code(), "cost counters unavailable; sending the deadline alert");
-            }
-        }
+        };
+        tokio::spawn(read.instrument(Span::current()));
     }
 }
 
@@ -238,7 +264,14 @@ async fn traced<T>(
     span: Span,
     query: impl Future<Output = Result<T, sqlx::Error>>,
 ) -> Result<T, sqlx::Error> {
-    let result = query.instrument(span.clone()).await;
+    let result = tokio::time::timeout(QUERY_TIMEOUT, query.instrument(span.clone()))
+        .await
+        .unwrap_or_else(|_| {
+            Err(sqlx::Error::Io(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "cost counters did not answer in time",
+            )))
+        });
     if let Err(err) = &result {
         db::record_error(&span, err);
     }

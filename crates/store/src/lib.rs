@@ -2,6 +2,9 @@
 
 use sqlx::{ConnectOptions as _, postgres::PgConnectOptions};
 
+#[cfg(feature = "testing")]
+pub mod testing;
+
 /// Schema migrations, in order.
 pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
 

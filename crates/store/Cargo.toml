@@ -5,12 +5,17 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[features]
+# Postgres in a container for tests; enable only from dev-dependencies.
+testing = ["dep:testcontainers", "dep:testcontainers-modules"]
+
 [dependencies]
 sqlx = { workspace = true, features = ["postgres", "runtime-tokio", "migrate", "macros"] }
+testcontainers = { workspace = true, optional = true }
+testcontainers-modules = { workspace = true, features = ["postgres"], optional = true }
 
 [dev-dependencies]
-testcontainers.workspace = true
-testcontainers-modules = { workspace = true, features = ["postgres"] }
+store = { path = ".", features = ["testing"] }
 tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true

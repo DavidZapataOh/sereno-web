@@ -1033,8 +1033,6 @@ dependencies = [
  "sqlx",
  "store",
  "telemetry",
- "testcontainers",
- "testcontainers-modules",
  "thiserror",
  "tokio",
  "tracing",
@@ -4512,6 +4510,7 @@ name = "store"
 version = "0.0.0"
 dependencies = [
  "sqlx",
+ "store",
  "testcontainers",
  "testcontainers-modules",
  "tokio",

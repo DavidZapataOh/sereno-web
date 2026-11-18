@@ -1,6 +1,4 @@
-//! Postgres runs in a container built from the local stack's image
-//! (`infra/local/postgres/Dockerfile`, `pg_partman` and a preloaded `pg_cron`):
-//! needs a Docker daemon.
+//! Postgres runs in a container (`store::testing`): needs a Docker daemon.
 
 use std::{
     sync::{
@@ -17,22 +15,12 @@ use cost_guard::{
 };
 use jiff::Timestamp;
 use opentelemetry_sdk::metrics::data::{AggregatedMetrics, MetricData, ScopeMetrics};
-use sqlx::{PgPool, postgres::PgPoolOptions};
+use sqlx::PgPool;
+use store::testing::database;
 use telemetry::{Environment, TelemetryConfig, TestTelemetry};
-use testcontainers::{
-    ContainerAsync, GenericBuildableImage, ImageExt as _,
-    runners::{AsyncBuilder as _, AsyncRunner as _},
-};
-use testcontainers_modules::postgres::Postgres;
 use uuid::Uuid;
 
-/// The image `compose.yaml` builds; its base is pinned by digest in the Dockerfile.
-const IMAGE: &str = "sereno-postgres";
-const TAG: &str = "local";
-const DOCKERFILE: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../infra/local/postgres/Dockerfile"
-);
+const POOL_SIZE: u32 = 20;
 
 const AI: CostKind = CostKind::AiTokens {
     model: ModelId("claude-haiku"),
@@ -61,54 +49,6 @@ fn ai_budget(soft: u64, hard: u64) -> Budgets {
         ai_micro_usd: Budget { soft, hard },
         ..Budgets::INITIAL
     }
-}
-
-/// Postgres configured like RDS (the compose service's flags), migrated.
-async fn database() -> (ContainerAsync<Postgres>, PgPool) {
-    // Test processes build the image concurrently and all but one can lose
-    // the race to tag it; a retry finds every layer cached. The built image is
-    // started through the Postgres module, which knows when it is ready.
-    for attempt in 1..=3 {
-        let built = GenericBuildableImage::new(IMAGE, TAG)
-            .with_dockerfile(DOCKERFILE)
-            .build_image()
-            .await;
-        match built {
-            Ok(_) => break,
-            Err(_) if attempt < 3 => {}
-            Err(err) => panic!("build the local Postgres image: {err}"),
-        }
-    }
-    let container = Postgres::default()
-        .with_db_name("sereno")
-        .with_user("sereno")
-        .with_password("sereno")
-        .with_name(IMAGE)
-        .with_tag(TAG)
-        .with_cmd([
-            "-c",
-            "fsync=off",
-            "-c",
-            "shared_preload_libraries=pg_cron,pg_stat_statements",
-            "-c",
-            "cron.database_name=sereno",
-        ])
-        .start()
-        .await
-        .expect("start postgres");
-    let url = format!(
-        "postgres://sereno:sereno@{}:{}/sereno",
-        container.get_host().await.expect("host"),
-        container.get_host_port_ipv4(5432).await.expect("port"),
-    );
-    let pool = PgPoolOptions::new()
-        .max_connections(20)
-        .acquire_timeout(Duration::from_secs(2))
-        .connect_with(store::connect_options(&url).expect("valid url"))
-        .await
-        .expect("connect");
-    store::MIGRATOR.run(&pool).await.expect("migrate");
-    (container, pool)
 }
 
 async fn counter(pool: &PgPool, user: UserId, kind: &str, day: &str) -> Option<i64> {
@@ -194,6 +134,18 @@ fn value(t: &TestTelemetry, metric: &str, attrs: &[(&str, &str)]) -> Option<f64>
         .map(|p| p.value)
 }
 
+/// Waits for the override metric, recorded off the request path.
+async fn overrides_reach(t: &TestTelemetry, expected: f64) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while value(t, "cost_guard_override", &[("reason", "deadline")]) != Some(expected) {
+        assert!(
+            Instant::now() < deadline,
+            "override never reached {expected}"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
 fn today() -> String {
     budget_day(Timestamp::now()).date.to_string()
 }
@@ -201,7 +153,7 @@ fn today() -> String {
 #[tokio::test(flavor = "multi_thread")]
 async fn ten_thousand_concurrent_calls_stop_exactly_at_hard() {
     let t = telemetry::init_for_test(config());
-    let (_container, pool) = database().await;
+    let (_container, pool) = database(POOL_SIZE).await;
     let guard = Arc::new(CostGuard::new(pool.clone(), ai_budget(100, 200)));
 
     let mut tasks = tokio::task::JoinSet::new();
@@ -236,7 +188,7 @@ async fn ten_thousand_concurrent_calls_stop_exactly_at_hard() {
 #[tokio::test]
 async fn optional_stops_at_soft_and_essential_continues() {
     let t = telemetry::init_for_test(config());
-    let (_container, pool) = database().await;
+    let (_container, pool) = database(POOL_SIZE).await;
     let guard = CostGuard::new(pool.clone(), ai_budget(5, 10));
 
     for _ in 0..5 {
@@ -282,7 +234,7 @@ async fn optional_stops_at_soft_and_essential_continues() {
 #[tokio::test]
 async fn a_request_larger_than_the_limit_is_denied_and_not_counted() {
     let _t = telemetry::init_for_test(config());
-    let (_container, pool) = database().await;
+    let (_container, pool) = database(POOL_SIZE).await;
     let guard = CostGuard::new(pool.clone(), ai_budget(5, 10));
 
     assert!(matches!(
@@ -295,7 +247,7 @@ async fn a_request_larger_than_the_limit_is_denied_and_not_counted() {
 #[tokio::test]
 async fn overflow_denies_instead_of_failing() {
     let _t = telemetry::init_for_test(config());
-    let (_container, pool) = database().await;
+    let (_container, pool) = database(POOL_SIZE).await;
     let guard = CostGuard::new(pool.clone(), ai_budget(u64::MAX, u64::MAX));
     let max = i64::MAX.cast_unsigned();
 
@@ -320,26 +272,29 @@ async fn overflow_denies_instead_of_failing() {
 }
 
 #[tokio::test]
-async fn deadline_alert_passes_over_hard_and_is_counted() {
+async fn deadline_alert_passes_over_hard_and_records_override() {
     let t = telemetry::init_for_test(config());
-    let (_container, pool) = database().await;
+    let (_container, pool) = database(POOL_SIZE).await;
     let guard = CostGuard::new(pool.clone(), ai_budget(5, 10));
 
     let _ = guard
         .reserve(user(1), AI, 10, Priority::Essential)
         .await
         .expect("exactly at hard");
-    let alert = guard
-        .reserve(user(1), AI, 1, Priority::DeadlineAlert)
-        .await
-        .expect("deadline alerts are never blocked");
-    guard.settle(alert, 1).await.expect("settle");
     // Under the limit: allowed without an override.
     let _ = guard
         .reserve(user(2), AI, 1, Priority::DeadlineAlert)
         .await
         .expect("deadline alert");
+    let alert = guard
+        .reserve(user(1), AI, 1, Priority::DeadlineAlert)
+        .await
+        .expect("deadline alerts are never blocked");
+    guard.settle(alert, 1).await.expect("settle");
 
+    overrides_reach(&t, 1.0).await;
+    // Both reads are done well within this; a second override would show.
+    tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(
         value(&t, "cost_guard_override", &[("reason", "deadline")]),
         Some(1.0)
@@ -351,7 +306,7 @@ async fn deadline_alert_passes_over_hard_and_is_counted() {
 #[tokio::test]
 async fn counters_live_in_the_bogota_day_partition() {
     let _t = telemetry::init_for_test(config());
-    let (_container, pool) = database().await;
+    let (_container, pool) = database(POOL_SIZE).await;
     let guard = CostGuard::new(pool.clone(), Budgets::INITIAL);
 
     let _ = guard
@@ -396,7 +351,7 @@ fn set_now(text: &str) {
 #[tokio::test]
 async fn settle_after_midnight_adjusts_reservation_day() {
     let _t = telemetry::init_for_test(config());
-    let (_container, pool) = database().await;
+    let (_container, pool) = database(POOL_SIZE).await;
     let guard = CostGuard::new(pool.clone(), Budgets::INITIAL).with_clock(test_clock);
 
     set_now("2027-01-01T04:59:59Z");
@@ -414,7 +369,7 @@ async fn settle_after_midnight_adjusts_reservation_day() {
 #[tokio::test]
 async fn settle_releases_an_unused_reservation() {
     let _t = telemetry::init_for_test(config());
-    let (_container, pool) = database().await;
+    let (_container, pool) = database(POOL_SIZE).await;
     let guard = CostGuard::new(pool.clone(), ai_budget(5, 10));
 
     let failed_call = guard
@@ -430,30 +385,60 @@ async fn settle_releases_an_unused_reservation() {
         .expect("the released units are available again");
 }
 
+/// The pool waits up to 5 s for a connection; the guard must not.
 #[tokio::test]
 async fn database_down_fails_closed_except_deadline_alerts() {
     let t = telemetry::init_for_test(config());
-    let (container, pool) = database().await;
+    let (container, pool) = database(POOL_SIZE).await;
     let guard = CostGuard::new(pool, Budgets::INITIAL);
+    let held = guard
+        .reserve(user(2), AI, 10, Priority::Essential)
+        .await
+        .expect("reserve while up");
     container
         .stop_with_timeout(Some(0))
         .await
         .expect("stop postgres");
 
-    assert!(matches!(
-        guard.reserve(user(1), AI, 1, Priority::Optional).await,
-        Err(CostGuardError::Unavailable(_))
-    ));
-    assert!(matches!(
-        guard
-            .reserve(user(1), WHATSAPP, 1, Priority::Essential)
-            .await,
-        Err(CostGuardError::Unavailable(_))
-    ));
+    let started = Instant::now();
+    let optional = guard.reserve(user(1), AI, 1, Priority::Optional).await;
+    assert!(
+        started.elapsed() < Duration::from_millis(300),
+        "{:?}",
+        started.elapsed()
+    );
+    assert!(matches!(optional, Err(CostGuardError::Unavailable(_))));
+
+    let started = Instant::now();
+    let essential = guard
+        .reserve(user(1), WHATSAPP, 1, Priority::Essential)
+        .await;
+    assert!(
+        started.elapsed() < Duration::from_millis(300),
+        "{:?}",
+        started.elapsed()
+    );
+    assert!(matches!(essential, Err(CostGuardError::Unavailable(_))));
+
+    let started = Instant::now();
+    let settled = guard.settle(held, 4).await;
+    assert!(
+        started.elapsed() < Duration::from_millis(300),
+        "{:?}",
+        started.elapsed()
+    );
+    assert!(matches!(settled, Err(CostGuardError::Unavailable(_))));
+
+    let started = Instant::now();
     let alert = guard
         .reserve(user(1), WHATSAPP, 1, Priority::DeadlineAlert)
         .await
         .expect("deadline alerts pass with the database down");
+    assert!(
+        started.elapsed() < Duration::from_millis(100),
+        "{:?}",
+        started.elapsed()
+    );
     guard
         .settle(alert, 1)
         .await
@@ -478,9 +463,29 @@ async fn database_down_fails_closed_except_deadline_alerts() {
 }
 
 #[tokio::test]
+async fn unavailable_error_debug_hides_the_database_message() {
+    let (_container, pool) = database(1).await;
+    let err = sqlx::query("SELECT 'secret-value'::int")
+        .execute(&pool)
+        .await
+        .expect_err("not an integer");
+    assert!(
+        format!("{err:?}").contains("secret-value"),
+        "fixture: {err:?}"
+    );
+
+    let debug = format!("{:?}", CostGuardError::Unavailable(err));
+
+    assert_eq!(
+        debug,
+        "Unavailable(SafeDbError { kind: Database, sqlstate: Some(\"22P02\"), constraint: None })"
+    );
+}
+
+#[tokio::test]
 async fn metrics_have_no_user_labels() {
     let t = telemetry::init_for_test(config());
-    let (_container, pool) = database().await;
+    let (_container, pool) = database(POOL_SIZE).await;
     let guard = CostGuard::new(
         pool,
         Budgets {
@@ -510,6 +515,7 @@ async fn metrics_have_no_user_labels() {
         .reserve(user(7), WHATSAPP, 1, Priority::DeadlineAlert)
         .await
         .expect("deadline alert");
+    overrides_reach(&t, 1.0).await;
 
     let exported = points(&t);
     assert_eq!(
@@ -546,7 +552,7 @@ async fn metrics_have_no_user_labels() {
 #[ignore = "measurement, run on demand"]
 async fn reserve_p99_with_100_concurrent_tasks() {
     let _t = telemetry::init_for_test(config());
-    let (_container, pool) = database().await;
+    let (_container, pool) = database(POOL_SIZE).await;
     let guard = Arc::new(CostGuard::new(pool, ai_budget(u64::MAX, u64::MAX)));
 
     let mut latencies = Vec::with_capacity(10_000);

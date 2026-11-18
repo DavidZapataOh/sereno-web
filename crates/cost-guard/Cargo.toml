@@ -12,15 +12,14 @@ opentelemetry.workspace = true
 sqlx = { workspace = true, features = ["postgres", "runtime-tokio", "uuid"] }
 telemetry = { path = "../telemetry", features = ["sqlx"] }
 thiserror.workspace = true
+tokio = { workspace = true, features = ["time"] }
 tracing.workspace = true
 
 [dev-dependencies]
 opentelemetry_sdk.workspace = true
 proptest.workspace = true
-store = { path = "../store" }
+store = { path = "../store", features = ["testing"] }
 telemetry = { path = "../telemetry", features = ["sqlx", "testing"] }
-testcontainers.workspace = true
-testcontainers-modules = { workspace = true, features = ["postgres"] }
 tokio.workspace = true
 uuid.workspace = true
 

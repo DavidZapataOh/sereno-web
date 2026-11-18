@@ -1,0 +1,73 @@
+//! A migrated Postgres for tests, configured like RDS.
+
+use std::time::Duration;
+
+use sqlx::{PgPool, postgres::PgPoolOptions};
+use testcontainers::{
+    ContainerAsync, GenericBuildableImage, ImageExt as _,
+    runners::{AsyncBuilder as _, AsyncRunner as _},
+};
+use testcontainers_modules::postgres::Postgres;
+
+/// The image `compose.yaml` builds; its base is pinned by digest in the Dockerfile.
+const IMAGE: &str = "sereno-postgres";
+const TAG: &str = "local";
+const DOCKERFILE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../infra/local/postgres/Dockerfile"
+);
+
+/// Starts the local stack's Postgres image (`pg_partman`, `pg_cron`
+/// preloaded) with the compose service's flags, runs [`crate::MIGRATOR`], and
+/// returns a pool of `pool_size` connections built from
+/// [`crate::connect_options`] that waits at most 5 s for a connection.
+///
+/// # Panics
+///
+/// Panics when Docker cannot build or start the image, or the migrations fail.
+pub async fn database(pool_size: u32) -> (ContainerAsync<Postgres>, PgPool) {
+    // Test processes build the image concurrently and all but one can lose
+    // the race to tag it; a retry finds every layer cached. The built image is
+    // started through the Postgres module, which knows when it is ready.
+    for attempt in 1..=3 {
+        let built = GenericBuildableImage::new(IMAGE, TAG)
+            .with_dockerfile(DOCKERFILE)
+            .build_image()
+            .await;
+        match built {
+            Ok(_) => break,
+            Err(_) if attempt < 3 => {}
+            Err(err) => panic!("build the local Postgres image: {err}"),
+        }
+    }
+    let container = Postgres::default()
+        .with_db_name("sereno")
+        .with_user("sereno")
+        .with_password("sereno")
+        .with_name(IMAGE)
+        .with_tag(TAG)
+        .with_cmd([
+            "-c",
+            "fsync=off",
+            "-c",
+            "shared_preload_libraries=pg_cron,pg_stat_statements",
+            "-c",
+            "cron.database_name=sereno",
+        ])
+        .start()
+        .await
+        .expect("start postgres");
+    let url = format!(
+        "postgres://sereno:sereno@{}:{}/sereno",
+        container.get_host().await.expect("host"),
+        container.get_host_port_ipv4(5432).await.expect("port"),
+    );
+    let pool = PgPoolOptions::new()
+        .max_connections(pool_size)
+        .acquire_timeout(Duration::from_secs(5))
+        .connect_with(crate::connect_options(&url).expect("valid url"))
+        .await
+        .expect("connect");
+    crate::MIGRATOR.run(&pool).await.expect("migrate");
+    (container, pool)
+}
