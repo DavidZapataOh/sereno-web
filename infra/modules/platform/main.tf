@@ -73,6 +73,10 @@ locals {
     { preview = "https://otel.staging.sereno.finance/v1/traces" },
     var.enabled ? { production = "https://${one([for h in module.dns[0].hostnames : h if startswith(h, "otel.")])}/v1/traces" } : {},
   ) : {}
+
+  # Both targets report to the web's Sentry project, which exists while prod is disabled; the SDK's environment tells
+  # them apart. The source-map upload token (SENTRY_AUTH_TOKEN) is a sensitive variable set with the Vercel CLI.
+  sentry_dsn_targets = local.is_prod ? toset(["preview", "production"]) : toset([])
 }
 
 module "kms" {
@@ -236,6 +240,20 @@ resource "vercel_project_environment_variable" "otel_traces_endpoint" {
   target     = [each.key]
   sensitive  = false
   comment    = "Collector the ${each.key} deployments send traces to; managed by Terraform"
+}
+
+# Sentry documents the DSN as public (https://docs.sentry.io/concepts/key-terms/dsn-explainer/); the browser SDK reads
+# it at build time.
+resource "vercel_project_environment_variable" "sentry_dsn" {
+  for_each = local.sentry_dsn_targets
+
+  team_id    = var.vercel_team_id
+  project_id = var.vercel_project_id
+  key        = "NEXT_PUBLIC_SENTRY_DSN"
+  value      = local.sentry_dsns["web"]
+  target     = [each.key]
+  sensitive  = false
+  comment    = "Sentry project the ${each.key} deployments report errors to; managed by Terraform"
 }
 
 # IAM database authentication uses 300 to 1,000 MiB on a 1 GiB db.t4g.micro (ADR 0006). Grafana reads no CloudWatch

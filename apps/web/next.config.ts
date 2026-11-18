@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { withSentryConfig } from "@sentry/nextjs/config";
 
 const nextConfig: NextConfig = {
   devIndicators: false,
@@ -50,4 +51,27 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+export default withSentryConfig(nextConfig, {
+  org: "sereno-kx",
+  project: "sereno-web",
+  // A sensitive Vercel variable; without it no source maps are built or uploaded.
+  authToken: process.env.SENTRY_AUTH_TOKEN,
+  sourcemaps: {
+    disable: !process.env.SENTRY_AUTH_TOKEN,
+    deleteSourcemapsAfterUpload: true,
+  },
+  widenClientFileUpload: true,
+  silent: !process.env.CI,
+  telemetry: false,
+  // Sentry receives errors only; tracing lives in OpenTelemetry.
+  bundleSizeOptimizations: {
+    excludeDebugStatements: true,
+    excludeTracing: true,
+    excludeReplayIframe: true,
+    excludeReplayShadowDom: true,
+    excludeReplayWorker: true,
+  },
+  routeManifestInjection: false,
+  buildTimeInstrumentation: false,
+  suppressOnRouterTransitionStartWarning: true,
+});

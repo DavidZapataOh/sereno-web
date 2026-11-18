@@ -245,7 +245,7 @@ run "disabled_creates_nothing" {
   }
 
   assert {
-    condition     = length(aws_ssm_parameter.this) == 0 && length(vercel_project_environment_variable.api_origin) == 0 && length(vercel_project_environment_variable.otel_traces_endpoint) == 0 && length(aws_cloudwatch_metric_alarm.db_freeable_memory) == 0
+    condition     = length(aws_ssm_parameter.this) == 0 && length(vercel_project_environment_variable.api_origin) == 0 && length(vercel_project_environment_variable.otel_traces_endpoint) == 0 && length(vercel_project_environment_variable.sentry_dsn) == 0 && length(aws_cloudwatch_metric_alarm.db_freeable_memory) == 0
     error_message = "A disabled stack must create no resource."
   }
 
@@ -276,6 +276,11 @@ run "disabled_prod_keeps_only_telemetry_and_preview_origin" {
   assert {
     condition     = length(module.telemetry) == 1 && keys(vercel_project_environment_variable.api_origin) == ["preview"] && keys(vercel_project_environment_variable.otel_traces_endpoint) == ["preview"]
     error_message = "Disabled prod must still own the Sentry projects and the preview API origin and traces endpoint."
+  }
+
+  assert {
+    condition     = sort(keys(vercel_project_environment_variable.sentry_dsn)) == tolist(["preview", "production"])
+    error_message = "Disabled prod still gives both targets the web's Sentry DSN: the projects sit outside the gate."
   }
 
   assert {
@@ -348,6 +353,19 @@ run "vercel_targets_prod" {
     condition     = alltrue([for v in vercel_project_environment_variable.otel_traces_endpoint : v.key == "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT" && !v.sensitive && v.project_id == var.vercel_project_id && v.team_id == var.vercel_team_id])
     error_message = "The traces endpoint is a public, non-sensitive value on the configured project; its token is set outside Terraform."
   }
+
+  assert {
+    condition = (
+      sort(keys(vercel_project_environment_variable.sentry_dsn)) == tolist(["preview", "production"]) &&
+      alltrue([for target, v in vercel_project_environment_variable.sentry_dsn : tolist(v.target) == tolist([target])])
+    )
+    error_message = "Production and preview deployments both report errors to the web's Sentry project."
+  }
+
+  assert {
+    condition     = alltrue([for v in vercel_project_environment_variable.sentry_dsn : v.key == "NEXT_PUBLIC_SENTRY_DSN" && !v.sensitive && v.project_id == var.vercel_project_id && v.team_id == var.vercel_team_id])
+    error_message = "The web's Sentry DSN is a public, non-sensitive value on the configured project; the source-map upload token is set outside Terraform."
+  }
 }
 
 run "vercel_targets_staging" {
@@ -374,7 +392,7 @@ run "vercel_targets_staging" {
   }
 
   assert {
-    condition     = length(vercel_project_environment_variable.api_origin) == 0 && length(vercel_project_environment_variable.otel_traces_endpoint) == 0
+    condition     = length(vercel_project_environment_variable.api_origin) == 0 && length(vercel_project_environment_variable.otel_traces_endpoint) == 0 && length(vercel_project_environment_variable.sentry_dsn) == 0
     error_message = "Staging sets no Vercel variable; prod owns both targets."
   }
 }
