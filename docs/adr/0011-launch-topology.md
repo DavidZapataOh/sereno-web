@@ -25,7 +25,7 @@ Compute and network:
 - The server sits in a public subnet with an Elastic IP. Its security group admits only TCP 443. There is no SSH: administration goes through AWS Systems Manager Session Manager. The instance requires IMDSv2.
 - Caddy terminates TLS on the server with certificates from Let's Encrypt, obtained through the TLS-ALPN-01 challenge, which validates on port 443 and needs no port 80.
 - There is no NAT gateway, no load balancer and no interface endpoint. The server reaches KMS, Secrets Manager, Temporal Cloud, Grafana, Sentry and Meta over their public endpoints with TLS, and S3 through the free gateway endpoint (ADR 0007). RDS sits in private subnets and admits 5432 only from the server's security group (ADR 0003).
-- GuardDuty is on in the production account with its basic sources (CloudTrail management events, VPC flow logs and DNS logs) plus S3 protection and RDS protection, which the cost model priced and which need no extra infrastructure. EKS audit logs, EBS malware protection, Lambda network logs and Runtime Monitoring are switched off explicitly. A multi-region CloudTrail trail of management events delivers to an audit bucket with 365-day retention, and IAM Access Analyzer runs at account scope. None of these exist in staging.
+- GuardDuty is on in the production account with its basic sources (CloudTrail management events, VPC flow logs and DNS logs) plus S3 protection, RDS protection and EC2 Runtime Monitoring with GuardDuty-managed agent installation through Systems Manager, which the server already uses. EKS audit logs, EBS malware protection and Lambda network logs are switched off explicitly. A multi-region CloudTrail trail of management events delivers to an audit bucket with 365-day retention, and IAM Access Analyzer runs at account scope. None of these exist in staging.
 
 DNS:
 
@@ -52,8 +52,8 @@ The smoke tests of ADRs 0002, 0003 and 0005 ran on this shape in the `staging` a
 - Bad, because all services share the server's instance role, so the isolation boundary for secrets and AWS permissions is the host, not the service (ADR 0006).
 - Bad, because there is no load balancer: no WAF in front of the API, and the server holds its own TLS private key.
 - Bad, because the server's outbound traffic to AWS services and third parties crosses the public internet, protected by TLS but not by a private network.
-- Bad, because GuardDuty Runtime Monitoring for the server is off: its EC2 agent needs a `com.amazonaws.<region>.guardduty-data` VPC endpoint, which this topology does not have, so there is no process-level detection on the host until the private network is added (accessed 2026-11-17, see More Information).
-- Bad, because the GuardDuty bill is not modelled beyond the foundational USD 6.20 a month: S3 protection is published at USD 0.80 per million S3 data events for the first 500 million a month, and the published rate for RDS protection login events was not read, so the added cost is estimated, not modelled, and is expected to be small at launch volumes.
+- Bad, because the GuardDuty bill is not modelled beyond the foundational USD 6.20 a month: EC2 Runtime Monitoring is published at USD 1.50 per monitored vCPU a month for the first 500 vCPUs, about USD 3.00 for the 2 vCPUs of an `m7g.large`, and S3 protection at USD 0.80 per million S3 data events for the first 500 million a month. The published rate for RDS protection login events was not read. These are estimates from published rates, not modelled, and expected to be small at launch volumes.
+- Bad, because the Runtime Monitoring agent's connectivity is not confirmed until the first apply: with automated agent management GuardDuty connects new enablements over a link-local address or a GuardDuty-managed `guardduty-data` endpoint, at no extra charge, and the host's security group admits outbound 443 only. The agent's coverage status must read healthy after the first deploy (accessed 2026-11-17, see More Information).
 - Bad, because until the `DS` record is published, resolvers cannot validate `sereno.finance` with DNSSEC.
 
 ### Confirmation
@@ -82,7 +82,6 @@ Upgrades priced by the cost model, added to the launch column:
 
 - Add a second zone at 540 paying users or before 2027-07-01 (start of the income-tax filing season), whichever comes first. At 540 users it costs USD 107.18 a month, 2 % of revenue at USD 10 per user.
 - Add the private network (NAT, interface endpoints, Temporal PrivateLink, a load balancer with WAF) at about 950 paying users, together with the second zone, which brings the load balancer: both together cost USD 188.52 a month at that point.
-- Turn on GuardDuty EC2 Runtime Monitoring when the private network is added, since it needs the `guardduty-data` endpoint. Published rate: USD 1.50 per monitored vCPU a month for the first 500 vCPUs, so about USD 3.00 for the 2 vCPUs of an `m7g.large`, an estimate outside the cost model.
 - Move the server to `m7g.xlarge` at 4,172 users.
 - Add a second server at 8,343 users.
 - The cost model would afford the private network alone at 410 users (USD 80.48 a month, 2 % of revenue), but private subnets need the load balancer that comes with the second-zone layout, so it is bought with the second zone at about 950 users, not alone.
@@ -99,5 +98,6 @@ Upgrades priced by the cost model, added to the launch column:
 - Cloudflare DNSSEC, `DS` record added at the registrar: https://developers.cloudflare.com/dns/dnssec/ (accessed 2026-11-17)
 - Cloudflare CAA records: https://developers.cloudflare.com/ssl/edge-certificates/caa-records/ (accessed 2026-11-17)
 - GuardDuty: https://docs.aws.amazon.com/guardduty/latest/ug/what-is-guardduty.html (accessed 2026-11-17)
-- GuardDuty Runtime Monitoring on EC2 requires a `guardduty-data` VPC endpoint: https://docs.aws.amazon.com/guardduty/latest/ug/creating-vpc-endpoint-ec2-agent-manually.html (accessed 2026-11-17)
+- GuardDuty Runtime Monitoring agent connectivity, link-local or `guardduty-data` endpoint, no extra cost: https://docs.aws.amazon.com/guardduty/latest/ug/runtime-monitoring-agent-connectivity.html (accessed 2026-11-17)
+- GuardDuty automated agent management for EC2, through Systems Manager: https://docs.aws.amazon.com/guardduty/latest/ug/how-runtime-monitoring-works-ec2.html (accessed 2026-11-17)
 - GuardDuty pricing: https://aws.amazon.com/guardduty/pricing/ (accessed 2026-11-17)

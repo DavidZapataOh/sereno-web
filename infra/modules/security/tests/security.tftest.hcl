@@ -32,12 +32,21 @@ run "guardduty_enabled_basic" {
       } == {
       S3_DATA_EVENTS         = "ENABLED"
       RDS_LOGIN_EVENTS       = "ENABLED"
+      RUNTIME_MONITORING     = "ENABLED"
       EKS_AUDIT_LOGS         = "DISABLED"
       EBS_MALWARE_PROTECTION = "DISABLED"
       LAMBDA_NETWORK_LOGS    = "DISABLED"
-      RUNTIME_MONITORING     = "DISABLED"
     }
-    error_message = "Only S3 data events and RDS login events are on besides the basic sources; every other feature is explicitly disabled."
+    error_message = "Besides the basic sources only S3 data events, RDS login events and EC2 Runtime Monitoring are on; every other feature is explicitly disabled."
+  }
+
+  assert {
+    condition = {
+      for c in aws_guardduty_detector_feature.this["RUNTIME_MONITORING"].additional_configuration : c.name => c.status
+      } == { EC2_AGENT_MANAGEMENT = "ENABLED" } && alltrue([
+        for k, f in aws_guardduty_detector_feature.this : length(f.additional_configuration) == 0 if k != "RUNTIME_MONITORING"
+    ])
+    error_message = "GuardDuty manages the EC2 agent; no other feature, and no ECS or EKS agent management, is configured."
   }
 }
 

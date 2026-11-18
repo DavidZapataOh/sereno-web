@@ -10,20 +10,17 @@ locals {
   audit_arn  = "arn:aws:s3:::${local.audit}"
   trail_arn  = "arn:aws:cloudtrail:${local.region}:${local.account_id}:trail/${local.trail_name}"
 
-  # Foundational detection (CloudTrail events, VPC flow logs, DNS logs) is always on. S3 data events and RDS login events are
-  # part of the approved cost model and need no extra infrastructure. EC2 Runtime Monitoring needs a guardduty-data interface
-  # endpoint, which the launch topology has none of (ADR 0011), and the remaining features have no resource to protect.
-  guardduty_enabled_features = toset(["S3_DATA_EVENTS", "RDS_LOGIN_EVENTS"])
-  guardduty_disabled_features = toset([
-    "EKS_AUDIT_LOGS",
-    "EBS_MALWARE_PROTECTION",
-    "LAMBDA_NETWORK_LOGS",
-    "RUNTIME_MONITORING",
-  ])
-  guardduty_features = merge(
-    { for f in local.guardduty_enabled_features : f => "ENABLED" },
-    { for f in local.guardduty_disabled_features : f => "DISABLED" },
-  )
+  # Foundational detection (CloudTrail events, VPC flow logs, DNS logs) is always on. Everything below is explicit so a
+  # new default of the service cannot add a charge unnoticed. S3 data events, RDS login events and EC2 Runtime Monitoring
+  # with automated agent management are in the cost model; the rest has nothing to protect in the launch topology.
+  guardduty_features = {
+    S3_DATA_EVENTS         = "ENABLED"
+    RDS_LOGIN_EVENTS       = "ENABLED"
+    RUNTIME_MONITORING     = "ENABLED"
+    EKS_AUDIT_LOGS         = "DISABLED"
+    EBS_MALWARE_PROTECTION = "DISABLED"
+    LAMBDA_NETWORK_LOGS    = "DISABLED"
+  }
 }
 
 resource "aws_guardduty_detector" "this" {
@@ -44,6 +41,15 @@ resource "aws_guardduty_detector_feature" "this" {
   detector_id = aws_guardduty_detector.this[0].id
   name        = each.key
   status      = each.value
+
+  dynamic "additional_configuration" {
+    for_each = each.key == "RUNTIME_MONITORING" ? ["EC2_AGENT_MANAGEMENT"] : []
+
+    content {
+      name   = additional_configuration.value
+      status = "ENABLED"
+    }
+  }
 }
 
 resource "aws_s3_bucket" "audit" {
