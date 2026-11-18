@@ -34,10 +34,11 @@ resource "aws_db_parameter_group" "this" {
     apply_method = "pending-reboot"
   }
 
+  # Dynamic, but at its default value RDS stores it as pending-reboot; "immediate" would show as drift on every plan.
   parameter {
     name         = "rds.force_ssl"
     value        = "1"
-    apply_method = "immediate"
+    apply_method = "pending-reboot"
   }
 
   parameter {

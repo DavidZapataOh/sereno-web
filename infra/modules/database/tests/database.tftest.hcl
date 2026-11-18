@@ -113,11 +113,11 @@ run "parameters" {
     condition = { for p in aws_db_parameter_group.this.parameter : p.name => p.apply_method } == {
       "shared_preload_libraries"   = "pending-reboot"
       "cron.database_name"         = "pending-reboot"
-      "rds.force_ssl"              = "immediate"
+      "rds.force_ssl"              = "pending-reboot"
       "log_min_duration_statement" = "immediate"
       "log_parameter_max_length"   = "immediate"
     }
-    error_message = "Static parameters must apply on reboot and dynamic ones immediately."
+    error_message = "Static parameters and rds.force_ssl (stored by RDS as pending-reboot at its default) must apply on reboot, the other dynamic ones immediately."
   }
 }
 
