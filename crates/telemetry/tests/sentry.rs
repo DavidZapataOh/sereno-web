@@ -155,7 +155,8 @@ fn kept_sereno_values() -> [(&'static str, &'static str); 2] {
 
 fn polluted_event() -> Event<'static> {
     let fixture = fixture();
-    let canaries = strings(&fixture["canaries"]);
+    let mut canaries = strings(&fixture["canaries"]);
+    canaries.extend(strings(&fixture["key_only_canaries"]));
     let forbidden = strings(&fixture["keys"]["forbidden"]);
     let free_text: Vec<String> = fixture["free_text"]
         .as_array()
@@ -253,10 +254,14 @@ fn scrub_event_removes_forbidden_keys_and_masks_free_text() {
     let event = scrub_event(polluted_event()).expect("event kept");
     let json = serde_json::to_string(&event).expect("serializable event");
 
-    for canary in strings(&fixture()["canaries"]) {
+    let fixture = fixture();
+    let canaries = strings(&fixture["canaries"])
+        .into_iter()
+        .chain(strings(&fixture["key_only_canaries"]));
+    for canary in canaries {
         assert!(!json.contains(&canary), "leaked {canary}: {json}");
     }
-    for key in strings(&fixture()["keys"]["forbidden"]) {
+    for key in strings(&fixture["keys"]["forbidden"]) {
         assert!(
             !json.contains(&format!("\"{key}\"")),
             "kept key {key}: {json}"

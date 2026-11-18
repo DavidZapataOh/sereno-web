@@ -1,63 +1,227 @@
 {
   "rules": {
     "ipv4": "The IPv4 mask skips the thousands shape (1.020.304.050), which the number masks catch; an address in that shape is masked as <number>.",
-    "keys": "A key is forbidden when its normalized form matches any forbidden_key_patterns entry. Normalize: insert '_' before every ASCII uppercase letter that follows an ASCII lowercase letter or digit, lowercase ASCII, replace '-' with '_' (phoneNumber -> phone_number, X-Forwarded-For -> x_forwarded_for). Forbidden keys are deleted at any depth.",
+    "keys": "A key is forbidden when its normalized form matches any forbidden_key_patterns entry. Normalize: insert '_' before every ASCII uppercase letter that follows an ASCII lowercase letter or digit, lowercase ASCII, replace '-' with '_' (phoneNumber -> phone_number, X-Forwarded-For -> x_forwarded_for). Forbidden keys are deleted at any depth. The forbidden words go beyond the spec list with Spanish and alternative names (celular, telefono, correo, cedula, documento, nit, saldo, monto, msisdn, e_mail, account_no, ip_address).",
     "kept_values": "Values under keys that start with 'sereno.' (case-sensitive, before normalization) are never masked: they hold hashes and ids by design.",
     "masks": "Apply masks in order to every string value. Patterns use only constructs shared by Go RE2, Rust regex and JavaScript (no lookaround, ASCII classes written out). '$1'/'$2' in a replacement restore the boundary characters a pattern consumes. Apply each mask until the text stops changing: a match consumes at most one boundary character per side, so two passes always suffice.",
     "ids": "Hex ids, UUIDs and RFC 3339 timestamps are never masked; the only exception is an id made of digits alone (a 16-hex span id that happens to be all digits), which is indistinguishable from a 16-digit account number.",
-    "numbers": "A JSON number whose integer part has at least numeric_min_digits digits (|n| >= 100000) is replaced by the string numeric_replacement."
+    "numbers": "A JSON number whose integer part has at least numeric_min_digits digits (|n| >= 100000) is replaced by the string numeric_replacement.",
+    "shapes": "Digit masks catch: numbers of 6+ digits with single space/dot/comma separators, an optional sign and an optional '-d' check digit or '-' and another 6+ digit number; digit groups (50.000, 1,250,000); dashed and parenthesized phones with optional +57/57 (300-1234567, (601) 234-5678, +57-300-123-4567); dashed accounts (12-345678-90); 4x4 card/account groups; 6-11 digits glued to the labels CC, NIT, TI, CE, ID, REF in any case with an optional . : # - separator (the label is kept); and a Colombian mobile glued to letters (3001234567ext). None of these shapes occurs in a hex id, a UUID (8-4-4-4-12) or an RFC 3339 timestamp.",
+    "ipv6": "IPv6: the full 8-group form, a compressed form with 3 or more colons, or a compressed 'a::b' form where a group holds a digit; Rust paths such as Face::Add stay.",
+    "canaries": "Every canary must vanish when embedded in free text and when stored under a forbidden key; key_only_canaries only under a forbidden key."
   },
   "forbidden_key_patterns": [
-    "(^|[._])(phone|email|document_number|amount|message_text|account_number)(_number|_address)?$",
+    "(^|[._])(phone|email|document_number|amount|message_text|account_number|e_mail|account_no|ip_address|celular|telefono|correo|cedula|documento|nit|saldo|monto|msisdn)(_number|_address|_addr)?$",
     "^(user\\.(email|full_name|name)|enduser\\.id|client\\.address|url\\.query|url\\.full|http\\.request\\.header\\..*|db\\.query\\.parameter\\..*)$"
   ],
   "masks": [
-    { "pattern": "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}", "replacement": "<email>" },
-    { "pattern": "wamid\\.[A-Za-z0-9+/=_-]+", "replacement": "<wamid>" },
-    { "pattern": "(?:\\$|COP) ?[0-9](?:[0-9.,]*[0-9])?", "replacement": "<amount>" },
-    { "pattern": "(^|[^0-9A-Za-z_.:-])(?:(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}|(?:[0-9A-Fa-f]{1,4}:){1,6}(?::[0-9A-Fa-f]{1,4}){1,6})($|[^0-9A-Za-z_:-])", "replacement": "$1<ip>$2" },
-    { "pattern": "(^|[^0-9A-Za-z_.:-])[0-9]{1,3}\\.(?:[0-9]{1,2}\\.[0-9]{1,3}\\.[0-9]{1,3}|[0-9]{3}\\.[0-9]{1,2}\\.[0-9]{1,3}|[0-9]{3}\\.[0-9]{3}\\.[0-9]{1,2})($|[^0-9A-Za-z_-])", "replacement": "$1<ip>$2" },
-    { "pattern": "(^|[^0-9A-Za-z_.-])\\+?[0-9](?:[ .,]?[0-9]){5,}($|[^0-9A-Za-z_+-])", "replacement": "$1<number>$2" },
-    { "pattern": "(^|[^0-9A-Za-z_.,-])[0-9]{1,3}(?:[.,][0-9]{3})+($|[^0-9A-Za-z_+-])", "replacement": "$1<number>$2" },
-    { "pattern": "(^|[^0-9A-Za-z_.:-])[0-9]{3}(?:-[0-9]{2,}){2,}($|[^0-9A-Za-z_-])", "replacement": "$1<number>$2" }
+    {
+      "pattern": "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}",
+      "replacement": "<email>"
+    },
+    {
+      "pattern": "wamid\\.[A-Za-z0-9+/=_-]+",
+      "replacement": "<wamid>"
+    },
+    {
+      "pattern": "(?:\\$|COP) ?-?[0-9](?:[0-9.,]*[0-9])?",
+      "replacement": "<amount>"
+    },
+    {
+      "pattern": "(^|[^0-9A-Za-z_.:-])(?:(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}|(?:[0-9A-Fa-f]{1,4}:){2,6}(?::[0-9A-Fa-f]{1,4}){1,5}|(?:[0-9A-Fa-f]{1,4}:){1,5}(?::[0-9A-Fa-f]{1,4}){2,6}|[0-9A-Fa-f]{1,4}::[0-9A-Fa-f]{0,3}[0-9][0-9A-Fa-f]{0,3}|[0-9A-Fa-f]{0,3}[0-9][0-9A-Fa-f]{0,3}::[0-9A-Fa-f]{1,4})($|[^0-9A-Za-z_:-])",
+      "replacement": "$1<ip>$2"
+    },
+    {
+      "pattern": "(^|[^0-9A-Za-z_.:-])[0-9]{1,3}\\.(?:[0-9]{1,2}\\.[0-9]{1,3}\\.[0-9]{1,3}|[0-9]{3}\\.[0-9]{1,2}\\.[0-9]{1,3}|[0-9]{3}\\.[0-9]{3}\\.[0-9]{1,2})($|[^0-9A-Za-z_-])",
+      "replacement": "$1<ip>$2"
+    },
+    {
+      "pattern": "(^|[^0-9A-Za-z_.:-])((?:[Cc][Cc]|[Nn][Ii][Tt]|[Tt][Ii]|[Cc][Ee]|[Ii][Dd]|[Rr][Ee][Ff])[.:#-]?)[0-9](?:\\.?[0-9]){5,10}(?:-[0-9])?($|[^0-9A-Za-z_-])",
+      "replacement": "$1$2<number>$3"
+    },
+    {
+      "pattern": "(^|[^0-9A-Za-z_.:-])(?:\\+?57)?3[0-9]{9}([A-Za-z]+)($|[^0-9A-Za-z_-])",
+      "replacement": "$1<number>$2$3"
+    },
+    {
+      "pattern": "(^|[^0-9A-Za-z_.:-])(?:\\+?57[ -]?)?(?:\\([0-9]{3}\\) ?|[0-9]{3}[ -])[0-9]{3}-[0-9]{4}($|[^0-9A-Za-z_-])",
+      "replacement": "$1<number>$2"
+    },
+    {
+      "pattern": "(^|[^0-9A-Za-z_.-])[+-]?[0-9](?:[ .,]?[0-9]){5,}(?:-[0-9]|-[0-9]{6,})?($|[^0-9A-Za-z_+-])",
+      "replacement": "$1<number>$2"
+    },
+    {
+      "pattern": "(^|[^0-9A-Za-z_.,-])-?[0-9]{1,3}(?:[.,][0-9]{3})+($|[^0-9A-Za-z_+-])",
+      "replacement": "$1<number>$2"
+    },
+    {
+      "pattern": "(^|[^0-9A-Za-z_.:-])[0-9]{2,3}(?:-[0-9]{3,})+(?:-[0-9]{1,2})?($|[^0-9A-Za-z_-])",
+      "replacement": "$1<number>$2"
+    },
+    {
+      "pattern": "(^|[^0-9A-Za-z_.:-])[0-9]{4}(?:[ -][0-9]{4}){3}($|[^0-9A-Za-z_-])",
+      "replacement": "$1<number>$2"
+    }
   ],
   "numeric_min_digits": 6,
   "numeric_replacement": "<number>",
   "keys": {
     "forbidden": [
-      "phone", "email", "document_number", "amount", "message_text", "account_number",
-      "user.phone", "user.email", "user.full_name", "user.name", "enduser.id", "client.address",
-      "url.query", "url.full", "http.request.header.authorization", "db.query.parameter.0",
-      "phoneNumber", "phone_number", "userEmail", "Phone", "EMAIL", "user.Email",
-      "email_address", "customer-phone", "http.request.header.X-Forwarded-For"
+      "phone",
+      "email",
+      "document_number",
+      "amount",
+      "message_text",
+      "account_number",
+      "user.phone",
+      "user.email",
+      "user.full_name",
+      "user.name",
+      "enduser.id",
+      "client.address",
+      "url.query",
+      "url.full",
+      "http.request.header.authorization",
+      "db.query.parameter.0",
+      "phoneNumber",
+      "phone_number",
+      "userEmail",
+      "Phone",
+      "EMAIL",
+      "user.Email",
+      "email_address",
+      "customer-phone",
+      "http.request.header.X-Forwarded-For",
+      "celular",
+      "telefono",
+      "correo",
+      "cedula",
+      "documento",
+      "nit",
+      "saldo",
+      "monto",
+      "msisdn",
+      "e-mail",
+      "emailAddr",
+      "AccountNo",
+      "ip_address",
+      "user.celular",
+      "client.ip_address"
     ],
     "allowed": [
-      "sereno.flow", "sereno.document_id", "sereno.user_hash", "http.route", "url.path",
-      "phone_verified", "phoneVerified", "telephone_country", "amount_bucket", "amountBucket",
-      "cedula", "saldo", "detail"
+      "sereno.flow",
+      "sereno.document_id",
+      "sereno.user_hash",
+      "http.route",
+      "url.path",
+      "phone_verified",
+      "phoneVerified",
+      "telephone_country",
+      "amount_bucket",
+      "amountBucket",
+      "detail",
+      "reference",
+      "balance_cents",
+      "unit",
+      "monto_bucket"
     ]
   },
   "canaries": [
-    "3001234567", "300 123 4567", "+57 300 123 4567", "300-123-4567", "ana.canary@example.com",
-    "1020304050", "1.020.304.050", "123456", "1250000", "1.250.000", "$1.250.000",
-    "1,250,000", "50.000", "0011223344556677", "123-456789-01", "203.0.113.7", "2001:db8::7",
-    "HBgMNTczMDAxMjM0NTY3", "CANARY-MESSAGE-TEXT"
+    "3001234567",
+    "300 123 4567",
+    "+57 300 123 4567",
+    "300-123-4567",
+    "ana.canary@example.com",
+    "1020304050",
+    "1.020.304.050",
+    "123456",
+    "1250000",
+    "1.250.000",
+    "$1.250.000",
+    "1,250,000",
+    "50.000",
+    "0011223344556677",
+    "123-456789-01",
+    "203.0.113.7",
+    "2001:db8::7",
+    "300-1234567",
+    "300 123-4567",
+    "(300) 123-4567",
+    "(601) 234-5678",
+    "+57 (300) 123-4567",
+    "+57-300-123-4567",
+    "3001234567-3009876543",
+    "4111-1111-1111-1111",
+    "0011-2233-4455-6677",
+    "12-345678-90",
+    "123-45678-9",
+    "900123456-7",
+    "1020304050-1",
+    "900.123.456-7",
+    "1.020.304.050-3",
+    "-1020304050",
+    "-1.250.000",
+    "$-1.250.000",
+    "CC1020304050",
+    "cc.1020304050",
+    "NIT900123456",
+    "TI1234567",
+    "CE123456",
+    "ID12345678",
+    "ref-1020304050",
+    "3001234567ext"
+  ],
+  "key_only_canaries": [
+    "HBgMNTczMDAxMjM0NTY3",
+    "CANARY-MESSAGE-TEXT"
   ],
   "numeric": [
-    { "key": "cedula", "value": 1020304050, "masked": "<number>" },
-    { "key": "saldo", "value": 1250000, "masked": "<number>" },
-    { "key": "detail", "value": -123456, "masked": "<number>" },
-    { "key": "saldo_decimal", "value": 1250000.5, "masked": "<number>" },
-    { "key": "http.response.status_code", "value": 500, "masked": 500 },
-    { "key": "retries", "value": 99999, "masked": 99999 },
-    { "key": "sereno.document_id", "value": 9876543210, "masked": 9876543210 }
+    {
+      "key": "reference",
+      "value": 1020304050,
+      "masked": "<number>"
+    },
+    {
+      "key": "balance_cents",
+      "value": 125000000,
+      "masked": "<number>"
+    },
+    {
+      "key": "detail",
+      "value": -123456,
+      "masked": "<number>"
+    },
+    {
+      "key": "rate",
+      "value": 1250000.5,
+      "masked": "<number>"
+    },
+    {
+      "key": "http.response.status_code",
+      "value": 500,
+      "masked": 500
+    },
+    {
+      "key": "retries",
+      "value": 99999,
+      "masked": 99999
+    },
+    {
+      "key": "sereno.document_id",
+      "value": 9876543210,
+      "masked": 9876543210
+    }
   ],
   "free_text": [
     {
       "input": "Llamar al +57 300 123 4567, correo ana.canary@example.com, monto $1.250.000, cédula 1020304050",
       "masked": "Llamar al <number>, correo <email>, monto <amount>, cédula <number>"
     },
-    { "input": "falló para 3001234567", "masked": "falló para <number>" },
+    {
+      "input": "falló para 3001234567",
+      "masked": "falló para <number>"
+    },
     {
       "input": "transferencia de 1.250.000 a la cuenta 0011223344556677",
       "masked": "transferencia de <number> a la cuenta <number>"
@@ -66,16 +230,94 @@
       "input": "cliente 203.0.113.7 con cédula 1.020.304.050",
       "masked": "cliente <ip> con cédula <number>"
     },
-    { "input": "cédula 123456", "masked": "cédula <number>" },
-    { "input": "pago de COP 1,250,000 recibido", "masked": "pago de <amount> recibido" },
-    { "input": "monto 50.000.", "masked": "monto <number>." },
-    { "input": "saldo 1,250,000", "masked": "saldo <number>" },
-    { "input": "llamar al 300-123-4567 o a la cuenta 123-456789-01", "masked": "llamar al <number> o a la cuenta <number>" },
-    { "input": "mensaje wamid.HBgMNTczMDAxMjM0NTY3FQIAERgSQzA2RjhBQkRGNjE4MjE0QjRBAA== falló", "masked": "mensaje <wamid> falló" },
-    { "input": "desde 2001:db8::7 y fe80:0:0:0:0:0:0:1", "masked": "desde <ip> y <ip>" },
-    { "input": "cedula:1020304050", "masked": "cedula:<number>" },
-    { "input": "3001234567;3009876543", "masked": "<number>;<number>" },
-    { "input": "/v1/users/1020304050/documents", "masked": "/v1/users/<number>/documents" }
+    {
+      "input": "cédula 123456",
+      "masked": "cédula <number>"
+    },
+    {
+      "input": "pago de COP 1,250,000 recibido",
+      "masked": "pago de <amount> recibido"
+    },
+    {
+      "input": "monto 50.000.",
+      "masked": "monto <number>."
+    },
+    {
+      "input": "saldo 1,250,000",
+      "masked": "saldo <number>"
+    },
+    {
+      "input": "llamar al 300-123-4567 o a la cuenta 123-456789-01",
+      "masked": "llamar al <number> o a la cuenta <number>"
+    },
+    {
+      "input": "mensaje wamid.HBgMNTczMDAxMjM0NTY3FQIAERgSQzA2RjhBQkRGNjE4MjE0QjRBAA== falló",
+      "masked": "mensaje <wamid> falló"
+    },
+    {
+      "input": "desde 2001:db8::7 y fe80:0:0:0:0:0:0:1",
+      "masked": "desde <ip> y <ip>"
+    },
+    {
+      "input": "cedula:1020304050",
+      "masked": "cedula:<number>"
+    },
+    {
+      "input": "3001234567;3009876543",
+      "masked": "<number>;<number>"
+    },
+    {
+      "input": "/v1/users/1020304050/documents",
+      "masked": "/v1/users/<number>/documents"
+    },
+    {
+      "input": "cuenta 12-345678-90",
+      "masked": "cuenta <number>"
+    },
+    {
+      "input": "nit 900.123.456-7",
+      "masked": "nit <number>"
+    },
+    {
+      "input": "cédula 1.020.304.050-3",
+      "masked": "cédula <number>"
+    },
+    {
+      "input": "saldo -1.250.000",
+      "masked": "saldo <number>"
+    },
+    {
+      "input": "llamar al (601) 234-5678 o +57 (300) 123-4567",
+      "masked": "llamar al <number> o <number>"
+    },
+    {
+      "input": "tarjeta 4111-1111-1111-1111",
+      "masked": "tarjeta <number>"
+    },
+    {
+      "input": "CC1020304050 y cc.1020304050",
+      "masked": "CC<number> y cc.<number>"
+    },
+    {
+      "input": "ref-1020304050",
+      "masked": "ref-<number>"
+    },
+    {
+      "input": "3001234567ext",
+      "masked": "<number>ext"
+    },
+    {
+      "input": "teléfono: 3001234567:",
+      "masked": "teléfono: <number>:"
+    },
+    {
+      "input": "saldo -50.000",
+      "masked": "saldo <number>"
+    },
+    {
+      "input": "pago $-1.250.000",
+      "masked": "pago <amount>"
+    }
   ],
   "unchanged": [
     "HTTP 404 tras 3 intentos",
@@ -90,6 +332,13 @@
     "2026-11-18T20:04:05.123+00:00",
     "2026-11-18 a las 15:04:05",
     "sentry 0.49.5 en Rust 1.99.1",
-    "telemetry::sentry::scrub_event"
+    "telemetry::sentry::scrub_event",
+    "Face::Add",
+    "A::B",
+    "abc::def",
+    "Face::Add::new",
+    "ce67319986641222",
+    "446927e8-4dd4-0664-423f-cc9649531480",
+    "0706c20e-b393-8525-1db2-3320948144eb"
   ]
 }

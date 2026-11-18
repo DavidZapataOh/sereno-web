@@ -14,36 +14,61 @@ use crate::{TelemetryConfig, attributes::FORBIDDEN_KEYS};
 
 /// Keys removed from every attribute map, matched on their [`normalized`]
 /// form: the forbidden words as the last segment, with or without a prefix
-/// or a `_number`/`_address` suffix (`phone`, `user.phone`, `phoneNumber`),
+/// or a `_number`/`_address`/`_addr` suffix (`phone`, `user.phone`,
+/// `phoneNumber`), including Spanish and alternative names,
 /// plus the semantic-convention keys that hold personal data. The Collector
 /// and the web app follow the same rules, all checked against
 /// `tests/fixtures/pii-canaries.json`.
 static FORBIDDEN_KEY: LazyLock<[Regex; 2]> = LazyLock::new(|| {
     [
-        format!("(^|[._])({})(_number|_address)?$", FORBIDDEN_KEYS.join("|")),
+        format!(
+            "(^|[._])({}|{})(_number|_address|_addr)?$",
+            FORBIDDEN_KEYS.join("|"),
+            ALSO_FORBIDDEN_KEYS.join("|")
+        ),
         SEMCONV_FORBIDDEN_KEYS.to_owned(),
     ]
     .map(|pattern| Regex::new(&pattern).expect("valid forbidden key pattern"))
 });
 
+/// Spanish and alternative names for the same personal data, beyond the
+/// spec's [`FORBIDDEN_KEYS`].
+const ALSO_FORBIDDEN_KEYS: [&str; 12] = [
+    "e_mail",
+    "account_no",
+    "ip_address",
+    "celular",
+    "telefono",
+    "correo",
+    "cedula",
+    "documento",
+    "nit",
+    "saldo",
+    "monto",
+    "msisdn",
+];
+
 const SEMCONV_FORBIDDEN_KEYS: &str = r"^(user\.(email|full_name|name)|enduser\.id|client\.address|url\.query|url\.full|http\.request\.header\..*|db\.query\.parameter\..*)$";
 
 /// Free-text masks, applied in order: emails, WhatsApp message ids (their
-/// base64 embeds the phone), currency amounts, IPv6 and IPv4 addresses,
-/// numbers of six or more digits, digit groups (`50.000`, `1,250,000`) and
-/// dashed numbers (`300-123-4567`). The Collector and the web app mask with
-/// the same list, from the same fixture.
+/// base64 embeds the phone), currency amounts, IPv6 (Rust paths such as
+/// `Face::Add` excluded) and IPv4 addresses, numbers glued to id labels
+/// (`CC1020304050`) or to letters (`3001234567ext`), dashed and
+/// parenthesized phones, numbers of six or more digits with an optional sign
+/// and check digit, digit groups (`50.000`, `1,250,000`), dashed accounts and
+/// 4×4 card numbers. The Collector and the web app mask with the same list,
+/// from the same fixture.
 ///
 /// Without lookaround (RE2 has none), the digit masks consume the character
 /// on each side, which must not be a letter, digit or id punctuation, and put
-/// it back through `$1`/`$2`: digit runs inside hex ids, UUIDs and RFC 3339
-/// timestamps are left alone.
-const MASKS: [(&str, &str); 8] = [
+/// it back through `$1`/`$2`/`$3`; no shape they accept occurs in a hex id, a
+/// UUID or an RFC 3339 timestamp.
+const MASKS: [(&str, &str); 12] = [
     (r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", "<email>"),
     (r"wamid\.[A-Za-z0-9+/=_-]+", "<wamid>"),
-    (r"(?:\$|COP) ?[0-9](?:[0-9.,]*[0-9])?", "<amount>"),
+    (r"(?:\$|COP) ?-?[0-9](?:[0-9.,]*[0-9])?", "<amount>"),
     (
-        r"(^|[^0-9A-Za-z_.:-])(?:(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}|(?:[0-9A-Fa-f]{1,4}:){1,6}(?::[0-9A-Fa-f]{1,4}){1,6})($|[^0-9A-Za-z_:-])",
+        r"(^|[^0-9A-Za-z_.:-])(?:(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}|(?:[0-9A-Fa-f]{1,4}:){2,6}(?::[0-9A-Fa-f]{1,4}){1,5}|(?:[0-9A-Fa-f]{1,4}:){1,5}(?::[0-9A-Fa-f]{1,4}){2,6}|[0-9A-Fa-f]{1,4}::[0-9A-Fa-f]{0,3}[0-9][0-9A-Fa-f]{0,3}|[0-9A-Fa-f]{0,3}[0-9][0-9A-Fa-f]{0,3}::[0-9A-Fa-f]{1,4})($|[^0-9A-Za-z_:-])",
         "$1<ip>$2",
     ),
     (
@@ -51,15 +76,31 @@ const MASKS: [(&str, &str); 8] = [
         "$1<ip>$2",
     ),
     (
-        r"(^|[^0-9A-Za-z_.-])\+?[0-9](?:[ .,]?[0-9]){5,}($|[^0-9A-Za-z_+-])",
+        r"(^|[^0-9A-Za-z_.:-])((?:[Cc][Cc]|[Nn][Ii][Tt]|[Tt][Ii]|[Cc][Ee]|[Ii][Dd]|[Rr][Ee][Ff])[.:#-]?)[0-9](?:\.?[0-9]){5,10}(?:-[0-9])?($|[^0-9A-Za-z_-])",
+        "$1$2<number>$3",
+    ),
+    (
+        r"(^|[^0-9A-Za-z_.:-])(?:\+?57)?3[0-9]{9}([A-Za-z]+)($|[^0-9A-Za-z_-])",
+        "$1<number>$2$3",
+    ),
+    (
+        r"(^|[^0-9A-Za-z_.:-])(?:\+?57[ -]?)?(?:\([0-9]{3}\) ?|[0-9]{3}[ -])[0-9]{3}-[0-9]{4}($|[^0-9A-Za-z_-])",
         "$1<number>$2",
     ),
     (
-        r"(^|[^0-9A-Za-z_.,-])[0-9]{1,3}(?:[.,][0-9]{3})+($|[^0-9A-Za-z_+-])",
+        r"(^|[^0-9A-Za-z_.-])[+-]?[0-9](?:[ .,]?[0-9]){5,}(?:-[0-9]|-[0-9]{6,})?($|[^0-9A-Za-z_+-])",
         "$1<number>$2",
     ),
     (
-        r"(^|[^0-9A-Za-z_.:-])[0-9]{3}(?:-[0-9]{2,}){2,}($|[^0-9A-Za-z_-])",
+        r"(^|[^0-9A-Za-z_.,-])-?[0-9]{1,3}(?:[.,][0-9]{3})+($|[^0-9A-Za-z_+-])",
+        "$1<number>$2",
+    ),
+    (
+        r"(^|[^0-9A-Za-z_.:-])[0-9]{2,3}(?:-[0-9]{3,})+(?:-[0-9]{1,2})?($|[^0-9A-Za-z_-])",
+        "$1<number>$2",
+    ),
+    (
+        r"(^|[^0-9A-Za-z_.:-])[0-9]{4}(?:[ -][0-9]{4}){3}($|[^0-9A-Za-z_-])",
         "$1<number>$2",
     ),
 ];
@@ -70,7 +111,7 @@ const NUMERIC_REPLACEMENT: &str = "<number>";
 /// Values under these keys are hashes and ids by design and keep their value.
 const KEPT_VALUES_PREFIX: &str = "sereno.";
 
-static MASK_REGEXES: LazyLock<[(Regex, &str); 8]> = LazyLock::new(|| {
+static MASK_REGEXES: LazyLock<[(Regex, &str); 12]> = LazyLock::new(|| {
     MASKS.map(|(pattern, replacement)| {
         (
             Regex::new(pattern).expect("valid mask pattern"),
@@ -375,6 +416,129 @@ mod tests {
                     assert_eq!(masked, text);
                 }
             }
+        }
+    }
+
+    #[test]
+    fn canaries_in_free_text_are_masked() {
+        for canary in fixture()["canaries"].as_array().expect("array") {
+            let canary = canary.as_str().expect("string");
+            let mut text = format!("dato {canary} fin");
+            mask(&mut text);
+            assert!(!text.contains(canary), "leaked {canary}: {text}");
+        }
+    }
+
+    /// Colombian numbers in every written shape, glued to labels,
+    /// separators and punctuation: no digit may survive.
+    #[test]
+    fn generated_personal_numbers_never_survive() {
+        let mut ids = Ids(0x0c01_0b1a_57a7_e5ed);
+        for _ in 0..10_000 {
+            let digits = |ids: &mut Ids, len: usize| -> String {
+                (0..len)
+                    .map(|_| char::from(b'0' + u8::try_from(ids.number(10)).expect("digit")))
+                    .collect()
+            };
+            let mobile = format!("3{}", digits(&mut ids, 9));
+            let (a, b, c) = (&mobile[..3], &mobile[3..6], &mobile[6..]);
+            let lead = 1 + ids.number(9);
+            let len = 5 + usize::try_from(ids.number(5)).expect("len");
+            let id = format!("{lead}{}", digits(&mut ids, len));
+            let grouped = grouped(&id);
+            let card = digits(&mut ids, 16);
+            let shapes = [
+                mobile.clone(),
+                format!("{a} {b} {c}"),
+                format!("{a}-{b}-{c}"),
+                format!("({a}) {b}-{c}"),
+                format!("+57 ({a}) {b}-{c}"),
+                format!("+57-{a}-{b}-{c}"),
+                format!("+57 {mobile}"),
+                format!("{a} {b}-{c}"),
+                format!("{a}-{b}{c}"),
+                format!("{mobile}-{mobile}"),
+                format!("{mobile}ext"),
+                id.clone(),
+                format!("-{id}"),
+                format!("{id}-{}", ids.number(10)),
+                grouped.clone(),
+                format!("{grouped}-{}", ids.number(10)),
+                format!("${grouped}"),
+                format!("$-{grouped}"),
+                format!("COP {}", grouped.replace('.', ",")),
+                format!(
+                    "{}-{}-{}-{}",
+                    &card[..4],
+                    &card[4..8],
+                    &card[8..12],
+                    &card[12..]
+                ),
+                card.clone(),
+                format!("{}-{}-{}", &card[..3], &card[3..9], &card[9..11]),
+                format!("CC{id}"),
+                format!("cc.{id}"),
+                format!("NIT{id}"),
+                format!("ref-{id}"),
+            ];
+            let shape = &shapes[usize::try_from(ids.number(shapes.len() as u64)).expect("index")];
+            let before = [
+                "llamar al ",
+                "cédula: ",
+                "cuenta=",
+                "(",
+                "monto/",
+                "x\n",
+                "",
+            ];
+            let after = ["", " gracias", ".", ",", ";", ")", ":", "/x"];
+            let mut text = format!(
+                "{}{shape}{}",
+                before[usize::try_from(ids.number(before.len() as u64)).expect("index")],
+                after[usize::try_from(ids.number(after.len() as u64)).expect("index")],
+            );
+            mask(&mut text);
+            assert!(
+                !text.bytes().any(|byte| byte.is_ascii_digit()),
+                "{shape} -> {text}"
+            );
+        }
+    }
+
+    fn grouped(digits: &str) -> String {
+        let head = digits.len() % 3;
+        let mut out = digits[..head].to_owned();
+        for (index, chunk) in digits.as_bytes()[head..].chunks(3).enumerate() {
+            if head > 0 || index > 0 {
+                out.push('.');
+            }
+            out.push_str(std::str::from_utf8(chunk).expect("ascii"));
+        }
+        out
+    }
+
+    /// Masking is stable: a second run over arbitrary punctuation and digit
+    /// soup changes nothing.
+    #[test]
+    fn masking_pathological_text_is_idempotent() {
+        const ALPHABET: &[u8] =
+            b"01234567890123456789012345678901234567890123456789-.:;, ()+abcdefABCDEF$@#/=_";
+        let mut ids = Ids(0x9a7b_01c0_ffee_0001);
+        for _ in 0..10_000 {
+            let len = 1 + usize::try_from(ids.number(64)).expect("len");
+            let text: String = (0..len)
+                .map(|_| {
+                    char::from(
+                        ALPHABET
+                            [usize::try_from(ids.number(ALPHABET.len() as u64)).expect("index")],
+                    )
+                })
+                .collect();
+            let mut once = text.clone();
+            mask(&mut once);
+            let mut twice = once.clone();
+            mask(&mut twice);
+            assert_eq!(twice, once, "{text}");
         }
     }
 
