@@ -53,6 +53,8 @@ locals {
     { bucket = "sereno-tfstate-${local.account_id}", region = "us-east-1" },
     var.assume_role_arn == null ? {} : { assume_role = { role_arn = var.assume_role_arn } },
   )
+
+  break_glass_role_arn = var.enabled ? data.aws_iam_role.break_glass[0].arn : "arn:aws:iam::${local.account_id}:role/break-glass"
 }
 
 # Credentials come from AWS_PROFILE=sereno plus assume_role locally, and from the OIDC role in CI.
@@ -116,6 +118,14 @@ provider "vercel" {}
 
 data "aws_caller_identity" "current" {}
 
+# Prod's keys deny every principal but this role, so it must exist before they do: while it does not,
+# reading it fails the plan instead of creating keys nobody can manage.
+data "aws_iam_role" "break_glass" {
+  count = var.enabled ? 1 : 0
+
+  name = "break-glass"
+}
+
 data "terraform_remote_state" "bootstrap" {
   backend = "s3"
   config  = merge(local.state, { key = "bootstrap.tfstate" })
@@ -136,7 +146,7 @@ module "platform" {
   env                         = local.env
   enabled                     = var.enabled
   cidr                        = var.cidr
-  break_glass_role_arn        = "arn:aws:iam::${local.account_id}:role/break-glass"
+  break_glass_role_arn        = local.break_glass_role_arn
   cloudflare_zone_id          = var.cloudflare_zone_id
   vercel_team_id              = var.vercel_team_id
   vercel_project_id           = var.vercel_project_id
