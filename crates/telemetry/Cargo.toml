@@ -7,6 +7,7 @@ publish.workspace = true
 
 [features]
 http = ["dep:axum", "dep:opentelemetry-http", "dep:tower-http"]
+sqlx = ["dep:sqlx"]
 testing = ["opentelemetry_sdk/testing"]
 
 [dependencies]
@@ -20,6 +21,7 @@ opentelemetry-otlp.workspace = true
 opentelemetry_sdk.workspace = true
 secrecy.workspace = true
 sha2.workspace = true
+sqlx = { workspace = true, optional = true }
 thiserror.workspace = true
 tower-http = { workspace = true, optional = true }
 tracing.workspace = true
@@ -29,7 +31,10 @@ url.workspace = true
 
 [dev-dependencies]
 axum.workspace = true
-telemetry = { path = ".", features = ["http", "testing"] }
+sqlx = { workspace = true, features = ["postgres", "runtime-tokio"] }
+telemetry = { path = ".", features = ["http", "sqlx", "testing"] }
+testcontainers.workspace = true
+testcontainers-modules = { workspace = true, features = ["postgres"] }
 tokio.workspace = true
 tower.workspace = true
 uuid.workspace = true

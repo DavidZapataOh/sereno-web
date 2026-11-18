@@ -1,6 +1,8 @@
 //! OpenTelemetry bootstrap shared by Sereno's Rust services.
 
 pub mod attributes;
+#[cfg(feature = "sqlx")]
+pub mod db;
 #[cfg(feature = "http")]
 pub mod http;
 mod init;
