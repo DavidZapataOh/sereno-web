@@ -86,6 +86,38 @@ test("injects traceparent only into API fetches", async () => {
   expect(thirdParty.requests[0].headers.baggage).toBeUndefined();
 });
 
+test("drops query and fragment from exported URLs and span names", async () => {
+  const query = "?phone=3001234567#x";
+  await flush();
+  exporter.reset();
+  await trace
+    .getTracer("test")
+    .startActiveSpan("GET /medidor", async (span) => {
+      await fetch(`${api.url}/v1/me${query}`);
+      // Set after the span started, as instrumentations may do.
+      span.setAttributes({
+        "http.target": `/medidor${query}`,
+        "url.full": "https://sereno.finance/medidor#phone-3001234567",
+      });
+      span.updateName(`GET /medidor${query}`);
+      span.end();
+    });
+  await flush();
+
+  expect(api.requests.at(-1)?.path).toBe("/v1/me?phone=3001234567");
+  const spans = exporter.getFinishedSpans();
+  const fetchSpan = spans.find((s) => s.attributes["http.url"]);
+  const page = spans.find((s) => s.attributes["http.target"]);
+  expect(fetchSpan?.attributes["http.url"]).toBe(`${api.url}/v1/me`);
+  expect(fetchSpan?.name).toBe(`fetch GET ${api.url}/v1/me`);
+  expect(page?.attributes["http.target"]).toBe("/medidor");
+  expect(page?.attributes["url.full"]).toBe("https://sereno.finance/medidor");
+  expect(page?.name).toBe("GET /medidor");
+  expect(JSON.stringify(spans.map((s) => [s.name, s.attributes]))).not.toMatch(
+    /3001234567|#x/,
+  );
+});
+
 test("names the service web and leaves the environment to the Collector", async () => {
   await trace.getTracer("test").startActiveSpan("resource", (span) => {
     span.end();

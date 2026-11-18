@@ -378,6 +378,79 @@ async fn free_text_canaries_are_masked() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn url_query_and_fragment_never_leave_the_collector() {
+    const QUERY: &str = "?phone=3001234567#x";
+    let collector = Collector::start("100", "2000").await;
+    let guard = telemetry::init(collector.telemetry_config().await).expect("install telemetry");
+    let url_tracer = global::tracer("collector-test");
+    url_tracer
+        .span_builder(format!("GET /medidor{QUERY}"))
+        .with_attributes([
+            KeyValue::new("url_case", 1_i64),
+            KeyValue::new("http.url", format!("https://sereno.finance/medidor{QUERY}")),
+            KeyValue::new("http.target", format!("/medidor{QUERY}")),
+            KeyValue::new("url.full", format!("https://sereno.finance/medidor{QUERY}")),
+            KeyValue::new("url.query", "phone=3001234567"),
+        ])
+        .start(&url_tracer)
+        .end();
+    url_tracer
+        .span_builder("fetch GET https://api.sereno.finance/v1/me#3001234567")
+        .with_attributes([
+            KeyValue::new("url_case", 2_i64),
+            KeyValue::new("http.url", "https://api.sereno.finance/v1/me#3001234567"),
+        ])
+        .start(&url_tracer)
+        .end();
+    url_tracer
+        .span_builder("is ready?")
+        .with_attributes([KeyValue::new("url_case", 3_i64)])
+        .start(&url_tracer)
+        .end();
+    tokio::task::spawn_blocking(move || drop(guard))
+        .await
+        .expect("flush telemetry");
+
+    let spans = |traces: &[Value]| {
+        let mut spans = BTreeMap::new();
+        for value in traces {
+            visit(value, &mut |object| {
+                if let Some(case) = case_number(object, "url_case") {
+                    spans.insert(case, object.clone());
+                }
+            });
+        }
+        spans
+    };
+    let traces = collector
+        .wait_for(Signal::Traces, |traces| spans(traces).len() == 3)
+        .await;
+    let spans = spans(&traces);
+
+    let page = &spans[&1];
+    assert_eq!(page["name"], "GET /medidor");
+    assert_eq!(
+        attribute_text(page, "http.url"),
+        "https://sereno.finance/medidor"
+    );
+    assert_eq!(attribute_text(page, "http.target"), "/medidor");
+    let fetch = &spans[&2];
+    assert_eq!(fetch["name"], "fetch GET https://api.sereno.finance/v1/me");
+    assert_eq!(
+        attribute_text(fetch, "http.url"),
+        "https://api.sereno.finance/v1/me"
+    );
+    assert_eq!(
+        spans[&3]["name"], "is ready?",
+        "a name without a URL path keeps its '?'"
+    );
+    for key in ["url.full", "url.query"] {
+        assert!(attribute_values(&traces, key).is_empty(), "kept {key}");
+    }
+    assert!(!exported_text(&traces).contains("3001234567"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn http_receiver_requires_bearer_token() {
     let collector = Collector::start("100", "2000").await;
     let url = format!("{}/v1/traces", collector.http_url().await);

@@ -133,6 +133,12 @@ processors:
       - statements:
           - delete_matching_keys(span.attributes, "(?:(?:^|[._-])(?i:phone|e[_-]?mail|document[_-]?number|amount|message[_-]?text|account[_-]?n(?:umber|o)|ip[_-]?address|celular|telefono|correo|cedula|documento|nit|saldo|monto|msisdn|mobile|iban|card[_-]?number|wa[_-]?id)|[A-Za-z0-9](?:P(?i:hone)|E(?i:[_-]?mail)|D(?i:ocument[_-]?number|ocumento)|A(?i:mount|ccount[_-]?n(?:umber|o))|M(?i:essage[_-]?text|onto|sisdn|obile)|I(?i:p[_-]?address|ban)|C(?i:elular|orreo|edula|ard[_-]?number)|T(?i:elefono)|N(?i:it)|S(?i:aldo)|W(?i:a[_-]?id)))(?i:(?:e?s)?(?:[_-]?[0-9]+)?(?:[_-]?(?:number|address|addr|cop|ciudadania))?)$$")
           - delete_matching_keys(span.attributes, "^(?i:user\\.(?:email|full[_-]?name|name)|enduser\\.id|client\\.address|url\\.query|url\\.full|http\\.request\\.header\\..*|db\\.query\\.parameter\\..*)$$")
+          # Query strings and fragments carry personal data (?phone=…): cut
+          # them from the older URL keys (url.full and url.query are deleted
+          # above) and from span names after a URL path.
+          - replace_pattern(span.attributes["http.url"], "(?s)[?#].*$$", "")
+          - replace_pattern(span.attributes["http.target"], "(?s)[?#].*$$", "")
+          - replace_pattern(span.name, "(?s)(/[^\\s?#]*)[?#].*$$", "$${1}")
           - replace_pattern(span.name, "[⟦⟧⦃⦄]", "")
           - replace_pattern(span.name, "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}", "<email>")
           - replace_pattern(span.name, "wamid\\.[A-Za-z0-9+/=_-]+", "<wamid>")
