@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# The Collector's ExecStartPre: reads its Grafana token and the bearer token the web sends from
-# Secrets Manager into $RUNTIME_DIRECTORY/env (tmpfs, 0600, removed when the service stops), which
-# systemd loads as the service's environment. Values never reach argv, output or disk.
+# otelcol-secrets.service: reads the Collector's Grafana token and the bearer token the web sends
+# from Secrets Manager into $RUNTIME_DIRECTORY/env (tmpfs, 0600, removed when the unit stops), which
+# systemd loads as otelcol.service's environment. Values never reach argv, output or disk.
 set -euo pipefail
 umask 077
 

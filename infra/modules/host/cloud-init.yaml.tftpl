@@ -66,6 +66,11 @@ write_files:
 runcmd:
   - |
     set -eu
+%{ if stop_at_expiry ~}
+    # The cost backstop goes first, so no failure below leaves the host running past its expiry.
+    systemctl daemon-reload
+    systemctl enable --now sereno-expiry.timer
+%{ endif ~}
     curl -fsSL --retry 5 --retry-all-errors -o /tmp/caddy.tar.gz https://github.com/caddyserver/caddy/releases/download/v${caddy_version}/caddy_${caddy_version}_linux_arm64.tar.gz
     echo "${caddy_sha256}  /tmp/caddy.tar.gz" | sha256sum --check --quiet -
     mkdir /tmp/caddy
@@ -87,7 +92,6 @@ runcmd:
     chown -R caddy:caddy /var/lib/caddy
 %{ endif ~}
     systemctl daemon-reload
-    systemctl enable --now nitro-enclaves-allocator.service caddy.service otelcol.service sereno-api@8081.service
-%{ if stop_at_expiry ~}
-    systemctl enable --now sereno-expiry.timer
-%{ endif ~}
+    systemctl enable --now nitro-enclaves-allocator.service caddy.service sereno-api@8081.service
+    # Queued, never awaited: staging's secrets hold a value only after the apply, and otelcol-secrets retries.
+    systemctl enable otelcol.service && systemctl start --no-block otelcol.service

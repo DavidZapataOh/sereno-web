@@ -1,24 +1,23 @@
 # OpenTelemetry Collector (infra/collector/collector.yaml): the one process between the services and Grafana Cloud.
 [Unit]
 Description=OpenTelemetry Collector
-After=network-online.target
+After=network-online.target otelcol-secrets.service
 Wants=network-online.target
+Requires=otelcol-secrets.service
 
 [Service]
-ExecStartPre=/usr/local/bin/otelcol-secrets
 ExecStart=/usr/bin/otelcol-contrib --config=/etc/otelcol/config.yaml
 EnvironmentFile=/etc/otelcol/env
-# Credentials, written by ExecStartPre to tmpfs and removed when the service stops.
-EnvironmentFile=-/run/otelcol/env
-RuntimeDirectory=otelcol
-RuntimeDirectoryMode=0700
+# Credentials, written to tmpfs by otelcol-secrets.service.
+EnvironmentFile=/run/otelcol/env
 # The soft limit sits below the hard one, and memory_limiter below the soft limit.
 Environment=GOMEMLIMIT=256MiB
 MemoryMax=320M
-# Until its secrets hold a value (a staging session loads them after the apply), the start fails and retries.
 Restart=on-failure
 RestartSec=30
 DynamicUser=yes
+# It receives traces from the internet; instance metadata would hand it the host role.
+IPAddressDeny=169.254.169.254/32 fd00:ec2::254/128
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
@@ -27,9 +26,17 @@ NoNewPrivileges=yes
 CapabilityBoundingSet=
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
+ProtectKernelLogs=yes
 ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 SystemCallArchitectures=native
+SystemCallFilter=@system-service
 
 [Install]
 WantedBy=multi-user.target

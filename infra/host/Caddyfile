@@ -43,6 +43,10 @@
 		path /v1/traces
 	}
 	handle @traces {
+		# The receiver's max_request_body_size, enforced before anything reaches it.
+		request_body {
+			max_size 5MiB
+		}
 		reverse_proxy 127.0.0.1:4318
 	}
 	handle {

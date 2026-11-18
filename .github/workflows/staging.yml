@@ -196,12 +196,12 @@ jobs:
           infra/scripts/ssm-run.sh "$HOST" 1200 "cloud-init status --wait >/dev/null || true; sereno-deploy api $version $sha256"
       - name: Check the API
         run: curl -fsS --retry 20 --retry-all-errors --retry-delay 15 https://api.staging.sereno.finance/healthz
-      # The Collector retries every 30 s until its secrets hold a value; a restart starts it now. Telemetry
-      # never holds the session back.
+      # otelcol-secrets retries for half an hour after boot, then waits; reading the secrets again now
+      # starts the Collector. Telemetry never holds the session back.
       - name: Start the Collector
         env:
           HOST: ${{ steps.host.outputs.id }}
-        run: infra/scripts/ssm-run.sh "$HOST" 120 "systemctl restart otelcol.service" || echo "::warning::The Collector did not start; staging exports no telemetry until it does (journalctl -u otelcol on the host)."
+        run: infra/scripts/ssm-run.sh "$HOST" 120 "systemctl reset-failed otelcol-secrets.service; systemctl restart otelcol-secrets.service otelcol.service" || echo "::warning::The Collector did not start; staging exports no telemetry until it does (journalctl -u otelcol on the host)."
       # Answering over HTTPS means Caddy holds its certificate: keep it for the next session.
       - name: Back up the certificates
         env:

@@ -16,7 +16,7 @@ No value ever passes through Terraform: the module creates empty secrets, and th
 
 The rotation function authenticates to Temporal Cloud with the Namespace Admin key stored in bootstrap (`temporal_rotator_secret_arn`). That key is not part of `secret_arns`, so the host is never granted it.
 
-Services re-read these secrets at least hourly; the Collector reads its two only when it starts, so a new value takes `systemctl restart otelcol.service`. After a rotation the previous Temporal key stays valid for one more cycle, so a service that re-reads in time never holds a revoked key.
+Services re-read these secrets at least hourly; the Collector reads its two only when it starts, so a new value takes `systemctl restart otelcol-secrets.service`, which restarts the Collector. After a rotation the previous Temporal key stays valid for one more cycle, so a service that re-reads in time never holds a revoked key.
 
 ## Loading a manual secret
 

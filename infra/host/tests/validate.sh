@@ -50,9 +50,12 @@ jq -e '[.. | objects | select(.handler? == "reverse_proxy")]
 # and the unmatched fallback answers 404.
 jq -e '[.[0].handle[0].routes[] | select(.group != null)
   | {match, handlers: [.. | objects | .handler? // empty]}]
-  == [{match: [{method: ["POST"], path: ["/v1/traces"]}], handlers: ["subroute", "reverse_proxy"]},
+  == [{match: [{method: ["POST"], path: ["/v1/traces"]}], handlers: ["subroute", "request_body", "reverse_proxy"]},
       {match: null, handlers: ["subroute", "static_response"]}]' <<<"$otel" >/dev/null
 jq -e '[.. | objects | select(.handler? == "static_response")] | map(.status_code) == [404]' <<<"$otel" >/dev/null
+# The same body limit as the Collector's receiver (max_request_body_size), checked before proxying.
+jq -e '[.. | objects | select(.handler? == "request_body")] | map(.max_size) == [5242880]' <<<"$otel" >/dev/null
+grep -qx '        max_request_body_size: 5242880' infra/collector/collector.yaml
 jq -e '[.apps.http.servers[].routes[] | select(any(.match[]?.host[]?; . == "api.staging.sereno.finance"))
   | [.. | objects | select(.handler? == "reverse_proxy") | .upstreams[].dial]] | flatten | all(. != "127.0.0.1:4318")' <<<"$adapted" >/dev/null
 jq -e '[.. | objects | select(.handler? == "log_append")] | any(.key == "upstream" and .value == "{http.reverse_proxy.upstream.hostport}")' <<<"$adapted" >/dev/null
@@ -66,32 +69,43 @@ jq -e '[.apps.http.servers[] | select(.listen == ["127.0.0.1:2019"]) | [.. | obj
 jq -e '.admin.listen == "unix//run/caddy/admin.sock"' <<<"$adapted" >/dev/null
 jq -e '.apps.http.metrics.per_host == true' <<<"$adapted" >/dev/null
 
-# The Collector's limits (GOMEMLIMIT below MemoryMax, memory_limiter below GOMEMLIMIT) and the
-# credentials file on tmpfs, owned by the service, removed when it stops.
+# The Collector's limits (GOMEMLIMIT below MemoryMax, memory_limiter below GOMEMLIMIT). It faces the
+# internet, so it cannot reach instance metadata (the host role); otelcol-secrets.service reads its
+# credentials onto tmpfs, removed when that unit stops, and backs off while they are missing.
 grep -qx 'MemoryMax=320M' "$host/otelcol.service"
 grep -qx 'Environment=GOMEMLIMIT=256MiB' "$host/otelcol.service"
 grep -qx 'DynamicUser=yes' "$host/otelcol.service"
-grep -qx 'RuntimeDirectory=otelcol' "$host/otelcol.service"
-grep -qx 'RuntimeDirectoryMode=0700' "$host/otelcol.service"
-grep -qx 'EnvironmentFile=-/run/otelcol/env' "$host/otelcol.service"
+# Not scored offline, and possible only because Python runs in otelcol-secrets.service.
+grep -qx 'MemoryDenyWriteExecute=yes' "$host/otelcol.service"
+grep -qx 'IPAddressDeny=169.254.169.254/32 fd00:ec2::254/128' "$host/otelcol.service"
+grep -qx 'Requires=otelcol-secrets.service' "$host/otelcol.service"
+grep -qx 'EnvironmentFile=/run/otelcol/env' "$host/otelcol.service"
+if grep -q '^IPAddressDeny' "$host/otelcol-secrets.service"; then echo "otelcol-secrets.service must reach instance metadata" >&2; exit 1; fi
+grep -qx 'Before=otelcol.service' "$host/otelcol-secrets.service"
+grep -qx 'RuntimeDirectory=otelcol' "$host/otelcol-secrets.service"
+grep -qx 'RuntimeDirectoryMode=0700' "$host/otelcol-secrets.service"
+grep -qx 'StartLimitBurst=6' "$host/otelcol-secrets.service"
 
 # systemd resolves the templates from an instance name and checks that every ExecStart exists.
 docker run --rm --platform linux/arm64 -v "$PWD/$host:/host:ro" "$al2023" bash -euo pipefail -c '
   dnf install -y -q --setopt=install_weak_deps=False systemd >/dev/null
   install -m 0644 /host/caddy.service /host/sereno-api@.service /host/sereno-worker@.service \
-    /host/sereno-expiry.service /host/sereno-expiry.timer /host/otelcol.service /etc/systemd/system/
+    /host/sereno-expiry.service /host/sereno-expiry.timer /host/otelcol.service /host/otelcol-secrets.service \
+    /etc/systemd/system/
   for bin in /usr/bin/caddy /opt/sereno/api/current/api /opt/sereno/worker/current/worker /usr/local/bin/sereno-expiry \
     /usr/bin/otelcol-contrib /usr/local/bin/otelcol-secrets; do
     install -D -m 0755 /dev/null "$bin"
   done
   install -d /etc/otelcol && : >/etc/otelcol/env
   out="$(systemd-analyze verify caddy.service sereno-api@8081.service sereno-worker@a.service \
-    sereno-expiry.service sereno-expiry.timer otelcol.service 2>&1)" || { echo "$out" >&2; exit 1; }
+    sereno-expiry.service sereno-expiry.timer otelcol.service otelcol-secrets.service 2>&1)" || { echo "$out" >&2; exit 1; }
   # verify exits 0 on warnings; any message about these units is a defect.
   if grep -E "(caddy|sereno-api@|sereno-worker@|sereno-expiry|otelcol)" <<<"$out" >&2; then exit 1; fi
   # The service sandbox, scored offline (0-100, lower is tighter): a dropped hardening directive fails.
-  for unit in sereno-api@8081.service sereno-worker@a.service otelcol.service; do
-    systemd-analyze security --offline=true --threshold=48 "$unit" >/dev/null 2>&1 \
+  # The Collector units are held at their score (1.8), so dropping a scored directive fails.
+  for check in sereno-api@8081.service:48 sereno-worker@a.service:48 otelcol.service:18 otelcol-secrets.service:18; do
+    unit="${check%:*}" threshold="${check#*:}"
+    systemd-analyze security --offline=true --threshold="$threshold" "$unit" >/dev/null 2>&1 \
       || { systemd-analyze security --offline=true "$unit" | tail -1 >&2; exit 1; }
   done
 '

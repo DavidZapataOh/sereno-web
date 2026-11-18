@@ -80,11 +80,12 @@ locals {
     public_ip          = aws_eip.host.public_ip
     files = merge(
       {
-        "/etc/caddy/Caddyfile"                       = file("${local.host_files}/Caddyfile")
-        "/etc/systemd/system/caddy.service"          = file("${local.host_files}/caddy.service")
-        "/etc/systemd/system/sereno-api@.service"    = file("${local.host_files}/sereno-api@.service")
-        "/etc/systemd/system/sereno-worker@.service" = file("${local.host_files}/sereno-worker@.service")
-        "/etc/systemd/system/otelcol.service"        = file("${local.host_files}/otelcol.service")
+        "/etc/caddy/Caddyfile"                        = file("${local.host_files}/Caddyfile")
+        "/etc/systemd/system/caddy.service"           = file("${local.host_files}/caddy.service")
+        "/etc/systemd/system/sereno-api@.service"     = file("${local.host_files}/sereno-api@.service")
+        "/etc/systemd/system/sereno-worker@.service"  = file("${local.host_files}/sereno-worker@.service")
+        "/etc/systemd/system/otelcol.service"         = file("${local.host_files}/otelcol.service")
+        "/etc/systemd/system/otelcol-secrets.service" = file("${local.host_files}/otelcol-secrets.service")
       },
       var.stop_at_expiry ? {
         "/etc/systemd/system/sereno-expiry.service" = file("${local.host_files}/sereno-expiry.service")
@@ -263,6 +264,8 @@ resource "aws_instance" "host" {
   tags = {
     Name      = local.name
     component = "host"
+    # user_data travels compressed; its hash shows in a plan when the cloud-init document changes.
+    user-data-sha256 = sha256(local.user_data)
   }
 
   lifecycle {

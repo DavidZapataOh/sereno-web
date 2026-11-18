@@ -244,8 +244,8 @@ run "contract_files_and_pinned_caddy" {
   }
 
   assert {
-    condition     = strcontains(local.user_data, "systemctl enable --now nitro-enclaves-allocator.service caddy.service otelcol.service sereno-api@8081.service")
-    error_message = "The allocator, Caddy, the Collector and the API on 8081 are enabled at boot."
+    condition     = strcontains(local.user_data, "systemctl enable --now nitro-enclaves-allocator.service caddy.service sereno-api@8081.service")
+    error_message = "The allocator, Caddy and the API on 8081 are enabled at boot."
   }
 }
 
@@ -496,24 +496,45 @@ run "collector_secrets_by_reference_only" {
   }
 
   assert {
-    condition     = !strcontains(local.user_data, "user-hash-key")
-    error_message = "The Collector never reads the user hash key."
+    condition     = alltrue([for v in values(local.collector_env) : !strcontains(v, "user-hash-key")]) && strcontains(local.user_data, "path: /etc/otelcol/env")
+    error_message = "The Collector's environment never names the user hash key."
   }
 
   assert {
     condition = alltrue([for line in [
       "path: /etc/systemd/system/otelcol.service",
+      "path: /etc/systemd/system/otelcol-secrets.service",
       "path: /usr/local/bin/otelcol-secrets",
+    ] : strcontains(local.user_data, line)])
+    error_message = "cloud-init installs the Collector's two units and its credentials script."
+  }
+
+  assert {
+    condition = alltrue([for line in [
       "DynamicUser=yes",
       "MemoryMax=320M",
       "Environment=GOMEMLIMIT=256MiB",
-      "RuntimeDirectory=otelcol",
-      "ExecStartPre=/usr/local/bin/otelcol-secrets",
-      "EnvironmentFile=-/run/otelcol/env",
+      "EnvironmentFile=/run/otelcol/env",
+      "Requires=otelcol-secrets.service",
       "Restart=on-failure",
-      "RestartSec=30",
-    ] : strcontains(local.user_data, line)])
-    error_message = "The Collector runs as a dynamic user under its memory limits, with its credentials read at start into its runtime directory."
+    ] : strcontains(regex("(?s)path: /etc/systemd/system/otelcol.service\n(.*?)\n  - path:", local.user_data)[0], line)])
+    error_message = "The Collector runs as a dynamic user under its memory limits, with the credentials otelcol-secrets.service writes to tmpfs."
+  }
+
+  assert {
+    condition = alltrue([for line in [
+      "ExecStart=/usr/local/bin/otelcol-secrets",
+      "Type=oneshot",
+      "RemainAfterExit=yes",
+      "RuntimeDirectory=otelcol",
+      "RuntimeDirectoryMode=0700",
+      "Before=otelcol.service",
+      "Restart=on-failure",
+      "RestartSec=5min\n",
+      "StartLimitIntervalSec=1h\n",
+      "StartLimitBurst=6\n",
+    ] : strcontains(regex("(?s)path: /etc/systemd/system/otelcol-secrets.service\n(.*?)\n  - path:", local.user_data)[0], line)])
+    error_message = "A separate one-shot unit reads the Collector's credentials into /run/otelcol before the Collector starts."
   }
 }
 
@@ -538,4 +559,48 @@ run "sampling_override_is_a_percentage" {
   }
 
   expect_failures = [var.sampling_percentage]
+}
+
+# The Collector faces the internet; instance metadata would hand it the host role (every secret, key and document).
+run "collector_cannot_reach_instance_metadata" {
+  command = plan
+
+  assert {
+    condition     = strcontains(regex("(?s)path: /etc/systemd/system/otelcol.service\n(.*?)\n  - path:", local.user_data)[0], "IPAddressDeny=169.254.169.254/32 fd00:ec2::254/128\n")
+    error_message = "otelcol.service cannot reach instance metadata over IPv4 or IPv6."
+  }
+
+  assert {
+    condition     = !strcontains(regex("(?s)path: /etc/systemd/system/otelcol-secrets.service\n(.*?)\n  - path:", local.user_data)[0], "IPAddressDeny")
+    error_message = "otelcol-secrets.service, which reads the credentials with the host role, is the one that reaches instance metadata."
+  }
+}
+
+# Staging's secrets hold no value at boot, so a failing Collector start must not stop runcmd before the
+# expiry backstop is armed.
+run "boot_never_waits_for_the_collector" {
+  command = plan
+
+  variables {
+    stop_at_expiry = true
+  }
+
+  assert {
+    condition     = can(regex("(?s)systemctl enable --now sereno-expiry.timer\n.*systemctl enable otelcol.service && systemctl start --no-block otelcol.service\n", local.user_data))
+    error_message = "The expiry timer is armed before the Collector, which is only queued (start --no-block)."
+  }
+
+  assert {
+    condition     = !can(regex("enable --now[^\n]*otelcol", local.user_data))
+    error_message = "No blocking start waits for the Collector."
+  }
+}
+
+run "user_data_hash_is_visible" {
+  command = plan
+
+  assert {
+    condition     = aws_instance.host.tags["user-data-sha256"] == sha256(local.user_data)
+    error_message = "The host carries the SHA-256 of its uncompressed cloud-init, so a plan shows when it changes."
+  }
 }
