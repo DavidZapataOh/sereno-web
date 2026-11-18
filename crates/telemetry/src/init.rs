@@ -257,6 +257,7 @@ fn providers(
             .build(),
         meter: SdkMeterProvider::builder()
             .with_resource(resource.clone())
+            .with_view(crate::metrics::slo_buckets)
             .with_reader(
                 PeriodicReader::builder(metrics)
                     .with_interval(METRIC_EXPORT_INTERVAL)

@@ -2,6 +2,7 @@
 
 pub mod attributes;
 mod init;
+pub mod metrics;
 mod user_hash;
 
 pub use init::{Environment, TelemetryConfig, TelemetryError, TelemetryGuard, init};
