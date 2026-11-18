@@ -28,6 +28,10 @@ fn bogota_day_boundary() {
         budget_day(ts("2027-01-01T04:59:59Z")).ends_at,
         ts("2027-01-01T05:00:00Z")
     );
+    assert_eq!(
+        budget_day(ts("2027-01-01T05:00:00Z")).ends_at,
+        ts("2027-01-02T05:00:00Z")
+    );
 }
 
 proptest! {

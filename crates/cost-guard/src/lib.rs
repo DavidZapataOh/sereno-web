@@ -3,9 +3,11 @@
 //! Money is counted in integer micro-USD so limits compare exactly.
 
 mod day;
+mod guard;
 mod policy;
 
 pub use day::{BudgetDay, budget_day};
+pub use guard::{CostGuard, CostGuardError, Reservation};
 pub use policy::{Budget, Budgets, Limit, Priority, limit_for};
 
 /// Identifier of the AI model a cost is billed for.

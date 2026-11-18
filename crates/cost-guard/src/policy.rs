@@ -1,9 +1,13 @@
 /// Daily allowance for one budget, in micro-USD or in messages.
+///
+/// A cost is allowed while the day's total plus the cost stays at or below
+/// the applicable limit: reaching a limit exactly is allowed, passing it is
+/// not, and a total that overflows `u64` counts as passing it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Budget {
-    /// Past this, only essential work and deadline alerts proceed.
+    /// Optional work stops here; essential work and deadline alerts go on.
     pub soft: u64,
-    /// Past this, only deadline alerts proceed.
+    /// Essential work stops here; only deadline alerts go on.
     pub hard: u64,
 }
 

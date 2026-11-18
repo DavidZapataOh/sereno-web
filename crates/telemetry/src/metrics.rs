@@ -126,7 +126,9 @@ pub fn deadline_alert_delivered_before_due() -> Counter<u64> {
     )
 }
 
-fn meter() -> Meter {
+/// The `sereno` meter, which every Sereno instrument belongs to.
+#[must_use]
+pub fn meter() -> Meter {
     global::meter(METER)
 }
 
