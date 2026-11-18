@@ -1,5 +1,7 @@
 locals {
   issuer = "token.actions.githubusercontent.com"
+  # job_workflow_ref carries names, not the immutable IDs of the sub claim: owner/repo/<path>@<ref>.
+  repository_name = replace(var.repository, "/@[0-9]+/", "")
 
   policy_attachments = merge([
     for name, role in var.roles : { for arn in role.policy_arns : "${name}:${arn}" => { role = name, policy_arn = arn } }
@@ -34,11 +36,18 @@ resource "aws_iam_role" "this" {
       Effect    = "Allow"
       Principal = { Federated = aws_iam_openid_connect_provider.github.arn }
       Action    = "sts:AssumeRoleWithWebIdentity"
+      # job_workflow_ref is an IAM condition key for GitHub's provider:
+      # https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_iam-condition-keys.html#github
       Condition = {
-        StringEquals = {
-          "${local.issuer}:aud" = "sts.amazonaws.com"
-          "${local.issuer}:sub" = [for s in each.value.subjects : "repo:${var.repository}:${s}"]
-        }
+        StringEquals = merge(
+          {
+            "${local.issuer}:aud" = "sts.amazonaws.com"
+            "${local.issuer}:sub" = [for s in each.value.subjects : "repo:${var.repository}:${s}"]
+          },
+          length(each.value.workflows) > 0 ? {
+            "${local.issuer}:job_workflow_ref" = [for w in each.value.workflows : "${local.repository_name}/${w}"]
+          } : {},
+        )
       }
     }]
   })

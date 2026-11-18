@@ -17,6 +17,7 @@ variables {
     }
     github-terraform-apply = {
       subjects     = ["ref:refs/heads/main"]
+      workflows    = [".github/workflows/infra.yml@refs/heads/main"]
       policy_arns  = ["arn:aws:iam::aws:policy/AdministratorAccess"]
       state_access = "write"
     }
@@ -46,6 +47,14 @@ run "trust_is_exact" {
       && keys(jsondecode(aws_iam_role.this[name].assume_role_policy).Statement[0].Condition) == ["StringEquals"]
     ])
     error_message = "Each role trusts only GitHub's OIDC provider, for exactly its subjects of this repository and the STS audience."
+  }
+
+  assert {
+    condition = alltrue([
+      for name, role in var.roles :
+      try(jsondecode(aws_iam_role.this[name].assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:job_workflow_ref"], []) == [for w in role.workflows : "DavidZapataOh/sereno-web/${w}"]
+    ])
+    error_message = "A role with workflows trusts exactly those workflows of this repository (job_workflow_ref, by name); a role without them has no such condition."
   }
 
   assert {
@@ -142,4 +151,21 @@ run "rejects_mutable_repository_name" {
   }
 
   expect_failures = [var.repository]
+}
+
+run "rejects_wildcard_workflows" {
+  command = plan
+
+  variables {
+    roles = {
+      github-terraform-apply = {
+        subjects     = ["ref:refs/heads/main"]
+        workflows    = [".github/workflows/*@refs/heads/main"]
+        policy_arns  = ["arn:aws:iam::aws:policy/AdministratorAccess"]
+        state_access = "write"
+      }
+    }
+  }
+
+  expect_failures = [var.roles]
 }

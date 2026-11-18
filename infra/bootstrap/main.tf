@@ -13,15 +13,17 @@ locals {
   repository = "DavidZapataOh@37819456/sereno-web@1460251128"
 
   # Without GitHub environments (not available for private repositories on the Free plan),
-  # apply is bound to main and plan also runs on pull requests.
+  # apply is bound to the infra workflow on main and plan also runs on pull requests.
   ci_roles = local.member ? {
     github-terraform-plan = {
       subjects     = ["pull_request", "ref:refs/heads/main"]
+      workflows    = []
       policy_arns  = ["arn:aws:iam::aws:policy/ReadOnlyAccess"]
       state_access = "read"
     }
     github-terraform-apply = {
       subjects     = ["ref:refs/heads/main"]
+      workflows    = [".github/workflows/infra.yml@refs/heads/main"]
       policy_arns  = ["arn:aws:iam::aws:policy/AdministratorAccess"]
       state_access = "write"
     }
@@ -184,4 +186,32 @@ module "github_oidc" {
   repository       = local.repository
   roles            = local.ci_roles
   state_bucket_arn = "arn:aws:s3:::${aws_s3_bucket.this["tfstate"].bucket}"
+}
+
+# ReadOnlyAccess reads object and item data. The plan role, reachable from any pull request, must not
+# read Caddy's TLS private keys or table items; Terraform's plan needs neither.
+resource "aws_iam_role_policy" "plan_denies" {
+  count = local.member ? 1 : 0
+
+  name = "deny-data-reads"
+  role = "github-terraform-plan"
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "DenyCaddyCertificates"
+        Effect   = "Deny"
+        Action   = ["s3:GetObject", "s3:GetObjectVersion"]
+        Resource = "arn:aws:s3:::${local.bucket_names["artifacts"]}/caddy/*"
+      },
+      {
+        Sid      = "DenyTableItems"
+        Effect   = "Deny"
+        Action   = ["dynamodb:GetItem", "dynamodb:BatchGetItem", "dynamodb:Query", "dynamodb:Scan", "dynamodb:GetRecords", "dynamodb:PartiQLSelect"]
+        Resource = "*"
+      },
+    ]
+  })
+
+  depends_on = [module.github_oidc]
 }

@@ -9,7 +9,7 @@ Terraform for Sereno's AWS accounts. Region `us-east-1`; Terraform `1.17.1`.
 
 ## Preconditions
 
-- `AWS_PROFILE=sereno` reaches the management account; member accounts are reached through `OrganizationAccountAccessRole` (`assume_role_arn` in Terraform, `scripts/in-account.sh` for the CLI). No SSO, no static keys in member accounts.
+- `AWS_PROFILE=sereno` reaches the management account; member accounts are reached through `OrganizationAccountAccessRole` (`assume_role_arn` in Terraform, `infra/scripts/in-account.sh` for the CLI). No SSO, no static keys in member accounts.
 - The member accounts `sereno-staging` and `sereno-prod` exist (`organization`).
 
 ## Bootstrap
@@ -18,7 +18,7 @@ Terraform for Sereno's AWS accounts. Region `us-east-1`; Terraform `1.17.1`.
 
 - `sereno-tfstate-<account_id>`: Terraform state of every root in the account. Versioned, SSE-S3, TLS only, public access blocked, and denied to every principal except the founder (`OrganizationAccountAccessRole` in member accounts, the applying user in management) and the two CI roles. Locking uses the S3 lock file (`use_lockfile`), so there is no lock table.
 - In staging and prod only:
-  - GitHub's OIDC provider and two roles. `github-terraform-plan` (`ReadOnlyAccess`; reads the state and writes only `*.tflock`) trusts pull requests and `main`. `github-terraform-apply` (`AdministratorAccess`; reads and writes the state) trusts only `main`.
+  - GitHub's OIDC provider and two roles. `github-terraform-plan` (`ReadOnlyAccess`; reads the state and writes only `*.tflock`; denied Caddy's certificates under `caddy/` and DynamoDB items) trusts pull requests and `main`. `github-terraform-apply` (`AdministratorAccess`; reads and writes the state) trusts only `.github/workflows/infra.yml` running on `main` (`sub` and `job_workflow_ref`).
   - `sereno-artifacts-<account_id>`: releases (`releases/`) and staging's Caddy certificates (`caddy/`). Same hardening as the state bucket; it outlives staging sessions.
   - The empty secret `sereno/<stack>/temporal/rotator-api-key` (see below).
 
@@ -58,7 +58,9 @@ terraform -chdir=infra/organization init -backend-config=bucket=sereno-tfstate-<
 
 ## GitHub
 
-The repository is on GitHub Free, where private repositories have no environments, so the apply role is bound to `main` instead of an environment, and every secret is a repository secret, readable by pull request jobs as well. Workflows request the token with `permissions: id-token: write` and assume the roles with `aws-actions/configure-aws-credentials`.
+The repository is on GitHub Free, where private repositories have no environments, so the apply role is bound to `main` instead of an environment, and every secret is a repository secret, readable by pull request jobs as well. Workflows request the token with `permissions: id-token: write` and assume the roles with `aws-actions/configure-aws-credentials`. Never grant `id-token: write` to `pull_request_target` or `workflow_run` workflows: they run trusted code paths on `main` with input from forks or other runs.
+
+What the plan role can still read, since any pull request can assume it: everything `ReadOnlyAccess` allows except Caddy's certificates and DynamoDB items. That includes the Terraform state (identifiers and the Sentry DSN, ADR 0009), release archives, Lambda code and configuration, and resource metadata. It cannot read secret values, KMS-encrypted objects (documents) or decrypt anything, because `ReadOnlyAccess` grants neither `secretsmanager:GetSecretValue` nor `kms:Decrypt`. Combined with repository secrets being visible to pull request jobs (no environments on Free), this is accepted while the repository has a single author.
 
 Repository secrets:
 
@@ -75,12 +77,12 @@ Set each secret from a file, never from the command line: `gh secret set NAME < 
 
 ## Manual secrets
 
-Write the value from a file, never from the command line, and tag when it expires (`YYYY-MM-DD`, or `never`):
+From the repository root, write the value from a file, never from the command line, and tag when it expires (`YYYY-MM-DD`, or `never`):
 
 ```sh
 export AWS_PROFILE=sereno AWS_REGION=us-east-1
-scripts/in-account.sh staging -- aws secretsmanager put-secret-value --secret-id sereno/staging/<key> --secret-string file://value
-scripts/in-account.sh staging -- aws secretsmanager tag-resource --secret-id sereno/staging/<key> --tags Key=expires-at,Value=YYYY-MM-DD
+infra/scripts/in-account.sh staging -- aws secretsmanager put-secret-value --secret-id sereno/staging/<key> --secret-string file://value
+infra/scripts/in-account.sh staging -- aws secretsmanager tag-resource --secret-id sereno/staging/<key> --tags Key=expires-at,Value=YYYY-MM-DD
 rm value
 ```
 
@@ -89,6 +91,6 @@ rm value
 1. Apply the stack's Temporal configuration; it creates the service account `sereno-<stack>-key-rotator`, Namespace Admin of the stack's namespace only.
 2. In Temporal Cloud, signed in with an account Admin, create an API key for that service account. Save the key (the bare token, no JSON) to a file and load it into `sereno/<stack>/temporal/rotator-api-key` as above, tagged with the key's expiry date.
 3. Apply the stack's secrets. The rotation function runs on creation (`rotate_immediately`) and every 30 days, and writes the workers' key into `sereno/<stack>/temporal/api-key`.
-4. To rotate by hand: `scripts/in-account.sh <stack> -- aws secretsmanager rotate-secret --secret-id sereno/<stack>/temporal/api-key`.
+4. To rotate by hand: `infra/scripts/in-account.sh <stack> -- aws secretsmanager rotate-secret --secret-id sereno/<stack>/temporal/api-key`.
 
 Before the rotator key expires, repeat step 2 and load the new value; the rotation function reads it on its next run.

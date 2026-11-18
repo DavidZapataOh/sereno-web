@@ -10,9 +10,10 @@ variable "repository" {
 }
 
 variable "roles" {
-  description = "CI roles by name: OIDC subjects after repo:<repository>: (exact, no wildcards), managed policies, and state access (read: read the state and write only lock files; write: read and write the state)."
+  description = "CI roles by name: OIDC subjects after repo:<repository>: (exact, no wildcards), optional workflows (path@ref inside the repository, matched against job_workflow_ref), managed policies, and state access (read: read the state and write only lock files; write: read and write the state)."
   type = map(object({
     subjects     = list(string)
+    workflows    = optional(list(string), [])
     policy_arns  = list(string)
     state_access = string
   }))
@@ -23,6 +24,13 @@ variable "roles" {
       length(role.subjects) > 0 && alltrue([for s in role.subjects : length(regexall("[*?]", s)) == 0 && s != ""])
     ])
     error_message = "Each role needs at least one subject, and subjects are exact: no * or ? wildcards."
+  }
+
+  validation {
+    condition = alltrue(flatten([
+      for role in values(var.roles) : [for w in role.workflows : can(regex("^\\.github/workflows/[A-Za-z0-9._-]+\\.ya?ml@refs/heads/[A-Za-z0-9._/-]+$", w))]
+    ]))
+    error_message = "Workflows are exact .github/workflows/<file>.yml@refs/heads/<branch> paths: no wildcards."
   }
 
   validation {

@@ -112,6 +112,16 @@ run "prod_apply_only_from_main" {
   }
 
   assert {
+    condition     = module.github_oidc[0].role_workflows["github-terraform-apply"] == ["DavidZapataOh/sereno-web/.github/workflows/infra.yml@refs/heads/main"]
+    error_message = "The prod apply role trusts only the infra workflow on main, not any workflow that runs on main."
+  }
+
+  assert {
+    condition     = module.github_oidc[0].role_workflows["github-terraform-plan"] == null
+    error_message = "The plan role is not pinned to a workflow."
+  }
+
+  assert {
     condition = toset(module.github_oidc[0].role_subjects["github-terraform-plan"]) == toset([
       "repo:DavidZapataOh@37819456/sereno-web@1460251128:pull_request",
       "repo:DavidZapataOh@37819456/sereno-web@1460251128:ref:refs/heads/main",
@@ -125,6 +135,37 @@ run "prod_apply_only_from_main" {
   }
 }
 
+run "plan_role_cannot_read_certificates_or_items" {
+  command = plan
+
+  variables {
+    env = "staging"
+  }
+
+  assert {
+    condition     = aws_iam_role_policy.plan_denies[0].role == "github-terraform-plan"
+    error_message = "The denies apply to the plan role."
+  }
+
+  assert {
+    condition = anytrue([
+      for s in jsondecode(aws_iam_role_policy.plan_denies[0].policy).Statement :
+      s.Effect == "Deny" && toset(s.Action) == toset(["s3:GetObject", "s3:GetObjectVersion"])
+      && s.Resource == "arn:aws:s3:::sereno-artifacts-111111111111/caddy/*"
+    ])
+    error_message = "The plan role may not read Caddy's certificates and private keys, current or past versions."
+  }
+
+  assert {
+    condition = anytrue([
+      for s in jsondecode(aws_iam_role_policy.plan_denies[0].policy).Statement :
+      s.Effect == "Deny" && s.Resource == "*"
+      && length(setsubtract(toset(["dynamodb:GetItem", "dynamodb:BatchGetItem", "dynamodb:Query", "dynamodb:Scan"]), toset(s.Action))) == 0
+    ])
+    error_message = "The plan role may not read DynamoDB items."
+  }
+}
+
 run "management_has_no_ci_roles" {
   command = plan
 
@@ -133,7 +174,7 @@ run "management_has_no_ci_roles" {
   }
 
   assert {
-    condition     = length(module.github_oidc) == 0
+    condition     = length(module.github_oidc) == 0 && length(aws_iam_role_policy.plan_denies) == 0
     error_message = "The management account has no CI roles; organization is applied by hand."
   }
 
