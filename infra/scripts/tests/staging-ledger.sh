@@ -177,6 +177,16 @@ expect 0 "" "" "closing a ledger never written does not create it"
 
 reset
 seed <<'EOF'
+{"up":"2026-11-17T06:00:00Z","down":null,"expires":"2026-11-17T10:00:00Z"}
+EOF
+run close "$bucket" 2026-11-17T10:00:00Z
+expect 0 "" '{"up":"2026-11-17T06:00:00Z","down":"2026-11-17T10:00:00Z","expires":"2026-11-17T10:00:00Z"}' \
+  "an abandoned session closes at the time given"
+run close "$bucket" 10am
+expect 2 "" "$(ledger)" "a close time that is not an ISO 8601 UTC time"
+
+reset
+seed <<'EOF'
 {"up":"2026-11-17T09:00:00Z","down":null,"expires":"2026-11-17T13:00:00Z"}
 EOF
 export FAKE_S3_RACES=1

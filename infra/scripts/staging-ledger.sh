@@ -4,7 +4,8 @@
 #   show <bucket>                    prints the ledger (nothing if it does not exist yet)
 #   open <bucket> <hours> [reason]   closes any open session, opens one that expires in <hours> (1-8)
 #                                    and prints its expiry
-#   close <bucket>                   closes the open session
+#   close <bucket> [at]              closes the open session now, or at <at> (an abandoned session ends
+#                                    at its expiry)
 #   expires <bucket>                 prints the open session's expiry, or nothing
 # Every rewrite is conditional on the version it read (S3 If-Match / If-None-Match), so concurrent
 # runs never overwrite each other's lines. Exits 2 on bad arguments, on a ledger that is not JSON
@@ -13,21 +14,27 @@ set -euo pipefail
 
 key=staging/ledger.jsonl
 
-usage() { echo "usage: $(basename "$0") show|close|expires <bucket> | open <bucket> <hours> [reason]" >&2; exit 2; }
+usage() { echo "usage: $(basename "$0") show|expires <bucket> | close <bucket> [at] | open <bucket> <hours> [reason]" >&2; exit 2; }
 
 [ $# -ge 2 ] || usage
 command="$1" bucket="$2"
 shift 2
 case "$command" in
-  show | close | expires) [ $# -eq 0 ] || usage ;;
+  show | expires) [ $# -eq 0 ] || usage ;;
+  close)
+    [ $# -le 1 ] || usage
+    at="${1:-}"
+    ;;
   open)
     { [ $# -eq 1 ] || [ $# -eq 2 ]; } && [[ "$1" =~ ^[1-8]$ ]] || usage
     hours="$1" reason="${2:-}"
     ;;
   *) usage ;;
 esac
+iso='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
 now="${NOW:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
-[[ "$now" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || usage
+[[ "$now" =~ $iso ]] || usage
+[ -z "${at:-}" ] || [[ "$at" =~ $iso ]] || usage
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -91,6 +98,7 @@ case "$command" in
     jq -r .expires <<<"$session"
     ;;
   close)
+    [ -z "$at" ] || now="$at"
     update "$close_open"
     ;;
   expires)

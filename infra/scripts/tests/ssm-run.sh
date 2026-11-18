@@ -22,6 +22,10 @@ case "$1 $2" in
     echo "$FAKE_INSTANCE"
     ;;
   "ssm describe-instance-information")
+    if [ -n "${FAKE_SSM_DENY:-}" ]; then
+      echo "An error occurred (AccessDeniedException) when calling the DescribeInstanceInformation operation" >&2
+      exit 254
+    fi
     # Online from the FAKE_ONLINE_AFTER-th call on.
     if [ "$(calls describe-instance-information)" -ge "${FAKE_ONLINE_AFTER:-1}" ]; then echo Online; else echo None; fi
     ;;
@@ -115,6 +119,11 @@ expect 3 "" "a host that no longer exists"
 export FAKE_INSTANCE=running FAKE_ONLINE_AFTER=1000
 run "$instance" 2 true
 expect 3 "" "an agent that never comes online"
+
+export FAKE_ONLINE_AFTER=1 FAKE_SSM_DENY=1
+run "$instance" 600 true
+expect 1 "" "an API error is reported, not taken for an offline agent"
+unset FAKE_SSM_DENY
 
 run "$instance" 600
 expect 2 "" "without a command"

@@ -23,8 +23,11 @@ state="$(aws ec2 describe-instances --instance-ids "$instance" \
 [ "$state" = running ] || unreachable "it is $state"
 
 deadline=$((SECONDS + timeout))
-until [ "$(aws ssm describe-instance-information --filters "Key=InstanceIds,Values=$instance" \
-  --query 'InstanceInformationList[0].PingStatus' --output text)" = Online ]; do
+while :; do
+  # A failing call is an error to surface, not an agent that is offline.
+  ping="$(aws ssm describe-instance-information --filters "Key=InstanceIds,Values=$instance" \
+    --query 'InstanceInformationList[0].PingStatus' --output text)" || exit 1
+  [ "$ping" != Online ] || break
   [ "$SECONDS" -lt "$deadline" ] || unreachable "its SSM agent is not online"
   sleep "$poll"
 done

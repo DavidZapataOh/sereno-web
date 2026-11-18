@@ -1,8 +1,8 @@
 name: staging
 
 # Staging runs only while someone needs it: `up` brings it up for 1 to 8 hours and `down` destroys it.
-# The hourly sweep takes down a session past its expiry; on the host, a timer stops the instance at the
-# same expiry when the sweep cannot run. Sessions are logged in s3://<state bucket>/staging/ledger.jsonl
+# On the host, a timer stops the instance at the session's expiry; every 6 hours the sweep takes down
+# what is left of an expired session (database, keys, address: at most about 6 hours of them). Sessions are logged in s3://<state bucket>/staging/ledger.jsonl
 # against a budget of 40 hours a month (infra/scripts/staging-hours.sh).
 on:
   workflow_dispatch:
@@ -20,11 +20,11 @@ on:
         description: "up: why, required when the session passes the 40-hour monthly budget"
         type: string
   schedule:
-    - cron: "41 * * * *"
+    - cron: "41 */6 * * *"
 
 # Manual runs queue in one group and never cancel, so a down waits for the up in progress. The sweep
-# queues in its own: GitHub replaces a pending run when another joins its group, and an hourly sweep
-# must never replace a pending manual one. Terraform waits for the state lock in either case.
+# queues in its own: GitHub replaces a pending run when another joins its group, and a sweep must
+# never replace a pending manual one. Terraform waits for the state lock in either case.
 concurrency:
   group: ${{ github.event_name == 'schedule' && 'staging-sweep' || 'staging' }}
   cancel-in-progress: false
@@ -42,7 +42,7 @@ env:
   ARTIFACTS_BUCKET: sereno-artifacts-${{ vars.AWS_ACCOUNT_ID_STAGING }}
 
 jobs:
-  # Reads only: the plan role, on the smallest runner, once an hour.
+  # Reads only: the plan role, on the smallest runner, every 6 hours.
   sweep:
     if: github.event_name == 'schedule'
     runs-on: ubuntu-slim
@@ -52,6 +52,7 @@ jobs:
       id-token: write
     outputs:
       expired: ${{ steps.status.outputs.expired }}
+      abandoned: ${{ steps.status.outputs.abandoned }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -63,10 +64,12 @@ jobs:
           aws-region: us-east-1
       - name: Check the session's expiry
         id: status
-        run: |
+        run: &status |
           status="$(infra/scripts/staging-status.sh "$STATE_BUCKET")"
           echo "staging: $status"
           echo "expired=$([[ "$status" == expired* ]] && echo true || echo false)" >>"$GITHUB_OUTPUT"
+          # An up that failed before creating anything: its session ends at its expiry.
+          echo "abandoned=$([[ "$status" == abandoned* ]] && echo "${status#abandoned }")" >>"$GITHUB_OUTPUT"
 
   up:
     if: github.event_name == 'workflow_dispatch' && inputs.action == 'up'
@@ -104,7 +107,9 @@ jobs:
                 echo "::error::Staging used ${used} of 40 hours this month and ${HOURS} more pass the budget. Run again with a reason."
                 exit 1
               fi
-              echo "::warning::Staging passes its 40-hour budget (${used} used, ${HOURS} more): ${REASON}"
+              # One line, and no workflow command smuggled in through the reason.
+              reason="$(tr '\r\n' '  ' <<<"$REASON")"
+              echo "::warning::Staging passes its 40-hour budget (${used} used, ${HOURS} more): ${reason//::/: :}"
               ;;
             *) exit "$code" ;;
           esac
@@ -145,8 +150,13 @@ jobs:
           id="$(terraform -chdir=infra/envs/staging output -raw host_instance_id)"
           echo "id=$id" >>"$GITHUB_OUTPUT"
           aws ec2 create-tags --resources "$id" --tags "Key=sereno:expires-at,Value=$EXPIRES"
-          # A host the expiry timer stopped in an earlier session starts again, now with the new expiry.
-          if [ "$(aws ec2 describe-instances --instance-ids "$id" --query 'Reservations[0].Instances[0].State.Name' --output text)" = stopped ]; then
+          # A host the expiry timer stopped (or is stopping) starts again, now with the new expiry.
+          state="$(aws ec2 describe-instances --instance-ids "$id" --query 'Reservations[0].Instances[0].State.Name' --output text)"
+          if [ "$state" = stopping ]; then
+            aws ec2 wait instance-stopped --instance-ids "$id"
+            state=stopped
+          fi
+          if [ "$state" = stopped ]; then
             aws ec2 start-instances --instance-ids "$id" >/dev/null
             aws ec2 wait instance-running --instance-ids "$id"
           fi
@@ -180,12 +190,22 @@ jobs:
           EXPIRES: ${{ steps.session.outputs.expires }}
           VERSION: ${{ steps.deploy.outputs.version }}
         run: echo "Staging is up with api ${VERSION} until ${EXPIRES} UTC." >>"$GITHUB_STEP_SUMMARY"
+      # An up that failed before creating anything costs nothing more: end its session now. Once anything
+      # exists the session stays open, and the expiry timer and the sweep end it.
+      - name: Close the session if nothing was created
+        if: failure() && steps.session.outcome == 'success'
+        run: |
+          status="$(infra/scripts/staging-status.sh "$STATE_BUCKET")"
+          echo "staging: $status"
+          if [[ "$status" == down || "$status" == abandoned* ]]; then
+            infra/scripts/staging-ledger.sh close "$STATE_BUCKET"
+          fi
 
   down:
     needs: sweep
     if: >-
       !cancelled() && ((github.event_name == 'workflow_dispatch' && inputs.action == 'down')
-      || needs.sweep.outputs.expired == 'true')
+      || needs.sweep.outputs.expired == 'true' || needs.sweep.outputs.abandoned != '')
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 90
     permissions:
@@ -205,10 +225,12 @@ jobs:
       - name: Confirm the session expired
         id: confirm
         if: github.event_name == 'schedule'
-        run: |
-          status="$(infra/scripts/staging-status.sh "$STATE_BUCKET")"
-          echo "staging: $status"
-          echo "expired=$([[ "$status" == expired* ]] && echo true || echo false)" >>"$GITHUB_OUTPUT"
+        run: *status
+      - name: Close the abandoned session
+        if: steps.confirm.outputs.abandoned != ''
+        env:
+          ABANDONED: ${{ steps.confirm.outputs.abandoned }}
+        run: infra/scripts/staging-ledger.sh close "$STATE_BUCKET" "$ABANDONED"
       # Destroy evaluates the whole configuration, which hashes the rotation function's zip.
       - if: steps.confirm.outputs.expired != 'false'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -268,5 +290,5 @@ jobs:
             --json title --jq "map(select(.title == \"$title\")) | length")"
           if [ "$open" -eq 0 ]; then
             gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" \
-              --body "The hourly sweep could not check or take down an expired staging session, which keeps billing until someone runs \`down\` (workflow \`staging\`). The host stops itself at its expiry, but the database, keys and address remain. Run: $RUN_URL"
+              --body "The sweep (every 6 hours) could not check or take down an expired staging session, which keeps billing until someone runs \`down\` (workflow \`staging\`). The host stops itself at its expiry, but the database, keys and address remain. Run: $RUN_URL"
           fi

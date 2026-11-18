@@ -125,6 +125,44 @@ printf '%s\n' '{"up":"2026-11-17T10:00:00Z","down":null,"expires":"2026-11-17T14
 run "$bucket"
 expect 0 "up 2026-11-17T14:00:00Z" "an untagged host takes the open session's expiry"
 
+# A new up writes the ledger before its apply and tags the host after it: until then the host still
+# carries the previous session's tag, and the later of the two expiries wins.
+reset
+state aws_instance aws_db_instance
+printf '%s\n' '{"up":"2026-11-17T11:30:00Z","down":null,"expires":"2026-11-17T15:30:00Z"}' >"$FAKE_LEDGER"
+FAKE_TAG=2026-11-17T11:00:00Z run "$bucket"
+expect 0 "up 2026-11-17T15:30:00Z" "old expired tag + newer open ledger session reads as up"
+
+reset
+state aws_instance aws_db_instance
+printf '%s\n' '{"up":"2026-11-17T08:00:00Z","down":null,"expires":"2026-11-17T09:00:00Z"}' >"$FAKE_LEDGER"
+FAKE_TAG=2026-11-17T13:00:00Z run "$bucket"
+expect 0 "up 2026-11-17T13:00:00Z" "a tag later than the ledger wins too"
+
+reset
+state aws_instance
+printf '%s\n' '{"up":"2026-11-17T11:30:00Z","down":null,"expires":"2026-11-17T15:30:00Z"}' >"$FAKE_LEDGER"
+FAKE_TAG=tomorrow run "$bucket"
+expect 0 "up 2026-11-17T15:30:00Z" "an unreadable tag defers to a readable ledger"
+
+# An up that failed before creating anything leaves its session open; once past its expiry the sweep
+# closes it at that expiry. Before then it may be an up still applying, so it is left alone.
+reset
+state
+printf '%s\n' '{"up":"2026-11-17T06:00:00Z","down":null,"expires":"2026-11-17T10:00:00Z"}' >"$FAKE_LEDGER"
+run "$bucket"
+expect 0 "abandoned 2026-11-17T10:00:00Z" "an expired open session without resources is abandoned"
+
+reset
+printf '%s\n' '{"up":"2026-11-17T11:50:00Z","down":null,"expires":"2026-11-17T15:50:00Z"}' >"$FAKE_LEDGER"
+run "$bucket"
+expect 0 down "an open session still within its time may be an up in progress"
+
+reset
+printf '%s\n' '{"up":"2026-11-17T06:00:00Z","down":null,"expires":"2026-11-17T10:00:00Z"}' >"$FAKE_LEDGER"
+run "$bucket"
+expect 0 "abandoned 2026-11-17T10:00:00Z" "the first up, failed before writing any state, is abandoned too"
+
 reset
 state aws_db_instance
 printf '%s\n' '{"up":"2026-11-17T06:00:00Z","down":null,"expires":"2026-11-17T10:00:00Z"}' >"$FAKE_LEDGER"
