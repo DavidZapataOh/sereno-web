@@ -8,6 +8,10 @@ yanked = "deny"
 allow = ["MIT", "Apache-2.0", "Unicode-3.0", "BSD-3-Clause", "ISC", "Zlib"]
 confidence-threshold = 0.93
 private = { ignore = true }
+# Mozilla root certificate data, through rustls-platform-verifier (reqwest).
+exceptions = [
+  { crate = "webpki-root-certs", allow = ["CDLA-Permissive-2.0"] },
+]
 
 [bans]
 multiple-versions = "warn"
