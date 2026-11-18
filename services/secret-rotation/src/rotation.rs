@@ -3,7 +3,9 @@
 //!
 //! At most two keys stay valid after a rotation: `AWSCURRENT` (new) and `AWSPREVIOUS` (the
 //! one it replaces, so a process that re-reads the secret hourly never loses access). Only
-//! the key two generations back is revoked, in `finishSecret`, before the labels move.
+//! the key two generations back is revoked, in `finishSecret`, before the labels move. Keys
+//! this function created but never promoted (a crash before storing one, or a rotation
+//! abandoned after `createSecret`) are deleted at the start of the next `createSecret`.
 
 use std::{collections::HashMap, env, time::Duration};
 
@@ -20,7 +22,10 @@ use zeroize::Zeroizing;
 
 use crate::{
     event::{RotationEvent, RotationStep},
-    temporal::{CreateApiKeySpec, OwnerType, STATE_ACTIVATING, STATE_ACTIVE, TemporalCloud},
+    temporal::{
+        ApiKey, CreateApiKeySpec, OwnerType, STATE_ACTIVATING, STATE_ACTIVE, STATE_DELETED,
+        STATE_DELETING, TemporalCloud,
+    },
 };
 
 const AWSCURRENT: &str = "AWSCURRENT";
@@ -162,9 +167,21 @@ pub fn finish_plan<'a>(versions: &'a HashMap<String, Vec<String>>, token: &str) 
     FinishPlan { demote, revoke }
 }
 
+/// Keys this function created for `stack` that are neither `AWSCURRENT` nor `AWSPREVIOUS`.
+/// Keys with other names (created by hand or for another stack) are never touched.
+pub fn orphaned_keys<'a>(keys: &'a [ApiKey], stack: &str, in_use: &[&str]) -> Vec<&'a str> {
+    let prefix = format!("sereno-{stack}-");
+    keys.iter()
+        .filter(|key| key.display_name().starts_with(&prefix))
+        .filter(|key| key.state != STATE_DELETING && key.state != STATE_DELETED)
+        .filter(|key| !in_use.contains(&key.id.as_str()))
+        .map(|key| key.id.as_str())
+        .collect()
+}
+
 pub struct Settings {
     pub service_account_id: String,
-    pub admin_secret_id: String,
+    pub rotator_secret_id: String,
     pub stack: String,
 }
 
@@ -173,7 +190,7 @@ impl Settings {
         let var = |name: &'static str| env::var(name).map_err(|_| RotationError::MissingEnv(name));
         Ok(Self {
             service_account_id: var("TEMPORAL_SERVICE_ACCOUNT_ID")?,
-            admin_secret_id: var("TEMPORAL_ADMIN_SECRET_ID")?,
+            rotator_secret_id: var("TEMPORAL_ADMIN_SECRET_ID")?,
             stack: var("STACK")?,
         })
     }
@@ -256,13 +273,16 @@ impl Rotator {
             Err(error) => return Err(RotationError::secrets_manager("GetSecretValue", &error)),
         }
 
+        let temporal = self.temporal().await?;
+        self.delete_orphans(secret_id, &temporal).await?;
+
         let spec = key_spec(
             &self.settings.service_account_id,
             &self.settings.stack,
             token,
             OffsetDateTime::now_utc(),
         );
-        let key = self.temporal().await?.create_api_key(&spec).await?;
+        let key = temporal.create_api_key(&spec).await?;
         tracing::info!(key_id = %key.key_id, display_name = %spec.display_name, "created API key");
         let value = key.to_json()?;
         self.secrets
@@ -275,6 +295,56 @@ impl Rotator {
             .await
             .map_err(|e| RotationError::secrets_manager("PutSecretValue", &e))?;
         Ok(())
+    }
+
+    async fn delete_orphans(
+        &self,
+        secret_id: &str,
+        temporal: &TemporalCloud,
+    ) -> Result<(), RotationError> {
+        let current = self.read_stage(secret_id, AWSCURRENT).await?;
+        let previous = self.read_stage(secret_id, AWSPREVIOUS).await?;
+        let in_use: Vec<&str> = [&current, &previous]
+            .into_iter()
+            .flatten()
+            .map(|secret| secret.key_id.as_str())
+            .collect();
+        let keys = temporal
+            .list_api_keys(&self.settings.service_account_id)
+            .await?;
+        for key_id in orphaned_keys(&keys, &self.settings.stack, &in_use) {
+            temporal.delete_api_key(key_id).await?;
+            tracing::info!(key_id, "deleted orphaned API key");
+        }
+        Ok(())
+    }
+
+    /// The secret in `stage`, or `None` when no version holds it yet (first rotation).
+    async fn read_stage(
+        &self,
+        secret_id: &str,
+        stage: &str,
+    ) -> Result<Option<ApiKeySecret>, RotationError> {
+        let output = self
+            .secrets
+            .get_secret_value()
+            .secret_id(secret_id)
+            .version_stage(stage)
+            .send()
+            .await;
+        match output {
+            Ok(output) => {
+                ApiKeySecret::from_json(output.secret_string().unwrap_or_default()).map(Some)
+            }
+            Err(error)
+                if error
+                    .as_service_error()
+                    .is_some_and(GetSecretValueError::is_resource_not_found_exception) =>
+            {
+                Ok(None)
+            }
+            Err(error) => Err(RotationError::secrets_manager("GetSecretValue", &error)),
+        }
     }
 
     async fn test_secret(&self, secret_id: &str, token: &str) -> Result<(), RotationError> {
@@ -349,24 +419,24 @@ impl Rotator {
         ApiKeySecret::from_json(output.secret_string().unwrap_or_default())
     }
 
-    /// Reads the admin key on every invocation, so replacing it never needs a redeploy.
+    /// Reads the rotator key on every invocation, so replacing it never needs a redeploy.
     async fn temporal(&self) -> Result<TemporalCloud, RotationError> {
         let output = self
             .secrets
             .get_secret_value()
-            .secret_id(&self.settings.admin_secret_id)
+            .secret_id(&self.settings.rotator_secret_id)
             .send()
             .await
             .map_err(|e| RotationError::secrets_manager("GetSecretValue", &e))?;
-        let admin_key = output.secret_string().unwrap_or_default().trim();
-        if admin_key.is_empty() {
+        let rotator_key = output.secret_string().unwrap_or_default().trim();
+        if rotator_key.is_empty() {
             return Err(RotationError::InvalidState(
-                "the Temporal admin API key secret is empty".to_owned(),
+                "the Temporal rotator API key secret is empty".to_owned(),
             ));
         }
         Ok(TemporalCloud::new(
             self.http.clone(),
-            SecretString::from(admin_key.to_owned()),
+            SecretString::from(rotator_key.to_owned()),
         ))
     }
 }
@@ -507,5 +577,66 @@ mod tests {
         // A bare token where the JSON object belongs: serde would quote it in its message.
         let error = ApiKeySecret::from_json(&format!(r#""{TOKEN}""#)).unwrap_err();
         assert!(!error.to_string().contains(TOKEN));
+    }
+
+    fn listed(id: &str, display_name: &str, state: &str) -> ApiKey {
+        serde_json::from_value(serde_json::json!({
+            "id": id,
+            "state": state,
+            "spec": {"displayName": display_name}
+        }))
+        .unwrap()
+    }
+
+    const ACTIVE: &str = "RESOURCE_STATE_ACTIVE";
+
+    #[test]
+    fn deletes_the_orphan_of_a_crash_between_create_and_store() {
+        let keys = [
+            listed("k1", "sereno-prod-11111111", ACTIVE),
+            listed("k2", "sereno-prod-22222222", ACTIVE),
+            listed("k3", "sereno-prod-33333333", ACTIVE),
+        ];
+        assert_eq!(orphaned_keys(&keys, "prod", &["k2", "k1"]), ["k3"]);
+    }
+
+    #[test]
+    fn deletes_the_key_of_an_abandoned_pending_version() {
+        let keys = [
+            listed("k1", "sereno-prod-11111111", ACTIVE),
+            listed("k2", "sereno-prod-22222222", ACTIVE),
+            listed(
+                "k3",
+                "sereno-prod-33333333",
+                "RESOURCE_STATE_ACTIVATION_FAILED",
+            ),
+            listed("k4", "sereno-prod-44444444", ACTIVE),
+        ];
+        assert_eq!(orphaned_keys(&keys, "prod", &["k2", "k1"]), ["k3", "k4"]);
+    }
+
+    #[test]
+    fn never_deletes_the_current_or_previous_key() {
+        let keys = [
+            listed("k1", "sereno-prod-11111111", ACTIVE),
+            listed("k2", "sereno-prod-22222222", ACTIVE),
+        ];
+        assert_eq!(
+            orphaned_keys(&keys, "prod", &["k2", "k1"]),
+            Vec::<&str>::new()
+        );
+        assert_eq!(orphaned_keys(&keys, "prod", &["k2"]), ["k1"]);
+    }
+
+    #[test]
+    fn ignores_keys_of_other_stacks_and_names_and_deleted_keys() {
+        let keys = [
+            listed("s1", "sereno-staging-11111111", ACTIVE),
+            listed("p1", "sereno-production-1111", ACTIVE),
+            listed("m1", "manual-break-glass", ACTIVE),
+            listed("d1", "sereno-prod-dddddddd", "RESOURCE_STATE_DELETING"),
+            listed("d2", "sereno-prod-eeeeeeee", "RESOURCE_STATE_DELETED"),
+        ];
+        assert_eq!(orphaned_keys(&keys, "prod", &[]), Vec::<&str>::new());
     }
 }
