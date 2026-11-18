@@ -1,0 +1,260 @@
+locals {
+  is_prod = var.env == "prod"
+  stack   = var.env
+
+  # Everything that costs money or holds data waits for enabled; detection and alarms run only in prod.
+  instances      = var.enabled ? 1 : 0
+  prod_instances = var.enabled && local.is_prod ? 1 : 0
+
+  artifacts_bucket_arn = "arn:aws:s3:::${var.artifacts_bucket_name}"
+  sentry_dsns          = local.is_prod ? one(module.telemetry[*].sentry_dsns) : var.sentry_dsns
+  temporal = local.is_prod ? {
+    namespace          = one(module.temporal[*].namespace)
+    address            = one(module.temporal[*].address)
+    service_account_id = one(module.temporal[*].service_account_id)
+  } : var.temporal
+
+  # Values only, never secrets: services read secrets from Secrets Manager by name and re-read them at least hourly.
+  service_env = var.enabled ? {
+    SERENO_ENV                   = var.env
+    DOCUMENTS_BUCKET             = module.storage[0].bucket_names["documents"]
+    OBJECT_PREFIX                = "${local.stack}/"
+    TEMPORAL_ADDRESS             = local.temporal.address
+    TEMPORAL_NAMESPACE           = local.temporal.namespace
+    TEMPORAL_API_KEY_SECRET_ID   = module.secrets[0].secret_names["temporal/api-key"]
+    TEMPORAL_CODEC_KEY_SECRET_ID = module.secrets[0].secret_names["temporal/codec-key"]
+    SENTRY_DSN_API               = local.sentry_dsns["api"]
+    SENTRY_DSN_WORKER            = local.sentry_dsns["worker"]
+    OTEL_EXPORTER_OTLP_ENDPOINT  = "http://127.0.0.1:4317"
+  } : {}
+
+  # The contract other plans read from /sereno/<stack>/<key>.
+  string_lists = ["network/db_subnet_ids"]
+  contract = var.enabled ? {
+    "network/vpc_id"                 = module.network[0].vpc_id
+    "network/public_subnet_id"       = module.network[0].public_subnet_id
+    "network/db_subnet_ids"          = join(",", module.network[0].db_subnet_ids)
+    "network/host_security_group_id" = module.network[0].host_security_group_id
+    "database/instance_arn"          = module.database[0].instance_arn
+    "database/resource_id"           = module.database[0].resource_id
+    "database/endpoint"              = module.database[0].endpoint
+    "database/port"                  = tostring(module.database[0].port)
+    "database/master_secret_arn"     = module.database[0].master_secret_arn
+    "storage/documents_bucket"       = module.storage[0].bucket_names["documents"]
+    "storage/artifacts_bucket"       = var.artifacts_bucket_name
+    "kms/db_key_arn"                 = module.kms[0].key_arns["db"]
+    "kms/objects_key_arn"            = module.kms[0].key_arns["objects"]
+    "kms/keystore_key_arn"           = module.kms[0].key_arns["keystore"]
+    "kms/enclave_key_arn"            = module.kms[0].key_arns["enclave"]
+    "keystore/table_name"            = module.keystore[0].table_name
+    "keystore/table_arn"             = module.keystore[0].table_arn
+    "host/instance_id"               = module.host[0].instance_id
+    "host/public_ip"                 = module.host[0].public_ip
+    "host/role_arn"                  = module.host[0].role_arn
+    "dns/api_domain"                 = module.dns[0].api_domain
+    "temporal/namespace"             = local.temporal.namespace
+    "temporal/address"               = local.temporal.address
+    "temporal/service_account_id"    = local.temporal.service_account_id
+    "telemetry/sentry_dsn/api"       = local.sentry_dsns["api"]
+    "telemetry/sentry_dsn/worker"    = local.sentry_dsns["worker"]
+    "telemetry/sentry_dsn/web"       = local.sentry_dsns["web"]
+  } : {}
+
+  # Prod owns the web project's API_ORIGIN for both targets; previews reach staging while it is up.
+  api_origins = local.is_prod ? merge(
+    { preview = "https://api.staging.sereno.finance" },
+    var.enabled ? { production = "https://${module.dns[0].api_domain}" } : {},
+  ) : {}
+}
+
+module "kms" {
+  source = "../kms"
+  count  = local.instances
+
+  providers = {
+    aws          = aws
+    aws.recovery = aws.recovery
+  }
+
+  env                  = var.env
+  break_glass_role_arn = var.break_glass_role_arn
+  replicate            = local.is_prod
+}
+
+module "network" {
+  source = "../network"
+  count  = local.instances
+
+  env   = var.env
+  stack = local.stack
+  cidr  = var.cidr
+}
+
+module "database" {
+  source = "../database"
+  count  = local.instances
+
+  env               = var.env
+  stack             = local.stack
+  subnet_ids        = module.network[0].db_subnet_ids
+  security_group_id = module.network[0].db_security_group_id
+  az                = module.network[0].az
+  kms_key_arn       = module.kms[0].key_arns["db"]
+}
+
+module "storage" {
+  source = "../storage"
+  count  = local.instances
+
+  env         = var.env
+  stack       = local.stack
+  kms_key_arn = module.kms[0].key_arns["objects"]
+}
+
+module "keystore" {
+  source = "../keystore"
+  count  = local.instances
+
+  env         = var.env
+  kms_key_arn = module.kms[0].key_arns["keystore"]
+}
+
+# Staging's namespace is created once by infra/envs/staging-temporal and outlives every session.
+module "temporal" {
+  source = "../temporal"
+  count  = local.prod_instances
+
+  env   = var.env
+  stack = local.stack
+}
+
+module "secrets" {
+  source = "../secrets"
+  count  = local.instances
+
+  env                         = var.env
+  stack                       = local.stack
+  rotation_lambda_zip         = var.rotation_lambda_zip
+  temporal_service_account_id = local.temporal.service_account_id
+  temporal_rotator_secret_arn = var.temporal_rotator_secret_arn
+}
+
+module "host" {
+  source = "../host"
+  count  = local.instances
+
+  env                   = var.env
+  stack                 = local.stack
+  service_env           = local.service_env
+  subnet_id             = module.network[0].public_subnet_id
+  security_group_id     = module.network[0].host_security_group_id
+  az                    = module.network[0].az
+  db_resource_id        = module.database[0].resource_id
+  db_endpoint           = module.database[0].endpoint
+  db_port               = module.database[0].port
+  db_name               = module.database[0].db_name
+  bucket_arns           = module.storage[0].bucket_arns
+  artifacts_bucket_name = var.artifacts_bucket_name
+  artifacts_bucket_arn  = local.artifacts_bucket_arn
+  kms_key_arns          = module.kms[0].key_arns
+  keystore_table_arn    = module.keystore[0].table_arn
+  secret_arns           = module.secrets[0].secret_arns
+  hostnames             = module.dns[0].hostnames
+}
+
+# The hostnames come from the stack, not from the records, so host and dns do not form a cycle.
+module "dns" {
+  source = "../dns"
+  count  = local.instances
+
+  zone_id              = var.cloudflare_zone_id
+  stack                = local.stack
+  ipv4                 = module.host[0].public_ip
+  manage_zone_settings = local.is_prod
+}
+
+module "security" {
+  source = "../security"
+  count  = local.prod_instances
+
+  stack = local.stack
+}
+
+# One project per service serves every stack; prod owns them so they exist before any stack is enabled.
+module "telemetry" {
+  source = "../telemetry"
+  count  = local.is_prod ? 1 : 0
+
+  sentry_organization = var.sentry_organization
+  sentry_team         = var.sentry_team
+}
+
+resource "aws_ssm_parameter" "this" {
+  #checkov:skip=CKV2_AWS_34:The contract holds identifiers and public DSNs, never secrets; SecureString would make every reader need kms:Decrypt
+  for_each = local.contract
+
+  name           = "/sereno/${local.stack}/${each.key}"
+  type           = contains(local.string_lists, each.key) ? "StringList" : "String"
+  tier           = "Standard"
+  insecure_value = each.value
+
+  tags = {
+    component = "platform"
+  }
+}
+
+resource "vercel_project_environment_variable" "api_origin" {
+  for_each = local.api_origins
+
+  team_id    = var.vercel_team_id
+  project_id = var.vercel_project_id
+  key        = "API_ORIGIN"
+  value      = each.value
+  target     = [each.key]
+  sensitive  = false
+  comment    = "Sereno API the ${each.key} deployments call; managed by Terraform"
+}
+
+# IAM database authentication uses 300 to 1,000 MiB on a 1 GiB db.t4g.micro (ADR 0006). Grafana reads no CloudWatch
+# metrics, so this alarm is the memory watch. Settings from AWS's recommended FreeableMemory alarm:
+# https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Best_Practice_Recommended_Alarms_AWS_Services.html
+resource "aws_sns_topic" "alerts" {
+  #checkov:skip=CKV_AWS_26:CloudWatch alarms cannot publish to a topic encrypted with the AWS managed SNS key, and the messages carry only alarm names and metric values
+  count = local.prod_instances
+
+  name = "sereno-${local.stack}-alerts"
+
+  tags = {
+    component = "platform"
+  }
+}
+
+resource "aws_sns_topic_subscription" "alerts_email" {
+  count = local.prod_instances
+
+  topic_arn = aws_sns_topic.alerts[0].arn
+  protocol  = "email"
+  endpoint  = var.alert_email
+}
+
+resource "aws_cloudwatch_metric_alarm" "db_freeable_memory" {
+  count = local.prod_instances
+
+  alarm_name          = "sereno-${local.stack}-db-freeable-memory"
+  alarm_description   = "Database freeable memory below 25 % of 1 GiB for 15 minutes"
+  namespace           = "AWS/RDS"
+  metric_name         = "FreeableMemory"
+  dimensions          = { DBInstanceIdentifier = module.database[0].identifier }
+  statistic           = "Average"
+  period              = 60
+  evaluation_periods  = 15
+  datapoints_to_alarm = 15
+  comparison_operator = "LessThanThreshold"
+  threshold           = 268435456
+  alarm_actions       = [aws_sns_topic.alerts[0].arn]
+  ok_actions          = [aws_sns_topic.alerts[0].arn]
+
+  tags = {
+    component = "platform"
+  }
+}

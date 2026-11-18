@@ -6,6 +6,8 @@ Terraform for Sereno's AWS accounts. Region `us-east-1`; Terraform `1.17.1`.
 | --- | --- | --- |
 | `organization` | management | the founder, `AWS_PROFILE=sereno` |
 | `bootstrap` | management, staging, prod | the founder, `AWS_PROFILE=sereno` |
+| `envs/staging-temporal` | staging | the founder, once before the first staging session |
+| `envs/prod`, `envs/staging` | prod, staging | the founder, `AWS_PROFILE=sereno` |
 
 ## Preconditions
 
@@ -71,9 +73,42 @@ Repository secrets:
 | `SENTRY_AUTH_TOKEN` | Sentry auth token |
 | `CLOUDFLARE_API_TOKEN` | Cloudflare token that edits DNS of `sereno.finance` only |
 
-Repository variables: `AWS_ACCOUNT_ID_STAGING`, `AWS_ACCOUNT_ID_PROD`, `SENTRY_DSNS_JSON`, `CLOUDFLARE_ZONE_ID`.
+Repository variables: `AWS_ACCOUNT_ID_STAGING`, `AWS_ACCOUNT_ID_PROD`, `SENTRY_DSNS_JSON`, `CLOUDFLARE_ZONE_ID`, `VERCEL_TEAM_ID`, `VERCEL_PROJECT_ID`.
 
 Set each secret from a file, never from the command line: `gh secret set NAME < file`.
+
+## Environments
+
+`envs/prod` and `envs/staging` call `modules/platform`, which composes every module and writes the contract other code reads, under `/sereno/<stack>/` in SSM Parameter Store. Each keeps its state at `<env>.tfstate` in the account's state bucket and reads `bootstrap`'s outputs (artifacts bucket, rotator secret) from its state.
+
+- `prod` has `enabled = false` until real users need it. Disabled, it creates only what costs nothing and serves the other stacks: the Sentry projects every stack reports to, and the Vercel `API_ORIGIN` of preview deployments (`https://api.staging.sereno.finance`). Enabled, it also sets the production `API_ORIGIN`, runs GuardDuty, CloudTrail and Access Analyzer, and emails `accounts@sereno.finance` when the database runs low on memory (confirm the subscription from the first email).
+- `staging` is created and destroyed per session. Its Temporal namespace and service accounts live in `envs/staging-temporal`, which no session destroys, so the rotator key loaded by hand stays valid.
+
+First run in a fresh pair of accounts, after `bootstrap`:
+
+1. Apply `envs/staging-temporal`, then load the staging rotator key ("Temporal rotator key and first rotation" below).
+2. Apply `envs/prod` (disabled) and store its DSNs for staging: `terraform -chdir=infra/envs/prod output -json sentry_dsns > dsns.json && gh variable set SENTRY_DSNS_JSON < dsns.json`.
+3. Build the rotation function: `infra/scripts/build-lambda.sh secret-rotation`.
+4. Plan and apply `envs/staging`.
+
+Locally, with the provider tokens read from files into the environment (never on the command line):
+
+```sh
+export AWS_PROFILE=sereno
+export CLOUDFLARE_API_TOKEN=… TEMPORAL_CLOUD_API_KEY=… SENTRY_AUTH_TOKEN=… VERCEL_API_TOKEN=…
+export TF_VAR_assume_role_arn=arn:aws:iam::<account_id>:role/OrganizationAccountAccessRole
+export TF_VAR_cloudflare_zone_id=…
+export TF_VAR_vercel_team_id=… TF_VAR_vercel_project_id=…   # prod
+export TF_VAR_sentry_dsns="$(cat dsns.json)"                 # staging
+
+terraform -chdir=infra/envs/<env> init -reconfigure -backend-config=<env>.s3.tfbackend
+terraform -chdir=infra/envs/<env> plan -out=tfplan
+terraform -chdir=infra/envs/<env> show -json tfplan > plan.json
+infra/scripts/guard-destructive.sh plan.json
+terraform -chdir=infra/envs/<env> apply tfplan
+```
+
+`guard-destructive.sh` exits 1 and lists the addresses when the plan deletes or replaces a database, KMS key or replica, DynamoDB table, S3 bucket, Elastic IP or Temporal namespace. Run it before every prod apply and stop when it fails: changing such a resource on purpose is a reviewed migration, not a routine apply.
 
 ## Manual secrets
 
@@ -88,7 +123,7 @@ rm value
 
 ### Temporal rotator key and first rotation
 
-1. Apply the stack's Temporal configuration; it creates the service account `sereno-<stack>-key-rotator`, Namespace Admin of the stack's namespace only.
+1. Apply the stack's Temporal configuration (`envs/staging-temporal` for staging, `envs/prod` enabled for prod); it creates the service account `sereno-<stack>-key-rotator`, Namespace Admin of the stack's namespace only.
 2. In Temporal Cloud, signed in with an account Admin, create an API key for that service account. Save the key (the bare token, no JSON) to a file and load it into `sereno/<stack>/temporal/rotator-api-key` as above, tagged with the key's expiry date.
 3. Apply the stack's secrets. The rotation function runs on creation (`rotate_immediately`) and every 30 days, and writes the workers' key into `sereno/<stack>/temporal/api-key`.
 4. To rotate by hand: `infra/scripts/in-account.sh <stack> -- aws secretsmanager rotate-secret --secret-id sereno/<stack>/temporal/api-key`.

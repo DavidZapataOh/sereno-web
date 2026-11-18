@@ -1,0 +1,64 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.17.1",
+  "resource_changes": [
+    {
+      "address": "module.platform.module.database[0].aws_db_instance.this",
+      "module_address": "module.platform.module.database[0]",
+      "mode": "managed",
+      "type": "aws_db_instance",
+      "name": "this",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": ["update"]
+      }
+    },
+    {
+      "address": "module.platform.module.kms[0].aws_kms_key.this[\"db\"]",
+      "module_address": "module.platform.module.kms[0]",
+      "mode": "managed",
+      "type": "aws_kms_key",
+      "name": "this",
+      "index": "db",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": ["no-op"]
+      }
+    },
+    {
+      "address": "module.platform.module.host[0].aws_instance.host",
+      "module_address": "module.platform.module.host[0]",
+      "mode": "managed",
+      "type": "aws_instance",
+      "name": "host",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": ["delete", "create"]
+      },
+      "action_reason": "replace_because_cannot_update"
+    },
+    {
+      "address": "module.platform.aws_ssm_parameter.this[\"host/instance_id\"]",
+      "module_address": "module.platform",
+      "mode": "managed",
+      "type": "aws_ssm_parameter",
+      "name": "this",
+      "index": "host/instance_id",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": ["delete"]
+      }
+    },
+    {
+      "address": "module.platform.module.host[0].data.aws_ssm_parameter.al2023_arm64",
+      "module_address": "module.platform.module.host[0]",
+      "mode": "data",
+      "type": "aws_ssm_parameter",
+      "name": "al2023_arm64",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": ["read"]
+      }
+    }
+  ]
+}

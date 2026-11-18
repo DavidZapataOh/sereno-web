@@ -192,6 +192,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "audit" {
 resource "aws_cloudtrail" "this" {
   #checkov:skip=CKV_AWS_35:Trail logs use SSE-S3 without KMS: no key policy to grant CloudTrail, no per-request KMS charge (ADR 0006)
   #checkov:skip=CKV2_AWS_10:CloudWatch Logs delivery is billed per GB ingested; the audit bucket is the single sink (ADR 0011)
+  #checkov:skip=CKV_AWS_252:Nothing consumes log-delivery notifications; GuardDuty reads the events and the bucket keeps the files (ADR 0011)
   count = local.prod ? 1 : 0
 
   name                          = local.trail_name
