@@ -17,6 +17,7 @@ criterion = { version = "=0.8.2", default-features = false, features = ["async_t
 futures = { version = "=0.3.34", default-features = false }
 hmac = "=0.13.0"
 http-body-util = "=0.1.5"
+jiff = { version = "=0.2.39", default-features = false, features = ["std", "tzdb-bundle-always"] }
 lambda_runtime = "=1.5.0"
 opentelemetry = "=0.33.1"
 opentelemetry-appender-tracing = "=0.33.1"
