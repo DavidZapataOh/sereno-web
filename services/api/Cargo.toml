@@ -23,6 +23,7 @@ criterion.workspace = true
 http-body-util.workspace = true
 opentelemetry.workspace = true
 telemetry = { path = "../../crates/telemetry", features = ["http", "testing"] }
+tokio = { workspace = true, features = ["test-util"] }
 tower.workspace = true
 
 [[bench]]
