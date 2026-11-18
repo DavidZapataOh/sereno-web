@@ -3,17 +3,19 @@
     "keys": "A key is forbidden when its normalized form matches any forbidden_key_patterns entry. Normalize: insert '_' before an ASCII uppercase letter that follows an ASCII lowercase letter or digit, or that follows an uppercase letter and precedes a lowercase one (phoneNumber -> phone_number, IPAddress -> ip_address, userIBAN -> user_iban); lowercase ASCII; replace '-' with '_' (X-Forwarded-For -> x_forwarded_for). A forbidden word counts as the last segment of the key, with an optional plural (phones, celulares), number (telefono2, phone_2) and one of the suffixes _number, _address, _addr, _cop, _ciudadania. Forbidden keys are deleted at any depth. The words go beyond the spec list with Spanish and alternative names.",
     "kept_values": "Values under keys that start with 'sereno.' (case-sensitive, before normalization) are never masked: they hold hashes and ids by design.",
     "numbers": "A JSON number whose integer part has at least min_digits digits (|n| >= 100000) is replaced by the string placeholders.number.",
-    "free_text": "Every other string value is masked by protect-then-mask, in one pass and in time linear in the text length: (1) find the tokens of rules.tokens; (2) write the personal ones as their placeholder and the safe ones as they are; (3) in the text between tokens, mask digit runs as rules.digit_runs says. Implementations may differ in mechanics; the free_text and unchanged cases are the contract, and masking a masked text changes nothing.",
-    "tokens": "Emails come first, anywhere in the text -> <email>. In the text between emails the tokens are found from left to right; no two can start at the same place. Personal: a WhatsApp message id, 'wamid.' and its base64, which embeds the phone -> <wamid>. Safe, kept as they are: a date YYYY-MM-DD with a valid month and day, alone or as an RFC 3339 timestamp (T, t or a space, then hh:mm:ss, 0 to 9 fraction digits, Z, z or +-hh:mm); a W3C traceparent (2-32-16-2 lowercase hex); a UUID in any case (8-4-4-4-12 hex); a hex token, 16 or more hex characters in any case with fewer than account_digits consecutive digits (span, trace and dashless UUID ids, hashes). Personal: an IPv6 address -> <ip> (rules.ipv6); an IPv4 address -> <ip> (rules.ipv4).",
-    "standalone": "A safe token and an IPv6 address count only when they stand alone: the character before and the character after is not an ASCII letter or digit (nor ':' for IPv6). Any punctuation may touch them, so x_<id>, tp:<id> and user-<id> keep the id. A token glued to letters or digits is not a token, and its digits are masked like any others (x12345678-1234-4123-8123-123456789012, ref2026-11-18, tel3001234567abcdef).",
-    "digit_runs": "A digit run is a sequence of digit groups joined by at most three separators, where a separator is a space, a tab, a no-break space (U+00A0) or one of . , / _ + - ' ( ) and a group is one or more digits, with or without parentheses around it: 3001234567, 300 123 4567, (601) 234-5678, +57(300)1234567, (+57 300) 1234567, 300 - 123 - 4567, 1.020.304.050-3, 4111-1111-1111-1111, 300_123_4567, 1'250.000. What comes before or after the run does not matter (letters, ':', '.', '_', '-'). The run is replaced by <number> when it has min_digits or more digits in total, or when it holds a thousands group: one to three digits that do not follow a digit, dot or comma, then one or more groups of a dot or comma and exactly three digits, the last not followed by a digit (50.000, 1.250,5; not the 0.219 of 1.0.219). A sign right before the run is replaced with it unless it follows an ASCII letter or digit (saldo -50.000 -> saldo <number>, ref-1020304050 -> ref-<number>). Shorter runs stay: status codes, small counts and versions such as 1.29.0 or 1.0.219.",
-    "amounts": "A digit run of any length after '$' or 'COP' (with an optional space and sign), or before 'COP' as a whole word (with an optional space), is replaced together with the currency by <amount>.",
-    "ipv4": "Four dot-separated groups of one to three digits, not touching another digit. The thousands shape (1.020.304.050, 192.168.100.200) is left to the digit runs, which mask it as <number>.",
-    "ipv6": "The full 8-group form, or any form with '::' (a::b, ::a, a::), optionally ending in an IPv4 address (::ffff:10.0.0.1), that has three or more colons or holds a digit; Rust paths such as Face::Add and std::f64::consts stay. A placeholder next to the address counts as a letter, so <number>::1 stays as it is on a second run.",
+    "free_text": "Every other string value is masked in one pass, in time linear in the text length, and masking a masked text changes nothing. (1) Tokens: for each kind of rules.tokens in turn, find its tokens in the text no earlier kind has taken; write the personal ones as their placeholder and the safe ones as they are. (2) Digit runs: in the text no token has taken, mask digit runs as rules.digit_runs says. The patterns entries are regular expressions without lookaround, with the same meaning in RE2, Rust regex and JavaScript: the leftmost match wins, alternatives are tried in order and repetitions are greedy. Implementations may differ in mechanics; the free_text and unchanged cases are the contract.",
+    "tokens": "Kinds, in order of precedence: email, wamid (a WhatsApp message id; its base64 embeds the phone), ipv6, ipv4, safe (a date YYYY-MM-DD with a valid month and day, alone or as an RFC 3339 timestamp; a W3C traceparent; a UUID in any case) and hex (16 or more hex characters: span, trace and dashless UUID ids, hashes). For each kind, scan the text not taken by an earlier kind from left to right for the next match of patterns.<kind>. 'before' is all the original text before the match and 'after' all the original text after it, whatever earlier kinds took there. If rules.accept accepts the match, write <email>, <wamid> or <ip> for it, or the match itself for safe and hex, and go on scanning right after it. If not, and the kind is ipv6, try the shorter matches that start at the same place, longest first: match again with the text cut one character before the end of the last match, for as long as a match starts at that place. If nothing is accepted, go on scanning after the first word of the first match: the ASCII letters and digits it starts with, or one character when it starts with none (abcde:2001:db8::7 -> abcde:<ip>). Rejected text is left to the later kinds and to the digit runs.",
+    "accept": "email and wamid: always. ipv6: the match has three or more ':' or an ASCII digit; it is not joined (rules.joined) on either side; and 'after' does not start with '::' followed by a hex digit or by something joined, as a Rust path does (::f64::EPSILON stays; a single ':' may touch the address: addr:2001:db8::7: refused -> addr:<ip>: refused). ipv4: the character before and the character after is not an ASCII digit. safe: the character before and the character after is not an ASCII letter or digit; any punctuation may touch it (x_<id>, tp:<id>, user-<id>). hex: as safe, and the match has no account_digits or more consecutive digits (rules.ids).",
+    "joined": "A match is joined on a side when the text on that side touches it with an ASCII letter or digit, or with one of the placeholders, complete (before ends with '<number>', after starts with '<ip>'). A placeholder stands for the letters and digits it replaced; counting it is what makes a second run leave 3001234567::1 -> <number>::1 and 5COP3001234567 -> 5COP<number> as they are. Only ipv6 and COP use this; safe and hex look at letters and digits only.",
+    "email": "patterns.email: a local part of one or more of A-Z a-z 0-9 . _ % + -, an '@', a domain of one or more of A-Z a-z 0-9 . -, then a dot and a top-level domain of two or more ASCII letters. The dot is required and the top-level domain has no digits; being greedy, the match ends at the last dot followed by two or more letters that the domain characters reach.",
+    "ipv6": "patterns.ipv6, with H for one to four hex digits: eight H joined by ':'; one to six 'H:' then one to six ':H' (a::b); '::' then zero to five 'H:' then H (::a); each of these three with an optional IPv4 tail of three '.ddd' groups (::ffff:10.0.0.1); or one to seven 'H:' then ':' (a::). rules.accept keeps Rust paths such as Face::Add and std::f64::consts out. The last two segments of a path are masked when both are hex and one holds a digit (x::f64::add -> x::<ip>).",
+    "ipv4": "patterns.ipv4: four dot-separated groups of one to three digits, except the thousands shape, where the second, third and fourth groups all have exactly three digits (1.020.304.050, 192.168.100.200); that shape is left to the digit runs, which mask it as <number>. The pattern is written as three alternatives, each making one of those groups shorter than three digits.",
     "ids": "A hex token with account_digits or more consecutive digits is not safe, and its digit runs are masked like any others: an id made of digits alone cannot be told apart from an account number, and a card or account number glued to a label of hex letters looks like an id (cc4111111111111111, DE89370400440532013000): about 0.5 % of random 16-hex span ids, 1.8 % of 32-hex trace ids and 4.5 % of 64-hex hashes in free text lose their digit runs of min_digits or more (ce67319986641222 -> ce<number>). A UUID or a traceparent keeps its shape whatever its digits.",
+    "digit_runs": "In the text no token has taken, scan from left to right for the next match of patterns.digit_run: an optional currency ('$' or 'COP', then an optional space), an optional sign, a digit group, any number of further groups each after zero to three characters of separators, and an optional currency (an optional space, then 'COP'). A group is one digit, or digits in parentheses, so consecutive digits are groups with nothing between them. What comes before or after the match does not matter (letters, ':', '.', '_', '-'). COP counts only as a whole word: if the match starts with 'COP' and is joined (rules.joined) before, drop 'COP' and its space from the match; if it ends with 'COP' and is joined after, drop the space and 'COP' (5COP_3 -> <amount>_3, 500 COPIAS and totalCOP500 stay). Scanning goes on at the end of what is left, so a dropped COP can be the currency of the next run (3001234567 COP8 -> <number> <amount>). If the match starts with '$' or keeps a COP, replace all of it with <amount>, whatever its length. Otherwise replace it with <number> when it has min_digits or more digits in total, or when patterns.thousands matches inside it: one to three digits at the start of the match or after a character of the match that is not a digit, dot or comma, then one or more groups of a dot or comma and exactly three digits, the last at the end of the match or before a character that is not a digit (50.000, 1.250,5; not the 0.219 of 1.0.219). Only the match is looked at, never the text around it. A leading sign is replaced with the number unless the character before it in the text is an ASCII letter or digit (saldo -50.000 -> saldo <number>, ref-1020304050 -> ref-<number>). Shorter matches stay: status codes, small counts and versions such as 1.29.0 or 1.0.219.",
+    "amounts": "See rules.digit_runs: a digit run of any length with '$' or the word COP before it, or the word COP after it, is replaced together with the currency by <amount>.",
+    "letters": "Letters and digits are ASCII everywhere. The separators are the only non-ASCII characters in a pattern: the no-break space (U+00A0), the acute accent (U+00B4) and the right single quotation mark (U+2019), which people type for the apostrophe that marks millions (1'250.000). A non-ASCII letter (ñ, é) is not a letter for rules.accept or rules.joined.",
     "canaries": "Every canary must vanish when embedded in free text and when stored under a forbidden key; key_only_canaries only under a forbidden key.",
-    "letters": "Character classes are ASCII and written out; the no-break space separator is the only exception. A non-ASCII letter (ñ, é) is not a letter for rules.standalone.",
-    "residuals": "Known and accepted: a number of fewer than account_digits digits glued to hex letters that together reach 16 characters (abcdef3001234567) is a hex token and stays; dates stay, birth dates included; digit runs of fewer than min_digits digits stay; digits written with other Unicode digits or separators, or percent-encoded (300%20123%204567), are not joined into one run. Over-masked on purpose: versions with six or more digits (12.34.56), numbers next to each other (3, 12, 100, 200), and a fraction of six or more digits outside a timestamp."
+    "residuals": "Known and accepted: a number of fewer than account_digits digits glued to hex letters that together reach 16 characters (abcdef3001234567) is a hex token and stays; dates stay, birth dates included; digit runs of fewer than min_digits digits stay; digits written with other Unicode digits or separators, or percent-encoded (300%20123%204567), are not joined into one run. Over-masked on purpose: the last two hex segments of a Rust path when one holds a digit (x::f64::add); versions with six or more digits (12.34.56), numbers next to each other (3, 12, 100, 200), and a fraction of six or more digits outside a timestamp."
   },
   "forbidden_key_patterns": [
     "(^|[._])(phone|email|document_number|amount|message_text|account_number|e_mail|account_no|ip_address|celular|telefono|correo|cedula|documento|nit|saldo|monto|msisdn|mobile|iban|card_number|wa_id)(e?s)?(_?[0-9]+)?(_number|_address|_addr|_cop|_ciudadania)?$",
@@ -27,6 +29,17 @@
     "ip": "<ip>",
     "amount": "<amount>",
     "number": "<number>"
+  },
+  "separators": " \t\u00a0.,/_+'´’()-",
+  "patterns": {
+    "email": "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}",
+    "wamid": "wamid\\.[A-Za-z0-9+/=_-]+",
+    "ipv6": "(?:(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}|(?:[0-9A-Fa-f]{1,4}:){1,6}(?::[0-9A-Fa-f]{1,4}){1,6}|::(?:[0-9A-Fa-f]{1,4}:){0,5}[0-9A-Fa-f]{1,4})(?:(?:\\.[0-9]{1,3}){3})?|(?:[0-9A-Fa-f]{1,4}:){1,7}:",
+    "ipv4": "[0-9]{1,3}\\.(?:[0-9]{1,2}\\.[0-9]{1,3}\\.[0-9]{1,3}|[0-9]{3}\\.[0-9]{1,2}\\.[0-9]{1,3}|[0-9]{3}\\.[0-9]{3}\\.[0-9]{1,2})",
+    "safe": "[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])(?:[Tt ][0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:[Zz]|[+-][0-9]{2}:[0-9]{2})?)?|[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}|[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}",
+    "hex": "[0-9A-Fa-f]{16,}",
+    "digit_run": "(?:(?:\\$|COP) ?)?[+-]?(?:[0-9]|\\([0-9]+\\))(?:[ \t\u00a0.,/_+'´’()-]{0,3}(?:[0-9]|\\([0-9]+\\)))*(?: ?COP)?",
+    "thousands": "(?:^|[^0-9.,])[0-9]{1,3}(?:[.,][0-9]{3})+(?:$|[^0-9])"
   },
   "keys": {
     "forbidden": [
@@ -550,6 +563,82 @@
     {
       "input": "abc4111111111111",
       "masked": "abc<number>"
+    },
+    {
+      "input": "connect 2001:db8::7: refused",
+      "masked": "connect <ip>: refused"
+    },
+    {
+      "input": "addr:2001:db8::7 y x:2001:db8::7",
+      "masked": "addr:<ip> y x:<ip>"
+    },
+    {
+      "input": "ip:::ffff:10.0.0.1",
+      "masked": "ip:<ip>"
+    },
+    {
+      "input": "abcde:2001:db8::7",
+      "masked": "abcde:<ip>"
+    },
+    {
+      "input": "12345678901234567Z10.0.0.1",
+      "masked": "<number>Z<ip>"
+    },
+    {
+      "input": "\t0::.41.250.000:8",
+      "masked": "\t<ip>.<number>:8"
+    },
+    {
+      "input": "saldo 1´250.000 y 1’250.000",
+      "masked": "saldo <number> y <number>"
+    },
+    {
+      "input": "5COP_3 y _COP 5",
+      "masked": "<amount>_3 y _<amount>"
+    },
+    {
+      "input": "5COP3001234567",
+      "masked": "5COP<number>"
+    },
+    {
+      "input": "a1::b2::c3 y x::f64::add",
+      "masked": "a1::<ip> y x::<ip>"
+    },
+    {
+      "input": "2001:db8::7:error y fe80::1:3001234567",
+      "masked": "<ip>:error y <ip>:<number>"
+    },
+    {
+      "input": "[2001:db8::7]:8080",
+      "masked": "[<ip>]:8080"
+    },
+    {
+      "input": "::b10.0.0.1::a",
+      "masked": "<ip>.0.0.<ip>"
+    },
+    {
+      "input": "12345678901234567wamid.8290",
+      "masked": "<number><wamid>"
+    },
+    {
+      "input": "wamid.0123456789abcdef0=",
+      "masked": "<wamid>"
+    },
+    {
+      "input": "5 COP y COPIA 5 y COP5",
+      "masked": "<amount> y COPIA 5 y <amount>"
+    },
+    {
+      "input": "xCOP 3001234567 y 3001234567 COPx",
+      "masked": "xCOP <number> y <number> COPx"
+    },
+    {
+      "input": "123e4567-e89b-12d3-a456-426614174000@example.com",
+      "masked": "<email>"
+    },
+    {
+      "input": "3001234567 COP8",
+      "masked": "<number> <amount>"
     }
   ],
   "unchanged": [
@@ -600,6 +689,9 @@
     "core::f64",
     "<number>::1",
     "::f64::EPSILON",
-    "abcd411111111111"
+    "abcd411111111111",
+    "6866COPCOP823",
+    "totalCOP500",
+    "5COP<number>"
   ]
 }

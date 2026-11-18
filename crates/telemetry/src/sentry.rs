@@ -71,39 +71,60 @@ const ACCOUNT_DIGITS: usize = 13;
 /// Values under these keys are hashes and ids by design and keep their value.
 const KEPT_VALUES_PREFIX: &str = "sereno.";
 
-static EMAIL: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}").expect("valid email pattern")
-});
+/// Between the digit groups of a digit run: space, tab, no-break space, the
+/// apostrophes that mark millions (`1'250.000`) and punctuation.
+const SEPARATORS: &str = " \t\u{a0}.,/_+'\u{b4}\u{2019}()-";
 
-/// What [`mask`] looks for, after emails, before it masks digits: personal
-/// data with a shape of its own, and the ids and timestamps whose digits must
-/// stay.
+/// What [`mask`] looks for before it masks digits: personal data with a
+/// shape of its own, and the ids and timestamps whose digits must stay.
 #[derive(Clone, Copy)]
 enum Token {
+    Email,
     /// A WhatsApp message id; its base64 embeds the phone.
     Wamid,
+    Ipv6,
+    Ipv4,
     /// A date or RFC 3339 timestamp, a W3C traceparent or a UUID.
     Safe,
     /// Span, trace and dashless UUID ids and hashes, unless they read as an
     /// account number ([`ACCOUNT_DIGITS`]).
     Hex,
-    Ipv6,
-    Ipv4,
 }
 
 impl Token {
-    /// No two can start at the same place, so the order only pairs each
-    /// with its capture group in [`TOKEN`].
-    const ALL: [Self; 5] = [Self::Wamid, Self::Safe, Self::Hex, Self::Ipv6, Self::Ipv4];
+    /// In order of precedence: each kind is looked for in the text the ones
+    /// before it left, so an address is never missed inside a longer
+    /// candidate that turns out not to be a token.
+    const ALL: [Self; 6] = [
+        Self::Email,
+        Self::Wamid,
+        Self::Ipv6,
+        Self::Ipv4,
+        Self::Safe,
+        Self::Hex,
+    ];
 
-    /// The candidates, in ASCII classes and without lookaround so the
-    /// Collector and the web app can share them; [`Token::replacement`]
-    /// decides what the regex cannot. Only a hex token and a wamid are
-    /// unbounded, and each is taken or skipped whole, so a search never
-    /// reads far past the candidate it returns.
+    /// The candidates, without lookaround so the Collector and the web app
+    /// can share them; [`Token::replacement`] decides what the regex cannot.
     const fn pattern(self) -> &'static str {
         match self {
+            Self::Email => r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
             Self::Wamid => r"wamid\.[A-Za-z0-9+/=_-]+",
+            // The full form, `a::b` and `::a`, each with an optional IPv4
+            // tail, and `a::`.
+            Self::Ipv6 => concat!(
+                r"(?:(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}",
+                r"|(?:[0-9A-Fa-f]{1,4}:){1,6}(?::[0-9A-Fa-f]{1,4}){1,6}",
+                r"|::(?:[0-9A-Fa-f]{1,4}:){0,5}[0-9A-Fa-f]{1,4})",
+                r"(?:(?:\.[0-9]{1,3}){3})?",
+                r"|(?:[0-9A-Fa-f]{1,4}:){1,7}:",
+            ),
+            // Not the thousands shape (1.020.304.050), which is a number.
+            Self::Ipv4 => concat!(
+                r"[0-9]{1,3}\.(?:[0-9]{1,2}\.[0-9]{1,3}\.[0-9]{1,3}",
+                r"|[0-9]{3}\.[0-9]{1,2}\.[0-9]{1,3}",
+                r"|[0-9]{3}\.[0-9]{3}\.[0-9]{1,2})",
+            ),
             Self::Safe => concat!(
                 r"[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])",
                 r"(?:[Tt ][0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?",
@@ -112,21 +133,6 @@ impl Token {
                 r"|[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}",
             ),
             Self::Hex => r"[0-9A-Fa-f]{16,}",
-            // The full form, `a::b`, `::a` and `a::`, each with an optional
-            // IPv4 tail.
-            Self::Ipv6 => concat!(
-                r"(?:(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}",
-                r"|(?:[0-9A-Fa-f]{1,4}:){1,6}(?::[0-9A-Fa-f]{1,4}){1,6}",
-                r"|::(?:[0-9A-Fa-f]{1,4}:){0,5}[0-9A-Fa-f]{1,4}",
-                r"|(?:[0-9A-Fa-f]{1,4}:){1,7}:)",
-                r"(?:(?:\.[0-9]{1,3}){3})?",
-            ),
-            // Not the thousands shape (1.020.304.050), which is a number.
-            Self::Ipv4 => concat!(
-                r"[0-9]{1,3}\.(?:[0-9]{1,2}\.[0-9]{1,3}\.[0-9]{1,3}",
-                r"|[0-9]{3}\.[0-9]{1,2}\.[0-9]{1,3}",
-                r"|[0-9]{3}\.[0-9]{3}\.[0-9]{1,2})",
-            ),
         }
     }
 
@@ -134,12 +140,12 @@ impl Token {
     /// placeholder for personal data, the token itself when it is safe, and
     /// `None` when it is not a token there, so its digits get masked.
     ///
-    /// Ids, timestamps and IPv6 addresses must stand alone, without a letter
-    /// or digit on either side. An IPv6 address must also have three colons
-    /// or a digit, which Rust paths such as `Face::Add` lack, and no
-    /// placeholder next to it: a placeholder stands for the letters and
-    /// digits it replaced, which keeps a second run from finding an address
-    /// the first one rejected.
+    /// Ids and timestamps must stand alone, without a letter or digit on
+    /// either side. An IPv6 address must not [join a word](joins_word) on
+    /// either side, must have three colons or a digit, which Rust paths such
+    /// as `Face::Add` lack, and cannot go on as a path does, into `::` and
+    /// one more hex segment (`a1::b2::c3`); any other colon may touch it
+    /// (`addr:2001:db8::7: refused`).
     fn replacement<'a>(self, token: &'a str, before: &str, after: &str) -> Option<&'a str> {
         let previous = before.as_bytes().last().copied();
         let next = after.as_bytes().first().copied();
@@ -148,6 +154,7 @@ impl Token {
         };
         let stands_alone = !touches(u8::is_ascii_alphanumeric);
         match self {
+            Self::Email => Some(EMAIL_MASK),
             Self::Wamid => Some(WAMID_MASK),
             Self::Safe => stands_alone.then_some(token),
             Self::Hex => {
@@ -159,34 +166,40 @@ impl Token {
             Self::Ipv6 => {
                 let is_address = token.bytes().filter(|byte| *byte == b':').count() >= 3
                     || token.bytes().any(|byte| byte.is_ascii_digit());
-                let touches_placeholder = PLACEHOLDERS
-                    .iter()
-                    .any(|mask| before.ends_with(mask) || after.starts_with(mask));
-                (stands_alone
-                    && is_address
-                    && !touches(|byte| *byte == b':')
-                    && !touches_placeholder)
-                    .then_some(IP_MASK)
+                let goes_on = after.strip_prefix("::").is_some_and(|rest| {
+                    rest.starts_with(|c: char| c.is_ascii_hexdigit()) || joins_word("", rest)
+                });
+                (is_address && !goes_on && !joins_word(before, after)).then_some(IP_MASK)
             }
             Self::Ipv4 => (!touches(u8::is_ascii_digit)).then_some(IP_MASK),
         }
     }
 }
 
-/// One capture group per [`Token::ALL`] entry, in the same order.
-static TOKEN: LazyLock<Regex> = LazyLock::new(|| {
-    let alternatives = Token::ALL.map(|token| format!("({})", token.pattern()));
-    Regex::new(&alternatives.join("|")).expect("valid token pattern")
+/// Whether what sits between `before` and `after` is glued to a word: an
+/// ASCII letter or digit, or a placeholder, which stands for the letters and
+/// digits it replaced. Counting the placeholder keeps a second run from
+/// masking what the first one left because of the text it then masked
+/// (`3001234567::1` → `<number>::1`, `5COP3001234567` → `5COP<number>`).
+fn joins_word(before: &str, after: &str) -> bool {
+    before.ends_with(|c: char| c.is_ascii_alphanumeric())
+        || after.starts_with(|c: char| c.is_ascii_alphanumeric())
+        || PLACEHOLDERS
+            .iter()
+            .any(|mask| before.ends_with(mask) || after.starts_with(mask))
+}
+
+static TOKENS: LazyLock<[Regex; 6]> = LazyLock::new(|| {
+    Token::ALL.map(|token| Regex::new(token.pattern()).expect("valid token pattern"))
 });
 
 /// A digit run: digit groups, each with or without parentheses, joined by at
-/// most three separators (space, tab, no-break space, `.` `,` `/` `_` `+` `-`
-/// `'` `(` `)`), with an optional sign, and with the currency before or after
-/// it, if any.
+/// most three [`SEPARATORS`], with an optional sign, and with the currency
+/// before or after it, if any.
 static DIGIT_RUN: LazyLock<Regex> = LazyLock::new(|| {
     const GROUP: &str = r"(?:[0-9]|\([0-9]+\))";
     Regex::new(&format!(
-        r"(?:(?:\$|COP) ?)?[+-]?{GROUP}(?:[ \t\u{{a0}}.,/_+'()-]{{0,3}}{GROUP})*(?: ?COP(?-u:\b))?"
+        r"(?:(?:\$|COP) ?)?[+-]?{GROUP}(?:[{SEPARATORS}]{{0,3}}{GROUP})*(?: ?COP)?"
     ))
     .expect("valid digit run pattern")
 });
@@ -380,90 +393,122 @@ fn mask_option(text: &mut Option<String>) {
     }
 }
 
-/// Masks personal data in free text, in time linear in its length: emails
-/// first, then in the text between them the [`Token`]s, personal ones as
-/// placeholders and safe ones as they are, then in the text between those
-/// the digit runs.
+/// Masks personal data in free text, in time linear in its length and so
+/// that masking the result again changes nothing: each kind of [`Token`] in
+/// turn, personal ones as placeholders and safe ones as they are, then the
+/// digit runs in the text between them.
 fn mask(text: &mut String) {
     let source = text.as_str();
     let mut masked = String::with_capacity(source.len());
-    let mut written = 0;
-    for email in EMAIL.find_iter(source) {
-        mask_tokens(&mut masked, source, written..email.start());
-        masked.push_str(EMAIL_MASK);
-        written = email.end();
-    }
-    mask_tokens(&mut masked, source, written..source.len());
+    mask_tokens(&mut masked, source, 0..source.len(), &Token::ALL, &*TOKENS);
     *text = masked;
 }
 
-/// Appends `source[range]` to `masked` with its tokens and digit runs masked.
-///
-/// Emails are matched apart because an email candidate has no length limit:
-/// as one more token, every search would read ahead to the end of a long
-/// run of email characters.
-fn mask_tokens(masked: &mut String, source: &str, range: Range<usize>) {
+/// Appends `source[range]` to `masked` with the tokens of the first of
+/// `kinds` masked, and the text between them left to the other kinds and,
+/// after the last, to [`mask_digit_runs`].
+fn mask_tokens(
+    masked: &mut String,
+    source: &str,
+    range: Range<usize>,
+    kinds: &[Token],
+    patterns: &[Regex],
+) {
+    let (Some((kind, kinds)), Some((pattern, patterns))) =
+        (kinds.split_first(), patterns.split_first())
+    else {
+        return mask_digit_runs(masked, source, range);
+    };
     let mut written = range.start;
     let mut from = range.start;
-    while let Some(captures) = TOKEN.captures_at(&source[..range.end], from) {
-        let Some((kind, token)) = Token::ALL
-            .into_iter()
-            .zip(captures.iter().skip(1))
-            .find_map(|(kind, group)| Some((kind, group?)))
-        else {
-            break;
-        };
-        let (before, after) = (&source[..token.start()], &source[token.end()..]);
-        if let Some(replacement) = kind.replacement(token.as_str(), before, after) {
-            mask_digit_runs(masked, source, written..token.start());
+    while let Some(candidate) = pattern.find_at(&source[..range.end], from) {
+        let start = candidate.start();
+        // An IPv6 candidate that cannot end where it does may still be an
+        // address in a shorter form (`::b10` in `::b10.0.0.1::a`), so its
+        // prefixes get their turn; the other kinds have no such prefix.
+        let mut next = Some(candidate);
+        let token = std::iter::from_fn(|| {
+            let token = next.take()?;
+            if matches!(kind, Token::Ipv6) {
+                next = pattern
+                    .find_at(&source[..token.end() - 1], start)
+                    .filter(|shorter| shorter.start() == start);
+            }
+            Some(token)
+        })
+        .find_map(|token| {
+            let replacement =
+                kind.replacement(token.as_str(), &source[..start], &source[token.end()..])?;
+            Some((token.end(), replacement))
+        });
+        if let Some((end, replacement)) = token {
+            mask_tokens(masked, source, written..start, kinds, patterns);
             masked.push_str(replacement);
-            written = token.end();
-            from = written;
+            written = end;
+            from = end;
         } else {
-            from = word_end(&source[..range.end], token.start());
+            from = start + word_end(candidate.as_str());
         }
     }
-    mask_digit_runs(masked, source, written..range.end);
+    mask_tokens(masked, source, written..range.end, kinds, patterns);
 }
 
-/// The end of the run of ASCII letters and digits at `start`, and at least
-/// one byte past it: where the search goes on after a rejected candidate,
-/// since nothing that starts inside that run can stand alone.
-fn word_end(source: &str, start: usize) -> usize {
-    let bytes = source.as_bytes();
-    let mut end = start + 1;
-    while end < bytes.len()
-        && bytes[end - 1].is_ascii_alphanumeric()
-        && bytes[end].is_ascii_alphanumeric()
-    {
-        end += 1;
-    }
-    end
+/// The length of the letters and digits `candidate` starts with, and at
+/// least one byte: where the search goes on after a rejected candidate.
+/// No token of the same kind can start inside that word, and what comes
+/// after it in the candidate may be one (the address in
+/// `abcde:2001:db8::7`).
+fn word_end(candidate: &str) -> usize {
+    let word = candidate
+        .bytes()
+        .take_while(u8::is_ascii_alphanumeric)
+        .count();
+    word.max(1)
 }
 
 /// Appends `source[range]` to `masked` with its digit runs masked: with a
 /// currency as `<amount>`; with [`MIN_DIGITS`] digits or a thousands group as
 /// `<number>`, sign included unless it follows a letter or digit (`ref-123456`
-/// keeps its dash); shorter runs stay.
+/// keeps its dash); shorter runs stay. `COP` is a currency only as a whole
+/// word: one that [joins a word](joins_word) is left out of the run.
 fn mask_digit_runs(masked: &mut String, source: &str, range: Range<usize>) {
+    const COP: &str = "COP";
     let mut written = range.start;
-    for found in DIGIT_RUN.find_iter(&source[range.clone()]) {
-        let run = found.as_str();
-        let start = range.start + found.start();
-        let has_currency = run.starts_with('$') || run.starts_with("COP") || run.ends_with("COP");
+    let mut from = range.start;
+    while let Some(found) = DIGIT_RUN.find_at(&source[..range.end], from) {
+        let (mut start, mut end) = (found.start(), found.end());
+        let mut has_currency = found.as_str().starts_with('$');
+        if found.as_str().starts_with(COP) {
+            if joins_word(&source[..start], "") {
+                start += COP.len() + usize::from(found.as_str()[COP.len()..].starts_with(' '));
+            } else {
+                has_currency = true;
+            }
+        }
+        if found.as_str().ends_with(COP) {
+            if joins_word("", &source[end..]) {
+                end -= COP.len() + usize::from(source[..end - COP.len()].ends_with(' '));
+            } else {
+                has_currency = true;
+            }
+        }
+        // A dropped `COP` may be the currency of the next run (`5 COP8`).
+        from = end;
+        let run = &source[start..end];
         let digits = run.bytes().filter(u8::is_ascii_digit).count();
-        let (start, replacement) = if has_currency {
-            (start, AMOUNT_MASK)
+        let replacement = if has_currency {
+            AMOUNT_MASK
         } else if digits >= usize::from(MIN_DIGITS) || THOUSANDS.is_match(run) {
             let sign_joins_word = run.starts_with(['+', '-'])
                 && source[..start].ends_with(|previous: char| previous.is_ascii_alphanumeric());
-            (start + usize::from(sign_joins_word), NUMBER_MASK)
+            start += usize::from(sign_joins_word);
+            NUMBER_MASK
         } else {
             continue;
         };
         masked.push_str(&source[written..start]);
         masked.push_str(replacement);
-        written = range.start + found.end();
+        written = end;
     }
     masked.push_str(&source[written..range.end]);
 }
@@ -493,6 +538,21 @@ mod tests {
         );
         assert_eq!(fixture["min_digits"], MIN_DIGITS);
         assert_eq!(fixture["account_digits"], ACCOUNT_DIGITS);
+        let [email, wamid, ipv6, ipv4, safe, hex] = Token::ALL.map(Token::pattern);
+        assert_eq!(fixture["separators"], SEPARATORS);
+        assert_eq!(
+            fixture["patterns"],
+            serde_json::json!({
+                "email": email,
+                "wamid": wamid,
+                "ipv6": ipv6,
+                "ipv4": ipv4,
+                "safe": safe,
+                "hex": hex,
+                "digit_run": DIGIT_RUN.as_str(),
+                "thousands": THOUSANDS.as_str(),
+            })
+        );
         assert_eq!(
             fixture["placeholders"],
             serde_json::json!({
@@ -781,6 +841,8 @@ mod tests {
             "0123456789abcdefg ",
             "2026-11-18x",
             "1-",
+            "::b1.0.0.1::a",
+            "5COPCOP",
         ] {
             grows_with_length(unit, &|len| unit.repeat(len / unit.len()));
         }
@@ -790,19 +852,43 @@ mod tests {
     }
 
     /// Masking is stable: a second run over arbitrary punctuation and digit
-    /// soup changes nothing.
+    /// soup, with tokens, currencies and placeholders thrown in, changes
+    /// nothing.
     #[test]
     fn masking_pathological_text_is_idempotent() {
         const ALPHABET: &[u8] =
-            b"01234567890123456789012345678901234567890123456789-.:;, ()+abcdefABCDEF$@#/=_";
+            b"01234567890123456789012345678901234567890123456789-.:;, ()+abcdefABCDEF$@#/=_'\tZg";
+        const PIECES: [&str; 16] = [
+            "COP",
+            "10.0.0.1",
+            "::",
+            "2001:db8::7",
+            "0123456789abcdef0",
+            "12345678901234567",
+            "123e4567-e89b-12d3-a456-426614174000",
+            "2026-11-18",
+            "T15:04:05",
+            "a@b.co",
+            "wamid.",
+            "1.250.000",
+            "3001234567",
+            "<number>",
+            "<ip>",
+            "\u{a0}",
+        ];
         let mut random = Random(0x9a7b_01c0_ffee_0001);
-        for _ in 0..50_000 {
-            let len = 1 + random.below(64);
-            let text: String = (0..len)
-                .map(|_| char::from(ALPHABET[random.below(ALPHABET.len())]))
-                .collect();
+        for _ in 0..100_000 {
+            let mut text = String::new();
+            let rate = 2 + random.below(9);
+            for _ in 0..=random.below(40) {
+                if random.below(rate) == 0 {
+                    text.push_str(random.pick(&PIECES));
+                } else {
+                    text.push(char::from(ALPHABET[random.below(ALPHABET.len())]));
+                }
+            }
             let once = masked(&text);
-            assert_eq!(masked(&once), once, "{text}");
+            assert_eq!(masked(&once), once, "{text:?}");
         }
     }
 }
