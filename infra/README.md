@@ -72,6 +72,8 @@ Repository secrets:
 | `TEMPORAL_CLOUD_API_KEY` | Temporal Cloud API key with the account Admin role |
 | `SENTRY_AUTH_TOKEN` | Sentry auth token |
 | `CLOUDFLARE_API_TOKEN` | Cloudflare token that edits DNS of `sereno.finance` only |
+| `GRAFANA_OTLP_TOKEN` | Grafana Cloud access policy token the staging Collector exports with |
+| `OTLP_BEARER_TOKEN_STAGING` | Bearer token of staging's traces endpoint; the same value as the Vercel preview's `OTEL_EXPORTER_OTLP_HEADERS` |
 
 Repository variables: `AWS_ACCOUNT_ID_STAGING`, `AWS_ACCOUNT_ID_PROD`, `SENTRY_DSNS_JSON`, `CLOUDFLARE_ZONE_ID`, `VERCEL_TEAM_ID`, `VERCEL_PROJECT_ID`, and `PROD_ENABLE_APPROVED` once prod is enabled (below).
 
@@ -131,7 +133,7 @@ tf apply tfplan
 
 After that first run, staging comes up only when someone needs it, from the `staging` workflow on `main` (Actions, Run workflow, or `gh workflow run staging.yml -f action=up -f hours=4`):
 
-- `up` (`hours` 1-8, 4 by default) checks the month's budget of 40 hours, opens a session in the ledger, applies `envs/staging`, tags the host with `sereno:expires-at`, deploys the latest API release with `sereno-deploy` over SSM, waits for `https://api.staging.sereno.finance/healthz` and backs up Caddy's certificates. Past the budget it runs only with a `reason`, which the ledger keeps. The clock starts when the session opens, before the apply, so the usable time is `hours` minus the time the apply and the deploy take. Running `up` on a live staging restarts its clock. If `up` fails before creating anything, it closes its session; once anything exists, the session stays open until `down` or its expiry.
+- `up` (`hours` 1-8, 4 by default) checks the month's budget of 40 hours, opens a session in the ledger, applies `envs/staging`, tags the host with `sereno:expires-at`, loads the session's telemetry secrets (`grafana/tokens` and `telemetry/keys` from the repository secrets above, a new `telemetry/user-hash-key`), deploys the latest API release with `sereno-deploy` over SSM, waits for `https://api.staging.sereno.finance/healthz`, restarts the Collector so it reads its secrets, and backs up Caddy's certificates. Past the budget it runs only with a `reason`, which the ledger keeps. The clock starts when the session opens, before the apply, so the usable time is `hours` minus the time the apply and the deploy take. Running `up` on a live staging restarts its clock. If `up` fails before creating anything, it closes its session; once anything exists, the session stays open until `down` or its expiry.
 - `down` backs up the certificates if the host still answers, revokes in Temporal Cloud every workers' API key stored in `sereno/staging/temporal/api-key` (with the rotator key, `infra/scripts/revoke-temporal-keys.sh`), destroys `envs/staging` and closes the session. Each step tolerates what is already gone; a key the revocation misses expires on its own within 75 days.
 - On the host, a timer (`sereno-expiry`) reads the tag every five minutes and, once it has passed, backs up the certificates and powers off: the instance stops, ending its compute charge without depending on Actions. Every 6 hours the sweep runs `down` on a session past its expiry (the later of the host's tag and the ledger's open session), closes at its expiry a session whose `up` failed before creating anything, and opens an issue titled "Staging sweep failed" when it cannot. Between the expiry and the next sweep the database, keys and Elastic IP keep billing: at worst about 6 hours of them, about USD 0.30.
 - Manual runs queue one behind the other and never cancel the one running, but GitHub keeps only one pending run per group: a third dispatch while one runs and one waits cancels the waiting one. Wait for a run to start before dispatching another. The sweep queues apart, so it never cancels a manual run.
@@ -161,7 +163,17 @@ infra/scripts/in-account.sh staging -- aws secretsmanager tag-resource --secret-
 rm value
 ```
 
-Every day `infra.yml` opens an issue for the manual secrets that expire within 14 days or have no `expires-at` tag: all of prod's while prod is enabled, and in staging only bootstrap's (the rotator key). Staging's session secrets (`temporal/codec-key`, `whatsapp/*`, `grafana/tokens`) are created empty with each session and deleted with it; how a session loads them is defined when the worker needs them.
+Every day `infra.yml` opens an issue for the manual secrets that expire within 14 days or have no `expires-at` tag: all of prod's while prod is enabled, and in staging only bootstrap's (the rotator key). Staging's session secrets (`temporal/codec-key`, `whatsapp/*`, `grafana/tokens`, `telemetry/*`) are created empty with each session and deleted with it. `up` loads the telemetry ones; how a session loads the others is defined when the worker needs them.
+
+### Web traces
+
+The web exports its traces from Vercel's servers straight to the stack's Collector at `https://otel.<domain>/v1/traces` (no Vercel trace drain). Prod's root sets `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` for preview deployments (staging) and, once enabled, for production. The bearer token is a sensitive Vercel variable set with the CLI, never through Terraform, with the value of the stack's `telemetry/keys` (`OTLP_BEARER_TOKEN_STAGING` for previews), written from a file:
+
+```sh
+printf 'Authorization=Bearer %s' "$(cat bearer-token)" > headers   # OTEL_EXPORTER_OTLP_HEADERS format: key=value
+vercel env add OTEL_EXPORTER_OTLP_HEADERS preview --sensitive < headers
+rm headers bearer-token
+```
 
 ### Temporal rotator key and first rotation
 

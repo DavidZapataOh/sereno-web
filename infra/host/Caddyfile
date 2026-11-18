@@ -33,6 +33,23 @@
 	}
 }
 
+# The web's traces, exported from Vercel's servers to the Collector's OTLP/HTTP receiver, which checks
+# their bearer token. Every other request to this name gets a 404 from Caddy.
+{$OTEL_DOMAIN} {
+	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+
+	@traces {
+		method POST
+		path /v1/traces
+	}
+	handle @traces {
+		reverse_proxy 127.0.0.1:4318
+	}
+	handle {
+		respond 404
+	}
+}
+
 # Read-only metrics for the OpenTelemetry Collector, on loopback.
 http://127.0.0.1:2019 {
 	bind 127.0.0.1

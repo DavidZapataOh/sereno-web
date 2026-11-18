@@ -29,6 +29,16 @@ variable "sentry_dsns" {
   type        = map(string)
 }
 
+variable "grafana_otlp_endpoint" {
+  description = "OTLP endpoint of the Grafana Cloud stack the Collector exports to."
+  type        = string
+}
+
+variable "grafana_instance_id" {
+  description = "Instance id of the Grafana Cloud stack."
+  type        = string
+}
+
 locals {
   env        = "staging"
   account_id = data.aws_caller_identity.current.account_id
@@ -133,6 +143,8 @@ module "platform" {
     address            = data.terraform_remote_state.temporal.outputs.address
     service_account_id = data.terraform_remote_state.temporal.outputs.service_account_id
   }
+  grafana_otlp_endpoint       = var.grafana_otlp_endpoint
+  grafana_instance_id         = var.grafana_instance_id
   rotation_lambda_zip         = "${path.root}/../../../target/lambda/secret-rotation/bootstrap.zip"
   artifacts_bucket_name       = data.terraform_remote_state.bootstrap.outputs.artifacts_bucket_name
   temporal_rotator_secret_arn = data.terraform_remote_state.bootstrap.outputs.temporal_rotator_secret_arn

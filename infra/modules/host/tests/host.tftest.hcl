@@ -71,8 +71,12 @@ variables {
     "whatsapp/system-user-token" = "arn:aws:secretsmanager:us-east-1:111111111111:secret:sereno/staging/whatsapp/system-user-token-AbCdEf"
     "whatsapp/app-secret"        = "arn:aws:secretsmanager:us-east-1:111111111111:secret:sereno/staging/whatsapp/app-secret-AbCdEf"
     "grafana/tokens"             = "arn:aws:secretsmanager:us-east-1:111111111111:secret:sereno/staging/grafana/tokens-AbCdEf"
+    "telemetry/keys"             = "arn:aws:secretsmanager:us-east-1:111111111111:secret:sereno/staging/telemetry/keys-AbCdEf"
+    "telemetry/user-hash-key"    = "arn:aws:secretsmanager:us-east-1:111111111111:secret:sereno/staging/telemetry/user-hash-key-AbCdEf"
   }
-  hostnames = ["api.staging.sereno.finance", "auth.staging.sereno.finance", "mcp.staging.sereno.finance", "otel.staging.sereno.finance"]
+  grafana_otlp_endpoint = "https://otlp-gateway-prod-us-east-6.grafana.net/otlp"
+  grafana_instance_id   = "1928803"
+  hostnames             = ["api.staging.sereno.finance", "auth.staging.sereno.finance", "mcp.staging.sereno.finance", "otel.staging.sereno.finance"]
   service_env = {
     TEMPORAL_API_KEY_SECRET_ID   = "sereno/staging/temporal/api-key"
     TEMPORAL_CODEC_KEY_SECRET_ID = "sereno/staging/temporal/codec-key"
@@ -93,18 +97,23 @@ run "launch_shape" {
   }
 
   assert {
-    condition     = strcontains(aws_instance.host.user_data, "cpu_count: 1") && strcontains(aws_instance.host.user_data, "memory_mib: 4096")
+    condition     = strcontains(local.user_data, "cpu_count: 1") && strcontains(local.user_data, "memory_mib: 4096")
     error_message = "cloud-init must reserve the launch enclave shape: 1 vCPU and 4096 MiB."
   }
 
   assert {
-    condition     = strcontains(aws_instance.host.user_data, "bootcmd:") && strcontains(aws_instance.host.user_data, "meta-data/public-ipv4)\" = \"203.0.113.10\"")
+    condition     = strcontains(local.user_data, "bootcmd:") && strcontains(local.user_data, "meta-data/public-ipv4)\" = \"203.0.113.10\"")
     error_message = "Before installing anything, cloud-init waits for the Elastic IP so no download runs over the address it replaces."
   }
 
   assert {
-    condition     = aws_instance.host.user_data_replace_on_change && length(aws_instance.host.user_data) < 16384
-    error_message = "A user_data change replaces the host (immutable server), and user_data fits the 16 KB EC2 limit."
+    condition     = aws_instance.host.user_data_replace_on_change && aws_instance.host.user_data_base64 == base64gzip(local.user_data)
+    error_message = "A user_data change replaces the host (immutable server), and the host receives the cloud-init document compressed."
+  }
+
+  assert {
+    condition     = length(aws_instance.host.user_data_base64) / 4 * 3 < 16384
+    error_message = "user_data fits the 16 KB EC2 limit."
   }
 }
 
@@ -220,23 +229,23 @@ run "contract_files_and_pinned_caddy" {
       "OTEL_DOMAIN=otel.staging.sereno.finance",
       "ACME_EMAIL=accounts@sereno.finance",
       "ARTIFACTS_BUCKET=sereno-artifacts-111111111111",
-    ] : strcontains(aws_instance.host.user_data, line)])
+    ] : strcontains(local.user_data, line)])
     error_message = "cloud-init writes the service contract, Caddy's domains and the artifacts bucket."
   }
 
   assert {
     condition = (
-      strcontains(aws_instance.host.user_data, "https://github.com/caddyserver/caddy/releases/download/v2.11.7/caddy_2.11.7_linux_arm64.tar.gz")
-      && strcontains(aws_instance.host.user_data, "d8fc6d179a5d283028a472a5618564f6ad8a86fed513e64f032b3b0b7cc45e42")
-      && strcontains(aws_instance.host.user_data, "disable_http_challenge")
-      && strcontains(aws_instance.host.user_data, "install -o root -g root -m 0755 /tmp/caddy/caddy /usr/bin/caddy")
+      strcontains(local.user_data, "https://github.com/caddyserver/caddy/releases/download/v2.11.7/caddy_2.11.7_linux_arm64.tar.gz")
+      && strcontains(local.user_data, "d8fc6d179a5d283028a472a5618564f6ad8a86fed513e64f032b3b0b7cc45e42")
+      && strcontains(local.user_data, "disable_http_challenge")
+      && strcontains(local.user_data, "install -o root -g root -m 0755 /tmp/caddy/caddy /usr/bin/caddy")
     )
     error_message = "Caddy comes from the pinned GitHub release, checked by SHA-256, with the Caddyfile that disables HTTP-01."
   }
 
   assert {
-    condition     = strcontains(aws_instance.host.user_data, "systemctl enable --now nitro-enclaves-allocator.service caddy.service sereno-api@8081.service")
-    error_message = "The allocator, Caddy and the API on 8081 are enabled at boot."
+    condition     = strcontains(local.user_data, "systemctl enable --now nitro-enclaves-allocator.service caddy.service otelcol.service sereno-api@8081.service")
+    error_message = "The allocator, Caddy, the Collector and the API on 8081 are enabled at boot."
   }
 }
 
@@ -251,14 +260,14 @@ run "staging_restores_caddy_certificates" {
   }
 
   assert {
-    condition     = strcontains(aws_instance.host.user_data, "aws s3 sync s3://sereno-artifacts-111111111111/caddy/")
+    condition     = strcontains(local.user_data, "aws s3 sync s3://sereno-artifacts-111111111111/caddy/")
     error_message = "In staging cloud-init restores Caddy's certificates before Caddy starts."
   }
 
   assert {
     condition = (
-      strcontains(aws_instance.host.user_data, "path: /usr/local/bin/sereno-tls-backup")
-      && strcontains(aws_instance.host.user_data, "aws s3 sync \"$data/\" \"s3://$ARTIFACTS_BUCKET/caddy/\"")
+      strcontains(local.user_data, "path: /usr/local/bin/sereno-tls-backup")
+      && strcontains(local.user_data, "aws s3 sync \"$data/\" \"s3://$ARTIFACTS_BUCKET/caddy/\"")
     )
     error_message = "In staging the host carries sereno-tls-backup, which copies Caddy's certificates back to artifacts/caddy/."
   }
@@ -273,12 +282,12 @@ run "prod_keeps_certificates_on_the_host" {
   }
 
   assert {
-    condition     = !strcontains(aws_iam_role_policy.host.policy, "/caddy/") && !strcontains(aws_instance.host.user_data, "s3://${var.artifacts_bucket_name}/caddy/")
+    condition     = !strcontains(aws_iam_role_policy.host.policy, "/caddy/") && !strcontains(local.user_data, "s3://${var.artifacts_bucket_name}/caddy/")
     error_message = "Prod neither restores nor backs up certificates in the artifacts bucket."
   }
 
   assert {
-    condition     = !strcontains(aws_instance.host.user_data, "sereno-tls-backup")
+    condition     = !strcontains(local.user_data, "sereno-tls-backup")
     error_message = "Prod has no certificate backup script."
   }
 
@@ -288,8 +297,9 @@ run "prod_keeps_certificates_on_the_host" {
       ])) == toset([
       "arn:aws:s3:::sereno-staging-documents-111111111111/*",
       "arn:aws:s3:::sereno-artifacts-111111111111/releases/*",
+      "arn:aws:s3:::sereno-artifacts-111111111111/config/otelcol/*",
     ])
-    error_message = "The host reads documents and releases only."
+    error_message = "The host reads documents, releases and the Collector's configuration only."
   }
 }
 
@@ -302,7 +312,7 @@ run "expiry_backstop_off_by_default" {
   }
 
   assert {
-    condition     = !strcontains(aws_instance.host.user_data, "sereno-expiry")
+    condition     = !strcontains(local.user_data, "sereno-expiry")
     error_message = "Without the backstop the host has no expiry timer."
   }
 }
@@ -332,12 +342,12 @@ run "staging_stops_at_expiry" {
       "path: /etc/systemd/system/sereno-expiry.timer",
       "OnUnitActiveSec=5min",
       "systemctl enable --now sereno-expiry.timer",
-    ] : strcontains(aws_instance.host.user_data, line)])
+    ] : strcontains(local.user_data, line)])
     error_message = "cloud-init installs the expiry script and starts its five-minute timer."
   }
 
   assert {
-    condition     = length(aws_instance.host.user_data) < 16384
+    condition     = length(aws_instance.host.user_data_base64) / 4 * 3 < 16384
     error_message = "user_data with the backstop still fits the 16 KB EC2 limit."
   }
 }
@@ -403,4 +413,129 @@ run "rejects_unit_owned_env" {
   }
 
   expect_failures = [var.service_env]
+}
+
+run "collector_installed_and_sampling_by_env" {
+  command = plan
+
+  variables {
+    env   = "prod"
+    stack = "prod"
+  }
+
+  assert {
+    condition = (
+      strcontains(local.user_data, "https://github.com/open-telemetry/opentelemetry-collector-releases/releases/download/v0.164.0/otelcol-contrib_0.164.0_linux_arm64.tar.gz")
+      && strcontains(local.user_data, "8bd4a7f443405522a2175cc1a8675f9e99cc047c7181b73461efd08efbba38d3")
+      && strcontains(local.user_data, "install -o root -g root -m 0755 /tmp/otelcol/otelcol-contrib /usr/bin/otelcol-contrib")
+    )
+    error_message = "otelcol-contrib comes from the pinned release, checked by SHA-256."
+  }
+
+  assert {
+    condition     = strcontains(local.user_data, "SAMPLING_PERCENTAGE=10\n") && strcontains(local.user_data, "SERENO_ENV=prod\n")
+    error_message = "Prod keeps 10 % of the ordinary traces."
+  }
+}
+
+run "staging_keeps_every_trace" {
+  command = plan
+
+  assert {
+    condition     = strcontains(local.user_data, "SAMPLING_PERCENTAGE=100\n") && strcontains(local.user_data, "SERENO_ENV=staging\n")
+    error_message = "Staging keeps every trace."
+  }
+}
+
+run "collector_config_is_a_checked_artifact" {
+  command = plan
+
+  assert {
+    condition = (
+      aws_s3_object.collector_config.bucket == "sereno-artifacts-111111111111"
+      && aws_s3_object.collector_config.key == "config/otelcol/${sha256(file("../../collector/collector.yaml"))}.yaml"
+      && aws_s3_object.collector_config.source_hash == filemd5("../../collector/collector.yaml")
+    )
+    error_message = "The apply uploads collector.yaml under config/otelcol/, named by its SHA-256."
+  }
+
+  assert {
+    condition = (
+      strcontains(local.user_data, "aws s3 cp s3://sereno-artifacts-111111111111/config/otelcol/${sha256(file("../../collector/collector.yaml"))}.yaml /tmp/otelcol.yaml")
+      && strcontains(local.user_data, "echo \"${sha256(file("../../collector/collector.yaml"))}  /tmp/otelcol.yaml\" | sha256sum --check --quiet -")
+      && strcontains(local.user_data, "install -D -o root -g root -m 0644 /tmp/otelcol.yaml /etc/otelcol/config.yaml")
+    )
+    error_message = "cloud-init fetches the configuration and installs it only if its SHA-256 matches, so a new configuration is a new host."
+  }
+}
+
+run "collector_secrets_by_reference_only" {
+  command = plan
+
+  assert {
+    condition     = !strcontains(local.user_data, "GRAFANA_API_TOKEN=") && !strcontains(local.user_data, "OTLP_BEARER_TOKEN=")
+    error_message = "user_data carries no Collector credential."
+  }
+
+  assert {
+    condition = contains(flatten([
+      for s in jsondecode(aws_iam_role_policy.host.policy).Statement : s.Resource if contains(flatten([s.Action]), "secretsmanager:GetSecretValue")
+    ]), var.secret_arns["telemetry/keys"])
+    error_message = "The host may read telemetry/keys."
+  }
+
+  assert {
+    condition = alltrue([for line in [
+      "GRAFANA_TOKENS_SECRET_ID=${var.secret_arns["grafana/tokens"]}\n",
+      "TELEMETRY_KEYS_SECRET_ID=${var.secret_arns["telemetry/keys"]}\n",
+      "GRAFANA_OTLP_ENDPOINT=https://otlp-gateway-prod-us-east-6.grafana.net/otlp\n",
+      "GRAFANA_INSTANCE_ID=1928803\n",
+      "AWS_REGION=us-east-1\n",
+    ] : strcontains(local.user_data, line)])
+    error_message = "The Collector's environment names its two secrets and carries Grafana's endpoint and instance id."
+  }
+
+  assert {
+    condition     = !strcontains(local.user_data, "user-hash-key")
+    error_message = "The Collector never reads the user hash key."
+  }
+
+  assert {
+    condition = alltrue([for line in [
+      "path: /etc/systemd/system/otelcol.service",
+      "path: /usr/local/bin/otelcol-secrets",
+      "DynamicUser=yes",
+      "MemoryMax=320M",
+      "Environment=GOMEMLIMIT=256MiB",
+      "RuntimeDirectory=otelcol",
+      "ExecStartPre=/usr/local/bin/otelcol-secrets",
+      "EnvironmentFile=-/run/otelcol/env",
+      "Restart=on-failure",
+      "RestartSec=30",
+    ] : strcontains(local.user_data, line)])
+    error_message = "The Collector runs as a dynamic user under its memory limits, with its credentials read at start into its runtime directory."
+  }
+}
+
+run "collector_needs_its_secrets" {
+  command = plan
+
+  variables {
+    secret_arns = {
+      "temporal/api-key" = "arn:aws:secretsmanager:us-east-1:111111111111:secret:sereno/staging/temporal/api-key-AbCdEf"
+      "grafana/tokens"   = "arn:aws:secretsmanager:us-east-1:111111111111:secret:sereno/staging/grafana/tokens-AbCdEf"
+    }
+  }
+
+  expect_failures = [var.secret_arns]
+}
+
+run "sampling_override_is_a_percentage" {
+  command = plan
+
+  variables {
+    sampling_percentage = 101
+  }
+
+  expect_failures = [var.sampling_percentage]
 }

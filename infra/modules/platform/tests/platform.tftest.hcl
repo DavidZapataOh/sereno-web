@@ -43,6 +43,8 @@ variables {
   sentry_team          = "sereno"
   # The plan only hashes the file, so any file in the module stands in for the build output.
   rotation_lambda_zip         = "tests/platform.tftest.hcl"
+  grafana_otlp_endpoint       = "https://otlp-gateway-prod-us-east-6.grafana.net/otlp"
+  grafana_instance_id         = "1928803"
   artifacts_bucket_name       = "sereno-artifacts-111111111111"
   temporal_rotator_secret_arn = "arn:aws:secretsmanager:us-east-1:111111111111:secret:sereno/prod/temporal/rotator-api-key-AbCdEf"
 }
@@ -139,6 +141,7 @@ run "services_receive_the_env_contract" {
       "SENTRY_DSN_API",
       "SENTRY_DSN_WORKER",
       "SERENO_ENV",
+      "TELEMETRY_USER_HASH_KEY_SECRET_ID",
       "TEMPORAL_ADDRESS",
       "TEMPORAL_API_KEY_SECRET_ID",
       "TEMPORAL_CODEC_KEY_SECRET_ID",
@@ -152,7 +155,8 @@ run "services_receive_the_env_contract" {
       local.service_env["SERENO_ENV"] == "prod" &&
       local.service_env["TEMPORAL_API_KEY_SECRET_ID"] == "sereno/prod/temporal/api-key" &&
       local.service_env["TEMPORAL_CODEC_KEY_SECRET_ID"] == "sereno/prod/temporal/codec-key" &&
-      local.service_env["OTEL_EXPORTER_OTLP_ENDPOINT"] == "http://127.0.0.1:4317"
+      local.service_env["OTEL_EXPORTER_OTLP_ENDPOINT"] == "http://127.0.0.1:4317" &&
+      local.service_env["TELEMETRY_USER_HASH_KEY_SECRET_ID"] == "sereno/prod/telemetry/user-hash-key"
     )
     error_message = "The env contract names secrets by name and points OpenTelemetry at the local Collector."
   }
@@ -241,7 +245,7 @@ run "disabled_creates_nothing" {
   }
 
   assert {
-    condition     = length(aws_ssm_parameter.this) == 0 && length(vercel_project_environment_variable.api_origin) == 0 && length(aws_cloudwatch_metric_alarm.db_freeable_memory) == 0
+    condition     = length(aws_ssm_parameter.this) == 0 && length(vercel_project_environment_variable.api_origin) == 0 && length(vercel_project_environment_variable.otel_traces_endpoint) == 0 && length(aws_cloudwatch_metric_alarm.db_freeable_memory) == 0
     error_message = "A disabled stack must create no resource."
   }
 
@@ -270,8 +274,8 @@ run "disabled_prod_keeps_only_telemetry_and_preview_origin" {
   }
 
   assert {
-    condition     = length(module.telemetry) == 1 && keys(vercel_project_environment_variable.api_origin) == ["preview"]
-    error_message = "Disabled prod must still own the Sentry projects and the preview API origin."
+    condition     = length(module.telemetry) == 1 && keys(vercel_project_environment_variable.api_origin) == ["preview"] && keys(vercel_project_environment_variable.otel_traces_endpoint) == ["preview"]
+    error_message = "Disabled prod must still own the Sentry projects and the preview API origin and traces endpoint."
   }
 
   assert {
@@ -328,6 +332,22 @@ run "vercel_targets_prod" {
     condition     = alltrue([for v in vercel_project_environment_variable.api_origin : v.key == "API_ORIGIN" && !v.sensitive && v.project_id == var.vercel_project_id && v.team_id == var.vercel_team_id])
     error_message = "API_ORIGIN is a public, non-sensitive value on the configured project."
   }
+
+  assert {
+    condition = (
+      sort(keys(vercel_project_environment_variable.otel_traces_endpoint)) == tolist(["preview", "production"]) &&
+      nonsensitive(vercel_project_environment_variable.otel_traces_endpoint["production"].value) == "https://otel.sereno.finance/v1/traces" &&
+      tolist(vercel_project_environment_variable.otel_traces_endpoint["production"].target) == tolist(["production"]) &&
+      nonsensitive(vercel_project_environment_variable.otel_traces_endpoint["preview"].value) == "https://otel.staging.sereno.finance/v1/traces" &&
+      tolist(vercel_project_environment_variable.otel_traces_endpoint["preview"].target) == tolist(["preview"])
+    )
+    error_message = "Production deployments send traces to otel.sereno.finance and previews to otel.staging.sereno.finance."
+  }
+
+  assert {
+    condition     = alltrue([for v in vercel_project_environment_variable.otel_traces_endpoint : v.key == "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT" && !v.sensitive && v.project_id == var.vercel_project_id && v.team_id == var.vercel_team_id])
+    error_message = "The traces endpoint is a public, non-sensitive value on the configured project; its token is set outside Terraform."
+  }
 }
 
 run "vercel_targets_staging" {
@@ -354,7 +374,7 @@ run "vercel_targets_staging" {
   }
 
   assert {
-    condition     = length(vercel_project_environment_variable.api_origin) == 0
+    condition     = length(vercel_project_environment_variable.api_origin) == 0 && length(vercel_project_environment_variable.otel_traces_endpoint) == 0
     error_message = "Staging sets no Vercel variable; prod owns both targets."
   }
 }

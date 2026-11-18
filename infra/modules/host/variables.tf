@@ -70,6 +70,59 @@ variable "caddy_sha256" {
   }
 }
 
+variable "otelcol_version" {
+  description = "otelcol-contrib release installed from GitHub; infra/collector/collector.yaml is tested against the same version."
+  type        = string
+  default     = "0.164.0"
+
+  validation {
+    condition     = can(regex("^[0-9]+\\.[0-9]+\\.[0-9]+$", var.otelcol_version))
+    error_message = "otelcol_version must be an exact x.y.z release."
+  }
+}
+
+variable "otelcol_sha256" {
+  description = "SHA-256 of otelcol-contrib_<version>_linux_arm64.tar.gz, from the release's .sha256 file."
+  type        = string
+  default     = "8bd4a7f443405522a2175cc1a8675f9e99cc047c7181b73461efd08efbba38d3"
+
+  validation {
+    condition     = can(regex("^[0-9a-f]{64}$", var.otelcol_sha256))
+    error_message = "otelcol_sha256 must be a lowercase hex SHA-256."
+  }
+}
+
+variable "sampling_percentage" {
+  description = "Share of the ordinary traces the Collector keeps; errors and slow traces are always kept. Null: 10 in prod, 100 in staging."
+  type        = number
+  default     = null
+
+  validation {
+    condition     = var.sampling_percentage == null || try(var.sampling_percentage > 0 && var.sampling_percentage <= 100, false)
+    error_message = "sampling_percentage must be greater than 0 and at most 100."
+  }
+}
+
+variable "grafana_otlp_endpoint" {
+  description = "OTLP endpoint of the Grafana Cloud stack, where the Collector exports."
+  type        = string
+
+  validation {
+    condition     = can(regex("^https://[a-z0-9.-]+/otlp$", var.grafana_otlp_endpoint))
+    error_message = "grafana_otlp_endpoint must be the stack's https://<host>/otlp endpoint."
+  }
+}
+
+variable "grafana_instance_id" {
+  description = "Instance id of the Grafana Cloud stack, the user of the Collector's basic auth."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[0-9]+$", var.grafana_instance_id))
+    error_message = "grafana_instance_id must be the stack's numeric instance id."
+  }
+}
+
 variable "acme_email" {
   description = "Account email Let's Encrypt writes to about the host's certificates."
   type        = string
@@ -177,6 +230,11 @@ variable "secret_arns" {
   validation {
     condition     = alltrue([for arn in values(var.secret_arns) : startswith(arn, "arn:aws:secretsmanager:") && !can(regex("/temporal/(rotator|admin)-api-key", arn))])
     error_message = "secret_arns must be Secrets Manager ARNs and must not include the Temporal rotator or admin API key."
+  }
+
+  validation {
+    condition     = contains(keys(var.secret_arns), "grafana/tokens") && contains(keys(var.secret_arns), "telemetry/keys")
+    error_message = "secret_arns must include grafana/tokens and telemetry/keys, the Collector's credentials."
   }
 }
 

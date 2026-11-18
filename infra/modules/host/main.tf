@@ -25,6 +25,19 @@ locals {
   })
   caddy_env = merge(local.domains, { ACME_EMAIL = var.acme_email })
 
+  # Not secrets: the Collector's credentials are read at start by otelcol-secrets.
+  collector_config = "${path.module}/../../collector/collector.yaml"
+  collector_env = {
+    SERENO_ENV               = var.env
+    SAMPLING_PERCENTAGE      = tostring(coalesce(var.sampling_percentage, var.env == "prod" ? 10 : 100))
+    SLOW_TRACE_MS            = "2000"
+    GRAFANA_OTLP_ENDPOINT    = var.grafana_otlp_endpoint
+    GRAFANA_INSTANCE_ID      = var.grafana_instance_id
+    GRAFANA_TOKENS_SECRET_ID = var.secret_arns["grafana/tokens"]
+    TELEMETRY_KEYS_SECRET_ID = var.secret_arns["telemetry/keys"]
+    AWS_REGION               = data.aws_region.current.region
+  }
+
   # https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.IAMDBAuth.IAMPolicy.html
   db_users = ["app_api", "app_worker", "migrator"]
   db_user_arns = [
@@ -54,6 +67,11 @@ locals {
     enclave_memory_mib = var.enclave_memory_mib
     caddy_version      = var.caddy_version
     caddy_sha256       = var.caddy_sha256
+    otelcol_version    = var.otelcol_version
+    otelcol_sha256     = var.otelcol_sha256
+    otelcol_config_key = aws_s3_object.collector_config.key
+    otelcol_config_sha = filesha256(local.collector_config)
+    collector_env      = local.collector_env
     service_env        = local.service_env
     caddy_env          = local.caddy_env
     artifacts_bucket   = var.artifacts_bucket_name
@@ -66,6 +84,7 @@ locals {
         "/etc/systemd/system/caddy.service"          = file("${local.host_files}/caddy.service")
         "/etc/systemd/system/sereno-api@.service"    = file("${local.host_files}/sereno-api@.service")
         "/etc/systemd/system/sereno-worker@.service" = file("${local.host_files}/sereno-worker@.service")
+        "/etc/systemd/system/otelcol.service"        = file("${local.host_files}/otelcol.service")
       },
       var.stop_at_expiry ? {
         "/etc/systemd/system/sereno-expiry.service" = file("${local.host_files}/sereno-expiry.service")
@@ -73,11 +92,29 @@ locals {
       } : {},
     )
     scripts = merge(
-      { "/usr/local/bin/sereno-deploy" = file("${local.host_files}/sereno-deploy.sh") },
+      {
+        "/usr/local/bin/sereno-deploy"   = file("${local.host_files}/sereno-deploy.sh")
+        "/usr/local/bin/otelcol-secrets" = file("${local.host_files}/otelcol-secrets.sh")
+      },
       local.staging ? { "/usr/local/bin/sereno-tls-backup" = file("${local.host_files}/sereno-tls-backup.sh") } : {},
       var.stop_at_expiry ? { "/usr/local/bin/sereno-expiry" = file("${local.host_files}/sereno-expiry.sh") } : {},
     )
   })
+}
+
+# The Collector's configuration exceeds what user_data can carry, so the apply ships it as an artifact named
+# by its SHA-256, which cloud-init checks: a new configuration is a new host, like any user_data change.
+resource "aws_s3_object" "collector_config" {
+  #checkov:skip=CKV_AWS_186:The artifacts bucket encrypts with SSE-S3 like the releases beside it; the file holds no secret
+  bucket       = var.artifacts_bucket_name
+  key          = "config/otelcol/${filesha256(local.collector_config)}.yaml"
+  source       = local.collector_config
+  source_hash  = filemd5(local.collector_config)
+  content_type = "application/yaml"
+
+  tags = {
+    component = "host"
+  }
 }
 
 resource "aws_iam_role" "host" {
@@ -132,6 +169,12 @@ resource "aws_iam_role_policy" "host" {
           Effect   = "Allow"
           Action   = ["s3:GetObject"]
           Resource = ["${var.artifacts_bucket_arn}/releases/*"]
+        },
+        {
+          Sid      = "ReadCollectorConfig"
+          Effect   = "Allow"
+          Action   = ["s3:GetObject"]
+          Resource = ["${var.artifacts_bucket_arn}/config/otelcol/*"]
         },
         {
           Sid      = "UseObjectAndKeystoreKeys"
@@ -212,7 +255,9 @@ resource "aws_instance" "host" {
     }
   }
 
-  user_data                   = local.user_data
+  # Compressed so the host files fit EC2's 16 KB user_data limit; cloud-init detects gzip and expands it:
+  # https://cloudinit.readthedocs.io/en/latest/explanation/format.html
+  user_data_base64            = base64gzip(local.user_data)
   user_data_replace_on_change = true
 
   tags = {

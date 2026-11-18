@@ -104,6 +104,16 @@ variable "temporal" {
   }
 }
 
+variable "grafana_otlp_endpoint" {
+  description = "OTLP endpoint of the Grafana Cloud stack every environment exports to; not a secret."
+  type        = string
+}
+
+variable "grafana_instance_id" {
+  description = "Instance id of the Grafana Cloud stack; not a secret."
+  type        = string
+}
+
 variable "rotation_lambda_zip" {
   description = "Path to the secret-rotation bootstrap.zip built by infra/scripts/build-lambda.sh."
   type        = string

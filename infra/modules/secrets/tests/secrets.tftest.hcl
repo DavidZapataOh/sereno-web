@@ -50,7 +50,7 @@ run "names_and_managed_encryption" {
   command = plan
 
   assert {
-    condition     = sort(keys(output.secret_arns)) == tolist(["grafana/tokens", "temporal/api-key", "temporal/codec-key", "whatsapp/app-secret", "whatsapp/system-user-token"])
+    condition     = sort(keys(output.secret_arns)) == tolist(["grafana/tokens", "telemetry/keys", "telemetry/user-hash-key", "temporal/api-key", "temporal/codec-key", "whatsapp/app-secret", "whatsapp/system-user-token"])
     error_message = "The module must hold exactly the host's secrets."
   }
 

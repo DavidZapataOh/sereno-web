@@ -1,0 +1,35 @@
+# OpenTelemetry Collector (infra/collector/collector.yaml): the one process between the services and Grafana Cloud.
+[Unit]
+Description=OpenTelemetry Collector
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStartPre=/usr/local/bin/otelcol-secrets
+ExecStart=/usr/bin/otelcol-contrib --config=/etc/otelcol/config.yaml
+EnvironmentFile=/etc/otelcol/env
+# Credentials, written by ExecStartPre to tmpfs and removed when the service stops.
+EnvironmentFile=-/run/otelcol/env
+RuntimeDirectory=otelcol
+RuntimeDirectoryMode=0700
+# The soft limit sits below the hard one, and memory_limiter below the soft limit.
+Environment=GOMEMLIMIT=256MiB
+MemoryMax=320M
+# Until its secrets hold a value (a staging session loads them after the apply), the start fails and retries.
+Restart=on-failure
+RestartSec=30
+DynamicUser=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

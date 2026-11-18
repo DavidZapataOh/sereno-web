@@ -40,6 +40,12 @@ write_files:
 %{ for key, value in caddy_env ~}
       ${key}=${value}
 %{ endfor ~}
+  - path: /etc/otelcol/env
+    permissions: "0600"
+    content: |
+%{ for key, value in collector_env ~}
+      ${key}=${value}
+%{ endfor ~}
   - path: /etc/sereno/deploy.env
     permissions: "0600"
     content: |
@@ -67,12 +73,21 @@ runcmd:
     install -o root -g root -m 0755 /tmp/caddy/caddy /usr/bin/caddy
     rm -r /tmp/caddy /tmp/caddy.tar.gz
     install -d -o caddy -g caddy -m 0750 /var/lib/caddy /var/log/caddy
+    curl -fsSL --retry 5 --retry-all-errors -o /tmp/otelcol.tar.gz https://github.com/open-telemetry/opentelemetry-collector-releases/releases/download/v${otelcol_version}/otelcol-contrib_${otelcol_version}_linux_arm64.tar.gz
+    echo "${otelcol_sha256}  /tmp/otelcol.tar.gz" | sha256sum --check --quiet -
+    mkdir /tmp/otelcol
+    tar -xzf /tmp/otelcol.tar.gz -C /tmp/otelcol otelcol-contrib
+    install -o root -g root -m 0755 /tmp/otelcol/otelcol-contrib /usr/bin/otelcol-contrib
+    aws s3 cp s3://${artifacts_bucket}/${otelcol_config_key} /tmp/otelcol.yaml --only-show-errors
+    echo "${otelcol_config_sha}  /tmp/otelcol.yaml" | sha256sum --check --quiet -
+    install -D -o root -g root -m 0644 /tmp/otelcol.yaml /etc/otelcol/config.yaml
+    rm -r /tmp/otelcol /tmp/otelcol.tar.gz /tmp/otelcol.yaml
 %{ if restore_caddy ~}
     aws s3 sync s3://${artifacts_bucket}/caddy/ /var/lib/caddy/.local/share/caddy/ --only-show-errors
     chown -R caddy:caddy /var/lib/caddy
 %{ endif ~}
     systemctl daemon-reload
-    systemctl enable --now nitro-enclaves-allocator.service caddy.service sereno-api@8081.service
+    systemctl enable --now nitro-enclaves-allocator.service caddy.service otelcol.service sereno-api@8081.service
 %{ if stop_at_expiry ~}
     systemctl enable --now sereno-expiry.timer
 %{ endif ~}

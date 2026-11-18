@@ -71,6 +71,7 @@ jobs:
               - infra/.checkov.yaml
               - infra/policies/**
               - infra/host/**
+              - infra/collector/collector.yaml
               - infra/smoke/terraform/.trivyignore
             shell:
               - .github/workflows/infra.yml
@@ -93,6 +94,7 @@ jobs:
               - infra/envs/prod/**
               - infra/modules/**
               - infra/host/**
+              - infra/collector/collector.yaml
               - infra/build/**
               - infra/scripts/build-lambda.sh
               - services/secret-rotation/**

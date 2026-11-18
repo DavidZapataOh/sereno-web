@@ -16,16 +16,17 @@ locals {
 
   # Values only, never secrets: services read secrets from Secrets Manager by name and re-read them at least hourly.
   service_env = var.enabled ? {
-    SERENO_ENV                   = var.env
-    DOCUMENTS_BUCKET             = module.storage[0].bucket_names["documents"]
-    OBJECT_PREFIX                = "${local.stack}/"
-    TEMPORAL_ADDRESS             = local.temporal.address
-    TEMPORAL_NAMESPACE           = local.temporal.namespace
-    TEMPORAL_API_KEY_SECRET_ID   = module.secrets[0].secret_names["temporal/api-key"]
-    TEMPORAL_CODEC_KEY_SECRET_ID = module.secrets[0].secret_names["temporal/codec-key"]
-    SENTRY_DSN_API               = local.sentry_dsns["api"]
-    SENTRY_DSN_WORKER            = local.sentry_dsns["worker"]
-    OTEL_EXPORTER_OTLP_ENDPOINT  = "http://127.0.0.1:4317"
+    SERENO_ENV                        = var.env
+    DOCUMENTS_BUCKET                  = module.storage[0].bucket_names["documents"]
+    OBJECT_PREFIX                     = "${local.stack}/"
+    TEMPORAL_ADDRESS                  = local.temporal.address
+    TEMPORAL_NAMESPACE                = local.temporal.namespace
+    TEMPORAL_API_KEY_SECRET_ID        = module.secrets[0].secret_names["temporal/api-key"]
+    TEMPORAL_CODEC_KEY_SECRET_ID      = module.secrets[0].secret_names["temporal/codec-key"]
+    TELEMETRY_USER_HASH_KEY_SECRET_ID = module.secrets[0].secret_names["telemetry/user-hash-key"]
+    SENTRY_DSN_API                    = local.sentry_dsns["api"]
+    SENTRY_DSN_WORKER                 = local.sentry_dsns["worker"]
+    OTEL_EXPORTER_OTLP_ENDPOINT       = "http://127.0.0.1:4317"
   } : {}
 
   # The contract other plans read from /sereno/<stack>/<key>.
@@ -64,6 +65,13 @@ locals {
   api_origins = local.is_prod ? merge(
     { preview = "https://api.staging.sereno.finance" },
     var.enabled ? { production = "https://${module.dns[0].api_domain}" } : {},
+  ) : {}
+
+  # The web exports its traces straight to the stack's Collector (no Vercel trace drain); the bearer token
+  # (OTEL_EXPORTER_OTLP_HEADERS) is a sensitive variable set with the Vercel CLI, outside the state.
+  otel_traces_endpoints = local.is_prod ? merge(
+    { preview = "https://otel.staging.sereno.finance/v1/traces" },
+    var.enabled ? { production = "https://${one([for h in module.dns[0].hostnames : h if startswith(h, "otel.")])}/v1/traces" } : {},
   ) : {}
 }
 
@@ -160,6 +168,8 @@ module "host" {
   kms_key_arns          = module.kms[0].key_arns
   keystore_table_arn    = module.keystore[0].table_arn
   secret_arns           = module.secrets[0].secret_arns
+  grafana_otlp_endpoint = var.grafana_otlp_endpoint
+  grafana_instance_id   = var.grafana_instance_id
   hostnames             = module.dns[0].hostnames
 }
 
@@ -214,6 +224,18 @@ resource "vercel_project_environment_variable" "api_origin" {
   target     = [each.key]
   sensitive  = false
   comment    = "Sereno API the ${each.key} deployments call; managed by Terraform"
+}
+
+resource "vercel_project_environment_variable" "otel_traces_endpoint" {
+  for_each = local.otel_traces_endpoints
+
+  team_id    = var.vercel_team_id
+  project_id = var.vercel_project_id
+  key        = "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"
+  value      = each.value
+  target     = [each.key]
+  sensitive  = false
+  comment    = "Collector the ${each.key} deployments send traces to; managed by Terraform"
 }
 
 # IAM database authentication uses 300 to 1,000 MiB on a 1 GiB db.t4g.micro (ADR 0006). Grafana reads no CloudWatch

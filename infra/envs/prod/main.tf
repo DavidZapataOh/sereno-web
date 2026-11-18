@@ -44,6 +44,16 @@ variable "sentry_team" {
   type        = string
 }
 
+variable "grafana_otlp_endpoint" {
+  description = "OTLP endpoint of the Grafana Cloud stack the Collector exports to."
+  type        = string
+}
+
+variable "grafana_instance_id" {
+  description = "Instance id of the Grafana Cloud stack."
+  type        = string
+}
+
 locals {
   env        = "prod"
   account_id = data.aws_caller_identity.current.account_id
@@ -152,6 +162,8 @@ module "platform" {
   vercel_project_id           = var.vercel_project_id
   sentry_organization         = var.sentry_organization
   sentry_team                 = var.sentry_team
+  grafana_otlp_endpoint       = var.grafana_otlp_endpoint
+  grafana_instance_id         = var.grafana_instance_id
   rotation_lambda_zip         = "${path.root}/../../../target/lambda/secret-rotation/bootstrap.zip"
   artifacts_bucket_name       = data.terraform_remote_state.bootstrap.outputs.artifacts_bucket_name
   temporal_rotator_secret_arn = data.terraform_remote_state.bootstrap.outputs.temporal_rotator_secret_arn

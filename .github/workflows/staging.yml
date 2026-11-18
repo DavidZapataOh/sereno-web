@@ -160,6 +160,22 @@ jobs:
             aws ec2 start-instances --instance-ids "$id" >/dev/null
             aws ec2 wait instance-running --instance-ids "$id"
           fi
+      # Session secrets are created empty by the apply. Values go to the CLI on stdin, never in argv. The
+      # bearer token must equal the Vercel preview's OTEL_EXPORTER_OTLP_HEADERS, so it comes from a
+      # repository secret; the user hash key is new each session, since staging's hashes need not outlive it.
+      - name: Load the session's telemetry secrets
+        env:
+          GRAFANA_OTLP_TOKEN: ${{ secrets.GRAFANA_OTLP_TOKEN }}
+          OTLP_BEARER_TOKEN: ${{ secrets.OTLP_BEARER_TOKEN_STAGING }}
+        run: |
+          put() { aws secretsmanager put-secret-value --secret-id "sereno/staging/$1" --secret-string file:///dev/stdin >/dev/null; }
+          if [ -n "$GRAFANA_OTLP_TOKEN" ] && [ -n "$OTLP_BEARER_TOKEN" ]; then
+            jq -Rn '{api_token: input}' <<<"$GRAFANA_OTLP_TOKEN" | put grafana/tokens
+            jq -Rn '{otlp_bearer_token: input}' <<<"$OTLP_BEARER_TOKEN" | put telemetry/keys
+          else
+            echo "::warning::GRAFANA_OTLP_TOKEN or OTLP_BEARER_TOKEN_STAGING is not set: staging exports no telemetry this session."
+          fi
+          openssl rand -base64 32 | tr -d '\n' | put telemetry/user-hash-key
       # The latest release is the newest releases/api/<version>/api, next to its api.sha256 (build-release.sh).
       - name: Deploy the latest API release
         id: deploy
@@ -180,6 +196,12 @@ jobs:
           infra/scripts/ssm-run.sh "$HOST" 1200 "cloud-init status --wait >/dev/null || true; sereno-deploy api $version $sha256"
       - name: Check the API
         run: curl -fsS --retry 20 --retry-all-errors --retry-delay 15 https://api.staging.sereno.finance/healthz
+      # The Collector retries every 30 s until its secrets hold a value; a restart starts it now. Telemetry
+      # never holds the session back.
+      - name: Start the Collector
+        env:
+          HOST: ${{ steps.host.outputs.id }}
+        run: infra/scripts/ssm-run.sh "$HOST" 120 "systemctl restart otelcol.service" || echo "::warning::The Collector did not start; staging exports no telemetry until it does (journalctl -u otelcol on the host)."
       # Answering over HTTPS means Caddy holds its certificate: keep it for the next session.
       - name: Back up the certificates
         env:

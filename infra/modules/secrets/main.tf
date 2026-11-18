@@ -11,7 +11,9 @@ locals {
     "temporal/codec-key"         = "AES-256-GCM key of the Temporal payload codec (ADR 0005)"
     "whatsapp/system-user-token" = "Meta system user access token for the WhatsApp Cloud API (ADR 0010)"
     "whatsapp/app-secret"        = "Meta app secret that signs WhatsApp webhooks (ADR 0010)"
-    "grafana/tokens"             = "Grafana Cloud tokens of the OpenTelemetry Collector"
+    "grafana/tokens"             = "Grafana Cloud token the OpenTelemetry Collector exports with"
+    "telemetry/keys"             = "Bearer token the web sends with its traces, checked by the OpenTelemetry Collector"
+    "telemetry/user-hash-key"    = "HMAC key behind sereno.user_hash, read by the API and the worker"
   }
 }
 
