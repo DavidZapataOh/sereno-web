@@ -263,6 +263,13 @@ jobs:
             3) echo "The host cannot run commands; its certificates were backed up when the session came up." ;;
             *) echo "::warning::Caddy's certificates were not backed up; the next session may ask Let's Encrypt again." ;;
           esac
+      # The destroy deletes the secret that holds the workers' key ids, so the keys go first. A failure
+      # does not hold staging up: a key left behind expires on its own within 75 days (ADR 0005).
+      - name: Revoke the workers' Temporal API keys
+        if: steps.confirm.outputs.expired != 'false'
+        run: |
+          infra/scripts/revoke-temporal-keys.sh sereno/staging/temporal/api-key sereno/staging/temporal/rotator-api-key ||
+            echo "::warning::Some Temporal API keys of the workers were not revoked (listed above); delete them in Temporal Cloud or let them expire."
       - name: Destroy
         if: steps.confirm.outputs.expired != 'false'
         env: *terraform-env

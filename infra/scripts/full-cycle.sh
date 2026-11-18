@@ -271,6 +271,9 @@ down() {
       *) log "warning: Caddy's certificates were not backed up" ;;
     esac
   fi
+  # As staging.yml does: the keys go before the secret that names them; one left behind expires on its own.
+  as_account staging "$scripts/revoke-temporal-keys.sh" sereno/staging/temporal/api-key \
+    sereno/staging/temporal/rotator-api-key || log "warning: some Temporal API keys of the workers were not revoked"
   started=$SECONDS
   # One retry: a destroy can trip over a dependency AWS releases a moment later (an ENI, a grant).
   tf destroy -auto-approve -lock-timeout=30m -no-color || tf destroy -auto-approve -lock-timeout=30m -no-color || return 1
@@ -450,6 +453,9 @@ fi
 
 down
 pass "destroy in ${destroy_seconds}s"
+api_keys >"$work/keys.json"
+live="$(jq -c '[.apiKeys[]? | select(.state | IN("RESOURCE_STATE_DELETING", "RESOURCE_STATE_DELETED") | not) | .id]' "$work/keys.json")"
+if [ "$live" = "[]" ]; then pass "no API key of $service_account outlives the session"; else fail "keys of $service_account left after down: $live"; fi
 if inventory; then pass "inventory empty after destroy"; else fail "inventory not empty after destroy"; fi
 
 as_account staging "$scripts/staging-ledger.sh" show "$state_bucket" >"$work/ledger.jsonl"
