@@ -64,6 +64,10 @@ const PLACEHOLDERS: [&str; 5] = [EMAIL_MASK, WAMID_MASK, IP_MASK, AMOUNT_MASK, N
 /// A number with at least this many digits is personal data: a JSON number
 /// by its integer part, a digit run in free text by its digits in total.
 const MIN_DIGITS: u8 = 6;
+/// A hex token with this many digits in a row is not an id to keep: an
+/// all-digit id, or a card or account number glued to a label of hex letters
+/// (`cc4111111111111111`), at the cost of masking the rare id that has them.
+const ACCOUNT_DIGITS: usize = 13;
 /// Values under these keys are hashes and ids by design and keep their value.
 const KEPT_VALUES_PREFIX: &str = "sereno.";
 
@@ -80,7 +84,8 @@ enum Token {
     Wamid,
     /// A date or RFC 3339 timestamp, a W3C traceparent or a UUID.
     Safe,
-    /// Span, trace and dashless UUID ids and hashes.
+    /// Span, trace and dashless UUID ids and hashes, unless they read as an
+    /// account number ([`ACCOUNT_DIGITS`]).
     Hex,
     Ipv6,
     Ipv4,
@@ -146,8 +151,10 @@ impl Token {
             Self::Wamid => Some(WAMID_MASK),
             Self::Safe => stands_alone.then_some(token),
             Self::Hex => {
-                let has_letter = token.bytes().any(|byte| byte.is_ascii_alphabetic());
-                (stands_alone && has_letter).then_some(token)
+                let reads_as_account = token
+                    .split(|c: char| !c.is_ascii_digit())
+                    .any(|digits| digits.len() >= ACCOUNT_DIGITS);
+                (stands_alone && !reads_as_account).then_some(token)
             }
             Self::Ipv6 => {
                 let is_address = token.bytes().filter(|byte| *byte == b':').count() >= 3
@@ -485,6 +492,7 @@ mod tests {
             serde_json::json!(key_patterns)
         );
         assert_eq!(fixture["min_digits"], MIN_DIGITS);
+        assert_eq!(fixture["account_digits"], ACCOUNT_DIGITS);
         assert_eq!(
             fixture["placeholders"],
             serde_json::json!({
@@ -554,16 +562,6 @@ mod tests {
                 .collect()
         }
 
-        /// A hex id that is not made of digits alone.
-        fn id(&mut self, len: usize) -> String {
-            loop {
-                let id = self.hex(len);
-                if id.bytes().any(|byte| byte.is_ascii_alphabetic()) {
-                    return id;
-                }
-            }
-        }
-
         fn below(&mut self, below: usize) -> usize {
             usize::from_str_radix(&self.hex(8), 16).expect("hex") % below
         }
@@ -579,8 +577,16 @@ mod tests {
         }
     }
 
+    /// The one documented exception: a hex id with 13 or more digits in a
+    /// row, all-digit ids included, is masked like the account number it
+    /// could be.
     #[test]
     fn random_ids_and_timestamps_are_never_masked() {
+        let reads_as_account = |id: &str| {
+            let digit_runs = id.split(|c: char| c.is_ascii_alphabetic());
+            digit_runs.map(str::len).max() >= Some(13)
+        };
+        let mut masked_ids = 0;
         let mut random = Random(0x5eed_5e7e_1234_abcd);
         for _ in 0..5_000 {
             let uuid = format!(
@@ -604,19 +610,26 @@ mod tests {
                 random.digits(fraction),
                 random.pick(&["Z", "z", "-05:00", "+00:00", "+05:30", ""]),
             );
-            let ids = [
+            let hex_ids = [
+                random.hex(32),
+                random.hex(64),
+                random.hex(16),
+                random.hex(16).to_ascii_uppercase(),
+                random.hex(64).to_ascii_uppercase(),
+            ];
+            let shaped_ids = [
                 uuid.to_ascii_uppercase(),
                 uuid,
-                random.id(32),
-                random.id(64),
-                random.id(16),
-                random.id(16).to_ascii_uppercase(),
-                random.id(64).to_ascii_uppercase(),
                 format!("00-{}-{}-01", random.hex(32), random.hex(16)),
                 timestamp.clone(),
                 timestamp,
             ];
-            for id in ids {
+            let ids = hex_ids
+                .into_iter()
+                .map(|id| (reads_as_account(&id), id))
+                .chain(shaped_ids.into_iter().map(|id| (false, id)));
+            for (is_masked, id) in ids {
+                masked_ids += usize::from(is_masked);
                 for text in [
                     id.clone(),
                     format!("documento {id} no encontrado"),
@@ -627,10 +640,11 @@ mod tests {
                     format!("id={id},"),
                     format!("({id})."),
                 ] {
-                    assert_eq!(masked(&text), text);
+                    assert_eq!(masked(&text) != text, is_masked, "{text}");
                 }
             }
         }
+        assert!((1..=1_250).contains(&masked_ids), "{masked_ids} of 25,000");
     }
 
     /// Colombian numbers in every written shape, glued to labels,
