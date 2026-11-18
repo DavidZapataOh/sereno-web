@@ -52,6 +52,7 @@ const MASKS = Object.values(PLACEHOLDERS);
 export const MIN_DIGITS = 6;
 /** A hex token with this many digits in a row reads as an account number. */
 export const ACCOUNT_DIGITS = 13;
+const TRACE_IDS = ["trace_id", "span_id", "parent_span_id"];
 /** Values under these keys are hashes and ids by design. */
 const KEPT_VALUES_PREFIX = "sereno.";
 
@@ -110,7 +111,7 @@ const isEmailLocal = (code: number) =>
  * without its query, fragment and credentials; deletes the forbidden keys from
  * tags, extra, contexts and breadcrumb data at any depth; and masks the
  * message, transaction, URL paths, exception values, breadcrumb messages and
- * every remaining value, except those under `sereno.` keys and the trace
+ * every remaining value, except those under `sereno.` keys and the ids of the trace
  * context: strings through {@link mask}, numbers of six or more integer digits
  * as `<number>`.
  */
@@ -153,8 +154,12 @@ export function scrubEvent<T extends Event>(event: T): T {
     for (const key of Object.keys(event.contexts)) {
       const context = event.contexts[key];
       if (isForbidden(key)) delete event.contexts[key];
-      // The trace context holds the ids that join the event to its trace.
       else if (key !== "trace" && context) scrubMap(context);
+    }
+    // Only the ids that join the event to its trace; span data may hold URLs.
+    const trace = event.contexts.trace;
+    for (const key of Object.keys(trace ?? {})) {
+      if (!TRACE_IDS.includes(key)) delete trace![key];
     }
   }
   return event;

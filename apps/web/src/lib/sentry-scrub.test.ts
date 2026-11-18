@@ -103,16 +103,20 @@ describe("the shared fixture", () => {
 
   it("drops every canary under a forbidden key, in every part of the event", () => {
     const canaries = [...fixture.canaries, ...fixture.key_only_canaries];
-    const values = Object.fromEntries(
-      fixture.keys.forbidden.map((key, i) => [
-        key,
-        canaries[i % canaries.length],
-      ]),
-    );
+    // Every key holds a value and every canary sits under some key.
+    const keys = fixture.keys.forbidden;
+    const values: Record<string, string[]> = {};
+    for (let j = 0; j < Math.max(keys.length, canaries.length); j++) {
+      (values[keys[j % keys.length]] ??= []).push(
+        canaries[j % canaries.length],
+      );
+    }
     const nested = { nested: [{ ...values }], ...values };
     const json = JSON.stringify(
       scrubEvent({
-        tags: { ...values },
+        tags: Object.fromEntries(
+          Object.entries(values).map(([key, value]) => [key, value.join(" ")]),
+        ),
         extra: structuredClone(nested),
         contexts: {
           form: structuredClone(nested),
@@ -211,6 +215,25 @@ describe("scrubEvent", () => {
     });
     expect(event.transaction).toBe("GET /v1/users/<number>");
     expect(event.exception!.values![0].value).toBe("IP <ip> rechazada");
+  });
+
+  it("keeps only the ids of the trace context", () => {
+    const ids = {
+      trace_id: "4bf92f3577b34da6a3ce929d1234567a",
+      span_id: "00f067aa0ba902b7",
+      parent_span_id: "b7ad6b7169203331",
+    };
+    const event = scrubEvent({
+      contexts: {
+        trace: {
+          ...ids,
+          op: "http.server",
+          data: { "url.full": "https://sereno.finance/?celular=3001234567" },
+          origin: "auto",
+        },
+      },
+    });
+    expect(event.contexts!.trace).toEqual(ids);
   });
 
   it("drops the user", () => {

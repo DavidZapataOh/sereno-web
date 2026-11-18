@@ -168,11 +168,15 @@ fn polluted_event() -> Event<'static> {
     let mut extra = Map::new();
     let mut tags = Map::new();
     let mut fields = Map::new();
-    for (index, key) in forbidden.iter().enumerate() {
-        let canary = &canaries[index % canaries.len()];
-        extra.insert(key.clone(), Value::from(canary.as_str()));
-        tags.insert(key.clone(), canary.clone());
-        fields.insert(key.clone(), Value::from(canary.as_str()));
+    // Every key holds a value and every canary sits under some key.
+    let mut under_key = vec![Vec::new(); forbidden.len()];
+    for index in 0..forbidden.len().max(canaries.len()) {
+        under_key[index % forbidden.len()].push(canaries[index % canaries.len()].clone());
+    }
+    for (key, values) in forbidden.iter().zip(under_key) {
+        extra.insert(key.clone(), json!(values));
+        tags.insert(key.clone(), values.join(" "));
+        fields.insert(key.clone(), json!(values));
     }
     extra.insert("phone".into(), json!("3001234567"));
     extra.insert("amount".into(), json!("1250000"));
