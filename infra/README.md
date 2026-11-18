@@ -20,7 +20,7 @@ Terraform for Sereno's AWS accounts. Region `us-east-1`; Terraform `1.17.1`.
 
 - `sereno-tfstate-<account_id>`: Terraform state of every root in the account. Versioned, SSE-S3, TLS only, public access blocked, and denied to every principal except the founder (`OrganizationAccountAccessRole` in member accounts, the applying user in management) and the two CI roles. Locking uses the S3 lock file (`use_lockfile`), so there is no lock table.
 - In staging and prod only:
-  - GitHub's OIDC provider and two roles. `github-terraform-plan` (`ReadOnlyAccess`; reads the state and writes only `*.tflock`; denied Caddy's certificates under `caddy/` and DynamoDB items) trusts pull requests and `main`. `github-terraform-apply` (`AdministratorAccess`; reads and writes the state) trusts only `.github/workflows/infra.yml` running on `main` (`sub` and `job_workflow_ref`), and in staging also `.github/workflows/staging.yml` on `main`, which brings sessions up and down.
+  - GitHub's OIDC provider and two roles. `github-terraform-plan` (`ReadOnlyAccess`; reads the state and writes only `*.tflock`; denied Caddy's certificates under `caddy/`, DynamoDB items, log events, database log files and instance consoles) trusts pull requests and `main`. `github-terraform-apply` (`AdministratorAccess`; reads and writes the state) trusts only `.github/workflows/infra.yml` running on `main` (`sub` and `job_workflow_ref`), and in staging also `.github/workflows/staging.yml` on `main`, which brings sessions up and down.
   - `sereno-artifacts-<account_id>`: releases (`releases/`) and staging's Caddy certificates (`caddy/`). Same hardening as the state bucket; it outlives staging sessions.
   - The empty secret `sereno/<stack>/temporal/rotator-api-key` (see below).
 
@@ -60,9 +60,9 @@ terraform -chdir=infra/organization init -backend-config=bucket=sereno-tfstate-<
 
 ## GitHub
 
-The repository is on GitHub Free, where private repositories have no environments, so the apply role is bound to `main` instead of an environment, and every secret is a repository secret, readable by pull request jobs as well. Workflows request the token with `permissions: id-token: write` and assume the roles with `aws-actions/configure-aws-credentials`. Never grant `id-token: write` to `pull_request_target` or `workflow_run` workflows: they run trusted code paths on `main` with input from forks or other runs.
+The repository is on GitHub Free, where private repositories have no environments and no branch protection, so the apply role is bound to `main` instead of an environment, and every secret is a repository secret. The trust boundary is therefore the repository's write access: whoever can push can push to `main`, whose `infra.yml` assumes the apply role, so write access is administrator access to prod; and any workflow on any branch can read every repository secret. Workflows request the token with `permissions: id-token: write` and assume the roles with `aws-actions/configure-aws-credentials`. Never grant `id-token: write` to `pull_request_target` or `workflow_run` workflows: they run trusted code paths on `main` with input from forks or other runs.
 
-What the plan role can still read, since any pull request can assume it: everything `ReadOnlyAccess` allows except Caddy's certificates and DynamoDB items. That includes the Terraform state (identifiers and the Sentry DSN, ADR 0009), release archives, Lambda code and configuration, and resource metadata. It cannot read secret values, KMS-encrypted objects (documents) or decrypt anything, because `ReadOnlyAccess` grants neither `secretsmanager:GetSecretValue` nor `kms:Decrypt`. Combined with repository secrets being visible to pull request jobs (no environments on Free), this is accepted while the repository has a single author.
+What the plan role can still read, since any pull request can assume it: everything `ReadOnlyAccess` allows except Caddy's certificates, DynamoDB items, CloudWatch log events and queries, RDS log files and EC2 console output and screenshots. That includes the Terraform state (identifiers and the Sentry DSN, ADR 0009), release archives, Lambda code and configuration, and resource metadata. It cannot read secret values, KMS-encrypted objects (documents) or decrypt anything, because `ReadOnlyAccess` grants neither `secretsmanager:GetSecretValue` nor `kms:Decrypt`. Combined with that trust boundary, this is accepted while the repository has a single author.
 
 Repository secrets:
 
@@ -73,7 +73,7 @@ Repository secrets:
 | `SENTRY_AUTH_TOKEN` | Sentry auth token |
 | `CLOUDFLARE_API_TOKEN` | Cloudflare token that edits DNS of `sereno.finance` only |
 
-Repository variables: `AWS_ACCOUNT_ID_STAGING`, `AWS_ACCOUNT_ID_PROD`, `SENTRY_DSNS_JSON`, `CLOUDFLARE_ZONE_ID`, `VERCEL_TEAM_ID`, `VERCEL_PROJECT_ID`.
+Repository variables: `AWS_ACCOUNT_ID_STAGING`, `AWS_ACCOUNT_ID_PROD`, `SENTRY_DSNS_JSON`, `CLOUDFLARE_ZONE_ID`, `VERCEL_TEAM_ID`, `VERCEL_PROJECT_ID`, and `PROD_ENABLE_APPROVED` once prod is enabled (below).
 
 Set each secret from a file, never from the command line: `gh secret set NAME < file`.
 
@@ -82,6 +82,11 @@ Set each secret from a file, never from the command line: `gh secret set NAME < 
 `envs/prod` and `envs/staging` call `modules/platform`, which composes every module and writes the contract other code reads, under `/sereno/<stack>/` in SSM Parameter Store. Each keeps its state at `<env>.tfstate` in the account's state bucket and reads `bootstrap`'s outputs (artifacts bucket, rotator secret) from its state.
 
 - `prod` has `enabled = false` until real users need it. Disabled, it creates only what costs nothing and serves the other stacks: the Sentry projects every stack reports to, and the Vercel `API_ORIGIN` of preview deployments (`https://api.staging.sereno.finance`). Enabled, it also sets the production `API_ORIGIN`, runs GuardDuty, CloudTrail and Access Analyzer, and emails `accounts@sereno.finance` when the database runs low on memory (confirm the subscription from the first email).
+- Enabling prod takes two deliberate steps besides the reviewed change to `enabled = true` in `envs/prod/terraform.tfvars`, because every push to `main` is applied:
+  - The IAM role `break-glass` must exist in the prod account. Prod's KMS keys deny every principal but that role, so enabled prod reads it, and the plan fails until it exists rather than creating keys nobody can manage.
+  - The repository variable `PROD_ENABLE_APPROVED` must be `true` (`gh variable set PROD_ENABLE_APPROVED --body true`) before the change is merged. The apply job refuses a plan that enables prod without it, and keeps refusing every prod apply while prod is enabled and the variable is not `true`, so deleting it stops prod's applies.
+
+  While prod is disabled, CI neither builds nor reads the rotation function's zip; it builds it once `enabled` is `true`.
 - `staging` is created and destroyed per session. Its Temporal namespace and service accounts live in `envs/staging-temporal`, which no session destroys, so the rotator key loaded by hand stays valid. The namespace and the rotator account carry `prevent_destroy` (in `modules/temporal`, so prod's too): to remove one on purpose, a reviewed change first deletes that `lifecycle` block, then `terraform destroy` runs, and the block comes back in the same change.
 
 First run in a fresh pair of accounts, after `bootstrap`:
@@ -156,11 +161,13 @@ infra/scripts/in-account.sh staging -- aws secretsmanager tag-resource --secret-
 rm value
 ```
 
+Every day `infra.yml` opens an issue for the manual secrets that expire within 14 days or have no `expires-at` tag: all of prod's while prod is enabled, and in staging only bootstrap's (the rotator key). Staging's session secrets (`temporal/codec-key`, `whatsapp/*`, `grafana/tokens`) are created empty with each session and deleted with it; how a session loads them is defined when the worker needs them.
+
 ### Temporal rotator key and first rotation
 
 1. Apply the stack's Temporal configuration (`envs/staging-temporal` for staging, `envs/prod` enabled for prod); it creates the service account `sereno-<stack>-key-rotator`, Namespace Admin of the stack's namespace only.
 2. In Temporal Cloud, signed in with an account Admin, create an API key for that service account. Save the key (the bare token, no JSON) to a file and load it into `sereno/<stack>/temporal/rotator-api-key` as above, tagged with the key's expiry date.
-3. Apply the stack's secrets. The rotation function runs on creation (`rotate_immediately`) and every 30 days, and writes the workers' key into `sereno/<stack>/temporal/api-key`.
-4. To rotate by hand: `infra/scripts/in-account.sh <stack> -- aws secretsmanager rotate-secret --secret-id sereno/<stack>/temporal/api-key`.
+3. Apply the stack's secrets. The rotation function runs on creation (`rotate_immediately`) and every 30 days, and writes the workers' key into `sereno/<stack>/temporal/api-key`. In prod this is the same apply as step 1, which runs before the rotator key is loaded, so that first rotation fails.
+4. Rotate by hand once the rotator key is loaded; in prod this is required after step 2, since the rotation at creation failed: `infra/scripts/in-account.sh <stack> -- aws secretsmanager rotate-secret --secret-id sereno/<stack>/temporal/api-key`. Confirm that `sereno/<stack>/temporal/api-key` has an `AWSCURRENT` value (`aws secretsmanager describe-secret`, `VersionIdsToStages`).
 
 Before the rotator key expires, repeat step 2 and load the new value; the rotation function reads it on its next run.
