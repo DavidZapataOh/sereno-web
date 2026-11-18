@@ -16,16 +16,16 @@ use tracing::{Span, field::Empty};
 /// current span.
 #[must_use]
 pub fn span(operation: &'static str, collection: &'static str) -> Span {
-    let summary = format!("{operation} {collection}");
+    // Formatted only when a subscriber records the span.
     tracing::info_span!(
         "db.query",
-        otel.name = summary.as_str(),
+        otel.name = %format_args!("{operation} {collection}"),
         otel.kind = "client",
         otel.status_code = Empty,
         db.system.name = "postgresql",
         db.operation.name = operation,
         db.collection.name = collection,
-        db.query.summary = summary.as_str(),
+        db.query.summary = %format_args!("{operation} {collection}"),
         db.response.status_code = Empty,
         error.type = Empty,
     )
@@ -42,7 +42,7 @@ pub fn record_error(span: &Span, err: &sqlx::Error) {
             span.record("error.type", sqlstate);
         }
         None => {
-            span.record("error.type", safe.kind);
+            span.record("error.type", safe.kind.as_str());
         }
     }
 }
@@ -51,10 +51,64 @@ pub fn record_error(span: &Span, err: &sqlx::Error) {
 /// constraint name of a server error, or the kind of a client-side one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SafeDbError {
-    /// `"database"` for errors the server returned; otherwise the client-side failure.
-    pub kind: &'static str,
+    pub kind: DbErrorKind,
     pub sqlstate: Option<String>,
     pub constraint: Option<String>,
+}
+
+/// Where a query failed: [`DbErrorKind::Database`] when the server returned
+/// the error, otherwise the client-side failure, one per `sqlx::Error` variant.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum DbErrorKind {
+    Database,
+    Configuration,
+    InvalidArgument,
+    Io,
+    Tls,
+    Protocol,
+    RowNotFound,
+    TypeNotFound,
+    ColumnIndexOutOfBounds,
+    ColumnNotFound,
+    ColumnDecode,
+    Encode,
+    Decode,
+    PoolTimedOut,
+    PoolClosed,
+    WorkerCrashed,
+    InvalidSavePointStatement,
+    BeginFailed,
+    /// A variant added to `sqlx::Error` after this list was written.
+    Other,
+}
+
+impl DbErrorKind {
+    /// Low-cardinality name, used as `error.type` when there is no SQLSTATE.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Database => "database",
+            Self::Configuration => "configuration",
+            Self::InvalidArgument => "invalid_argument",
+            Self::Io => "io",
+            Self::Tls => "tls",
+            Self::Protocol => "protocol",
+            Self::RowNotFound => "row_not_found",
+            Self::TypeNotFound => "type_not_found",
+            Self::ColumnIndexOutOfBounds => "column_index_out_of_bounds",
+            Self::ColumnNotFound => "column_not_found",
+            Self::ColumnDecode => "column_decode",
+            Self::Encode => "encode",
+            Self::Decode => "decode",
+            Self::PoolTimedOut => "pool_timed_out",
+            Self::PoolClosed => "pool_closed",
+            Self::WorkerCrashed => "worker_crashed",
+            Self::InvalidSavePointStatement => "invalid_savepoint_statement",
+            Self::BeginFailed => "begin_failed",
+            Self::Other => "other",
+        }
+    }
 }
 
 impl From<&sqlx::Error> for SafeDbError {
@@ -62,49 +116,52 @@ impl From<&sqlx::Error> for SafeDbError {
         if let Some(db) = err.as_database_error() {
             // Never `message()`, `detail` or `table`-scoped text: they quote row values.
             return Self {
-                kind: "database",
+                kind: DbErrorKind::Database,
                 sqlstate: db.code().map(Cow::into_owned),
                 constraint: db.constraint().map(str::to_owned),
             };
         }
         Self {
-            kind: client_kind(err),
+            kind: DbErrorKind::from(err),
             sqlstate: None,
             constraint: None,
         }
     }
 }
 
-/// A fixed name per variant: their payloads (protocol text, decode errors,
+/// Matches on the variant only: the payloads (protocol text, decode errors,
 /// column names) can echo data.
-fn client_kind(err: &sqlx::Error) -> &'static str {
-    match err {
-        sqlx::Error::Configuration(_) => "configuration",
-        sqlx::Error::InvalidArgument(_) => "invalid_argument",
-        sqlx::Error::Io(_) => "io",
-        sqlx::Error::Tls(_) => "tls",
-        sqlx::Error::Protocol(_) => "protocol",
-        sqlx::Error::RowNotFound => "row_not_found",
-        sqlx::Error::TypeNotFound { .. } => "type_not_found",
-        sqlx::Error::ColumnIndexOutOfBounds { .. } => "column_index_out_of_bounds",
-        sqlx::Error::ColumnNotFound(_) => "column_not_found",
-        sqlx::Error::ColumnDecode { .. } => "column_decode",
-        sqlx::Error::Encode(_) => "encode",
-        sqlx::Error::Decode(_) => "decode",
-        sqlx::Error::PoolTimedOut => "pool_timed_out",
-        sqlx::Error::PoolClosed => "pool_closed",
-        sqlx::Error::WorkerCrashed => "worker_crashed",
-        sqlx::Error::InvalidSavePointStatement => "invalid_savepoint_statement",
-        sqlx::Error::BeginFailed => "begin_failed",
-        _ => "other",
+impl From<&sqlx::Error> for DbErrorKind {
+    fn from(err: &sqlx::Error) -> Self {
+        match err {
+            sqlx::Error::Database(_) => Self::Database,
+            sqlx::Error::Configuration(_) => Self::Configuration,
+            sqlx::Error::InvalidArgument(_) => Self::InvalidArgument,
+            sqlx::Error::Io(_) => Self::Io,
+            sqlx::Error::Tls(_) => Self::Tls,
+            sqlx::Error::Protocol(_) => Self::Protocol,
+            sqlx::Error::RowNotFound => Self::RowNotFound,
+            sqlx::Error::TypeNotFound { .. } => Self::TypeNotFound,
+            sqlx::Error::ColumnIndexOutOfBounds { .. } => Self::ColumnIndexOutOfBounds,
+            sqlx::Error::ColumnNotFound(_) => Self::ColumnNotFound,
+            sqlx::Error::ColumnDecode { .. } => Self::ColumnDecode,
+            sqlx::Error::Encode(_) => Self::Encode,
+            sqlx::Error::Decode(_) => Self::Decode,
+            sqlx::Error::PoolTimedOut => Self::PoolTimedOut,
+            sqlx::Error::PoolClosed => Self::PoolClosed,
+            sqlx::Error::WorkerCrashed => Self::WorkerCrashed,
+            sqlx::Error::InvalidSavePointStatement => Self::InvalidSavePointStatement,
+            sqlx::Error::BeginFailed => Self::BeginFailed,
+            _ => Self::Other,
+        }
     }
 }
 
 impl fmt::Display for SafeDbError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("database error")?;
-        if self.kind != "database" {
-            write!(f, " kind={}", self.kind)?;
+        if self.kind != DbErrorKind::Database {
+            write!(f, " kind={}", self.kind.as_str())?;
         }
         if let Some(sqlstate) = &self.sqlstate {
             write!(f, " sqlstate={sqlstate}")?;

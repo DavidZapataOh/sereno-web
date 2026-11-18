@@ -3,6 +3,9 @@ all-features = true
 
 [advisories]
 yanked = "deny"
+ignore = [
+  { id = "RUSTSEC-2026-0440", reason = "astral-tokio-tar is unmaintained with no fix; dev-only via testcontainers, which tars our own files for copy-to-container and reads one file back only on an explicit copy-from-container, never unpacking untrusted archives" },
+]
 
 [licenses]
 allow = ["MIT", "Apache-2.0", "Unicode-3.0", "BSD-3-Clause", "ISC", "Zlib"]

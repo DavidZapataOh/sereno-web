@@ -25,9 +25,11 @@ use url::Url;
 const EXPORT_TIMEOUT: Duration = Duration::from_secs(10);
 const METRIC_EXPORT_INTERVAL: Duration = Duration::from_secs(60);
 const DEFAULT_FILTER: &str = "info,sqlx=warn";
-/// The exporter's own transport must not feed back into telemetry
-/// (<https://github.com/open-telemetry/opentelemetry-rust/issues/2877>).
-const EXPORTER_TRANSPORT: [&str; 3] = ["h2", "hyper", "tonic"];
+/// Targets that never reach telemetry, whatever `RUST_LOG` says: the
+/// exporter's own transport must not feed back into it
+/// (<https://github.com/open-telemetry/opentelemetry-rust/issues/2877>), and
+/// sqlx's statement log (`sqlx::query`) carries the SQL text.
+const ALWAYS_OFF: [&str; 4] = ["h2", "hyper", "tonic", "sqlx::query"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Environment {
@@ -285,15 +287,13 @@ impl TelemetryGuard {
     }
 }
 
-/// `RUST_LOG` when set, `info,sqlx=warn` otherwise; the exporter's transport is always off.
+/// `RUST_LOG` when set, `info,sqlx=warn` otherwise; [`ALWAYS_OFF`] is off in both.
 fn env_filter() -> EnvFilter {
     let filter =
         EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(DEFAULT_FILTER));
-    EXPORTER_TRANSPORT
-        .into_iter()
-        .fold(filter, |filter, target| {
-            filter.add_directive(format!("{target}=off").parse().expect("valid directive"))
-        })
+    ALWAYS_OFF.into_iter().fold(filter, |filter, target| {
+        filter.add_directive(format!("{target}=off").parse().expect("valid directive"))
+    })
 }
 
 #[cfg(test)]

@@ -8,7 +8,7 @@ use opentelemetry_sdk::trace::SpanData;
 use sqlx::{PgPool, postgres::PgPoolOptions};
 use telemetry::{
     Environment, TelemetryConfig,
-    db::{self, SafeDbError},
+    db::{self, DbErrorKind, SafeDbError},
 };
 use testcontainers::{ContainerAsync, ImageExt as _, runners::AsyncRunner as _};
 use testcontainers_modules::postgres::Postgres;
@@ -99,6 +99,7 @@ async fn unique_violation_exposes_only_sqlstate_and_constraint() {
 
     let safe = SafeDbError::from(&err);
 
+    assert_eq!(safe.kind, DbErrorKind::Database);
     assert_eq!(safe.sqlstate.as_deref(), Some("23505"));
     assert_eq!(safe.constraint.as_deref(), Some("t_phone_key"));
     assert_eq!(
@@ -118,6 +119,7 @@ async fn client_errors_keep_only_their_kind() {
 
     let safe = SafeDbError::from(&err);
 
+    assert_eq!(safe.kind, DbErrorKind::RowNotFound);
     assert_eq!(safe.sqlstate, None);
     assert_eq!(safe.constraint, None);
     assert_eq!(safe.to_string(), "database error kind=row_not_found");
@@ -205,4 +207,31 @@ fn record_error_without_sqlstate_uses_client_kind() {
     assert_eq!(str_attr(span, "error.type"), "pool_timed_out".into());
     assert_eq!(attr(span, "db.response.status_code"), None);
     assert_eq!(span.status, Status::error(""));
+}
+
+#[tokio::test]
+async fn sqlx_statement_logs_never_reach_telemetry() {
+    let t = telemetry::init_for_test(config());
+    let (_container, pool) = postgres().await;
+
+    // Longer than sqlx's default slow-statement threshold (1 s), which logs the SQL at WARN.
+    sqlx::query("SELECT pg_sleep(1.1) AS sql_text_marker")
+        .execute(&pool)
+        .instrument(db::span("SELECT", "pg_sleep"))
+        .await
+        .expect("slow select");
+    t.flush();
+
+    let spans = t.spans.get_finished_spans().expect("read spans");
+    let span = span_named(&spans, "SELECT pg_sleep");
+    assert!(
+        span.events.is_empty(),
+        "sqlx events on the span: {:#?}",
+        span.events
+    );
+    let logs = format!("{:?}", t.logs.get_emitted_logs().expect("read logs"));
+    assert!(
+        !logs.contains("sql_text_marker"),
+        "SQL text in logs: {logs}"
+    );
 }
