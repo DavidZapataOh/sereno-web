@@ -13,6 +13,12 @@ resource "temporalcloud_namespace" "this" {
   namespace_lifecycle = {
     enable_delete_protection = local.is_prod
   }
+
+  # Both stacks keep their namespace: staging's outlives its sessions in infra/envs/staging-temporal.
+  # Removing one on purpose is a reviewed change that drops this line first (infra/README.md).
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 # Namespace-scoped service accounts get only an implicit Read account role and can never reach another namespace.
@@ -36,5 +42,10 @@ resource "temporalcloud_service_account" "rotator" {
   namespace_scoped_access = {
     namespace_id = temporalcloud_namespace.this.id
     permission   = "admin"
+  }
+
+  # The rotator's API key, loaded by hand into Secrets Manager, is bound to this account.
+  lifecycle {
+    prevent_destroy = true
   }
 }

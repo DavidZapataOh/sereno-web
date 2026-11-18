@@ -82,33 +82,47 @@ Set each secret from a file, never from the command line: `gh secret set NAME < 
 `envs/prod` and `envs/staging` call `modules/platform`, which composes every module and writes the contract other code reads, under `/sereno/<stack>/` in SSM Parameter Store. Each keeps its state at `<env>.tfstate` in the account's state bucket and reads `bootstrap`'s outputs (artifacts bucket, rotator secret) from its state.
 
 - `prod` has `enabled = false` until real users need it. Disabled, it creates only what costs nothing and serves the other stacks: the Sentry projects every stack reports to, and the Vercel `API_ORIGIN` of preview deployments (`https://api.staging.sereno.finance`). Enabled, it also sets the production `API_ORIGIN`, runs GuardDuty, CloudTrail and Access Analyzer, and emails `accounts@sereno.finance` when the database runs low on memory (confirm the subscription from the first email).
-- `staging` is created and destroyed per session. Its Temporal namespace and service accounts live in `envs/staging-temporal`, which no session destroys, so the rotator key loaded by hand stays valid.
+- `staging` is created and destroyed per session. Its Temporal namespace and service accounts live in `envs/staging-temporal`, which no session destroys, so the rotator key loaded by hand stays valid. The namespace and the rotator account carry `prevent_destroy` (in `modules/temporal`, so prod's too): to remove one on purpose, a reviewed change first deletes that `lifecycle` block, then `terraform destroy` runs, and the block comes back in the same change.
 
 First run in a fresh pair of accounts, after `bootstrap`:
 
 1. Apply `envs/staging-temporal`, then load the staging rotator key ("Temporal rotator key and first rotation" below).
-2. Apply `envs/prod` (disabled) and store its DSNs for staging: `terraform -chdir=infra/envs/prod output -json sentry_dsns > dsns.json && gh variable set SENTRY_DSNS_JSON < dsns.json`.
+2. Apply `envs/prod` (disabled) and store its DSNs for staging:
+
+   ```sh
+   dsns="$(mktemp)"
+   terraform -chdir=infra/envs/prod output -json sentry_dsns >"$dsns" && gh variable set SENTRY_DSNS_JSON <"$dsns"
+   rm -f "$dsns"
+   ```
+
 3. Build the rotation function: `infra/scripts/build-lambda.sh secret-rotation`.
 4. Plan and apply `envs/staging`.
 
-Locally, with the provider tokens read from files into the environment (never on the command line):
+Locally, the provider tokens go from their files into the environment of a single command, never into the shell, the history or an argument. Ids are not secrets:
 
 ```sh
 export AWS_PROFILE=sereno
-export CLOUDFLARE_API_TOKEN=… TEMPORAL_CLOUD_API_KEY=… SENTRY_AUTH_TOKEN=… VERCEL_API_TOKEN=…
 export TF_VAR_assume_role_arn=arn:aws:iam::<account_id>:role/OrganizationAccountAccessRole
-export TF_VAR_cloudflare_zone_id=…
-export TF_VAR_vercel_team_id=… TF_VAR_vercel_project_id=…   # prod
-export TF_VAR_sentry_dsns="$(cat dsns.json)"                 # staging
+export TF_VAR_cloudflare_zone_id="$(cat ~/.config/sereno/cloudflare-zone-id)"
+export TF_VAR_vercel_team_id="$(cat ~/.config/sereno/vercel-team-id)"         # prod
+export TF_VAR_vercel_project_id="$(cat ~/.config/sereno/vercel-project-id)"   # prod
+export TF_VAR_sentry_dsns="$(gh variable get SENTRY_DSNS_JSON)"               # staging
 
-terraform -chdir=infra/envs/<env> init -reconfigure -backend-config=<env>.s3.tfbackend
-terraform -chdir=infra/envs/<env> plan -out=tfplan
-terraform -chdir=infra/envs/<env> show -json tfplan > plan.json
-infra/scripts/guard-destructive.sh plan.json
-terraform -chdir=infra/envs/<env> apply tfplan
+tf() {
+  CLOUDFLARE_API_TOKEN="$(cat ~/.config/sereno/cloudflare-api-token)" \
+  TEMPORAL_CLOUD_API_KEY="$(cat ~/.config/sereno/temporal-admin-api-key)" \
+  SENTRY_AUTH_TOKEN="$(cat ~/.config/sereno/sentry-auth-token)" \
+  VERCEL_API_TOKEN="$(cat ~/.config/sereno/vercel-api-token)" \
+  terraform -chdir=infra/envs/<env> "$@"
+}
+
+tf init -reconfigure -backend-config=<env>.s3.tfbackend
+tf plan -out=tfplan
+tf show -json tfplan | infra/scripts/guard-destructive.sh -
+tf apply tfplan
 ```
 
-`guard-destructive.sh` exits 1 and lists the addresses when the plan deletes or replaces a database, KMS key or replica, DynamoDB table, S3 bucket, Elastic IP or Temporal namespace. Run it before every prod apply and stop when it fails: changing such a resource on purpose is a reviewed migration, not a routine apply.
+`guard-destructive.sh` (a plan file, or `-` for stdin) exits 1 and lists the addresses when the plan deletes or replaces a database, KMS key or replica, DynamoDB table, S3 bucket, Elastic IP, Secrets Manager secret, Sentry project, or Temporal namespace or service account; it also fails on input that is not a plan. Run it before every prod apply and stop when it fails: changing such a resource on purpose is a reviewed migration, not a routine apply.
 
 ## Manual secrets
 

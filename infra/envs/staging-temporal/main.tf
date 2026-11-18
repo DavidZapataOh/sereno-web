@@ -1,5 +1,6 @@
 # Staging's namespace and service accounts outlive its sessions: the rotator's API key is created by hand once
-# (infra/README.md), and every session's stack reads this state. Never destroyed with the staging stack.
+# (infra/README.md), and every session's stack reads this state. The module sets prevent_destroy on the namespace
+# and the rotator account, so `terraform destroy` here fails until a reviewed change removes it.
 provider "temporalcloud" {}
 
 module "temporal" {

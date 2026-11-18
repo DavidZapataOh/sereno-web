@@ -25,6 +25,12 @@ run() {
   status=$?
 }
 
+# run_stdin <file>: the plan on stdin, as in `terraform show -json tfplan | guard-destructive.sh -`.
+run_stdin() {
+  out="$(bash "$script" - <"$1" 2>&1)"
+  status=$?
+}
+
 expect_status() {
   if [ "$status" -eq "$1" ]; then report ok; else report no "$2: expected exit $1, got $status ($out)"; fi
 }
@@ -61,7 +67,8 @@ esac
 run "$fixtures/plan-safe.json"
 expect_status 0 "updates, replacements of unguarded types and data reads"
 
-for type in aws_db_instance aws_kms_key aws_kms_replica_key aws_dynamodb_table aws_s3_bucket aws_eip temporalcloud_namespace; do
+for type in aws_db_instance aws_kms_key aws_kms_replica_key aws_dynamodb_table aws_s3_bucket aws_eip \
+  aws_secretsmanager_secret sentry_project temporalcloud_namespace temporalcloud_service_account; do
   for actions in '["delete"]' '["delete","create"]' '["create","delete"]'; do
     plan "$type" "$actions"
     run "$work/plan.json"
@@ -72,6 +79,32 @@ for type in aws_db_instance aws_kms_key aws_kms_replica_key aws_dynamodb_table a
   run "$work/plan.json"
   expect_status 0 "$type update"
 done
+
+# A removed block with destroy = false leaves the object in place.
+plan aws_db_instance '["forget"]'
+run "$work/plan.json"
+expect_status 0 "forget"
+
+# A deposed object left by a failed create_before_destroy is deleted on the next apply.
+jq '.resource_changes[0].deposed = "a1b2c3d4"' "$fixtures/plan-safe.json" >"$work/deposed.json"
+jq '.resource_changes[0].change.actions = ["delete"]' "$work/deposed.json" >"$work/plan.json"
+run "$work/plan.json"
+expect_status 1 "deposed database"
+expect_output 'module.platform.module.database[0].aws_db_instance.this (deposed a1b2c3d4)' "deposed database"
+
+run_stdin "$fixtures/plan-replace-db.json"
+expect_status 1 "database replacement on stdin"
+expect_output 'module.platform.module.database[0].aws_db_instance.this' "database replacement on stdin"
+
+run_stdin "$fixtures/plan-safe.json"
+expect_status 0 "safe plan on stdin"
+
+run_stdin /dev/null
+if [ "$status" -ne 0 ]; then report ok; else report no "empty stdin must fail"; fi
+
+printf '{}' >"$work/plan.json"
+run_stdin "$work/plan.json"
+if [ "$status" -ne 0 ]; then report ok; else report no "JSON that is not a plan must fail"; fi
 
 jq -n '{format_version: "1.2"}' >"$work/plan.json"
 run "$work/plan.json"
@@ -86,6 +119,9 @@ if [ "$status" -ne 0 ]; then report ok; else report no "an unreadable plan must 
 
 run
 expect_status 2 "without arguments"
+
+run ""
+expect_status 2 "empty argument"
 
 echo "$passed passed"
 [ "$failed" -eq 0 ]
