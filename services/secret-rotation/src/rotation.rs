@@ -169,10 +169,21 @@ pub fn finish_plan<'a>(versions: &'a HashMap<String, Vec<String>>, token: &str) 
 }
 
 /// Versions no stage points to any more: not `AWSCURRENT`, not `AWSPREVIOUS`, and not the
-/// version this rotation creates. Secrets Manager keeps up to 100 of them.
-pub fn stale_versions<'a>(versions: &'a [SecretVersionsListEntry], token: &str) -> Vec<&'a str> {
+/// version this rotation creates. A version created more than `KEY_LIFETIME` ago is left out:
+/// its key was created before it and has expired, so it needs no request.
+pub fn stale_versions<'a>(
+    versions: &'a [SecretVersionsListEntry],
+    token: &str,
+    now: OffsetDateTime,
+) -> Vec<&'a str> {
+    let oldest = (now - KEY_LIFETIME).unix_timestamp();
     versions
         .iter()
+        .filter(|version| {
+            version
+                .created_date()
+                .is_none_or(|created| created.secs() > oldest)
+        })
         .filter(|version| {
             !version
                 .version_stages()
@@ -342,7 +353,7 @@ impl Rotator {
             versions.extend_from_slice(page.versions());
         }
         let mut stored = Vec::new();
-        for version in stale_versions(&versions, token) {
+        for version in stale_versions(&versions, token, OffsetDateTime::now_utc()) {
             if let Some(key_id) = self.stored_key_id(secret_id, version).await? {
                 stored.push(key_id);
             }
@@ -650,14 +661,28 @@ mod tests {
         assert!(!error.to_string().contains(TOKEN));
     }
 
-    fn version(id: &str, stages: &[&str]) -> SecretVersionsListEntry {
+    const NOW: OffsetDateTime = datetime!(2026-11-18 12:00 UTC);
+
+    fn version_created(
+        id: &str,
+        stages: &[&str],
+        created: OffsetDateTime,
+    ) -> SecretVersionsListEntry {
         stages
             .iter()
             .fold(
-                SecretVersionsListEntry::builder().version_id(id),
+                SecretVersionsListEntry::builder()
+                    .version_id(id)
+                    .created_date(aws_sdk_secretsmanager::primitives::DateTime::from_secs(
+                        created.unix_timestamp(),
+                    )),
                 |entry, stage| entry.version_stages(*stage),
             )
             .build()
+    }
+
+    fn version(id: &str, stages: &[&str]) -> SecretVersionsListEntry {
+        version_created(id, stages, NOW - time::Duration::days(1))
     }
 
     #[test]
@@ -669,13 +694,13 @@ mod tests {
             version("v4", &["AWSPENDING"]),
             version("v5", &[]),
         ];
-        assert_eq!(stale_versions(&listed, "v4"), ["v3", "v5"]);
+        assert_eq!(stale_versions(&listed, "v4", NOW), ["v3", "v5"]);
     }
 
     #[test]
     fn first_rotation_has_no_stale_version() {
         let listed = [version("v1", &["AWSPENDING"])];
-        assert_eq!(stale_versions(&listed, "v1"), Vec::<&str>::new());
+        assert_eq!(stale_versions(&listed, "v1", NOW), Vec::<&str>::new());
     }
 
     #[test]
@@ -685,7 +710,17 @@ mod tests {
             version("v1", &["AWSPREVIOUS", "custom"]),
             version("v3", &["custom"]),
         ];
-        assert_eq!(stale_versions(&listed, "v4"), ["v3"]);
+        assert_eq!(stale_versions(&listed, "v4", NOW), ["v3"]);
+    }
+
+    #[test]
+    fn versions_older_than_a_key_lifetime_hold_only_expired_keys() {
+        let listed = [
+            version_created("v1", &[], NOW - time::Duration::days(76)),
+            version_created("v2", &[], NOW - time::Duration::days(74)),
+            SecretVersionsListEntry::builder().version_id("v3").build(),
+        ];
+        assert_eq!(stale_versions(&listed, "v4", NOW), ["v2", "v3"]);
     }
 
     #[test]
