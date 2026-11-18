@@ -53,10 +53,11 @@ fi
   printf 'Authorization: Bearer %s\n' "$key" >"$work/header"
 )
 
-# temporal <method> <url>: the HTTP status; the body is left in $work/body.
+# temporal <method> <url>: the HTTP status, 000 when no answer came within the limits; the body is left
+# in $work/body. curl writes the status even when it fails, so its exit code adds nothing.
 temporal() {
-  curl -sS -X "$1" -o "$work/body" -w '%{http_code}' -H @"$work/header" \
-    -H "temporal-cloud-api-version: $api_version" "$2" || echo 000
+  curl -sS --connect-timeout 10 --max-time 30 -X "$1" -o "$work/body" -w '%{http_code}' \
+    -H @"$work/header" -H "temporal-cloud-api-version: $api_version" "$2" || true
 }
 
 left=0
@@ -81,7 +82,11 @@ for id in "${ids[@]}"; do
       404) echo "gone $id" && continue ;;
     esac
   fi
-  echo "failed $id (HTTP $status)"
+  if [ "$status" = 000 ]; then
+    echo "failed $id (no answer from Temporal Cloud)"
+  else
+    echo "failed $id (HTTP $status)"
+  fi
   left=$((left + 1))
 done
 [ "$left" -eq 0 ]

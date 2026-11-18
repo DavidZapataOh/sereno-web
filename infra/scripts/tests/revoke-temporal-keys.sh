@@ -46,12 +46,14 @@ esac
 FAKE
 cat >"$work/bin/curl" <<'FAKE'
 #!/usr/bin/env bash
-method=GET body="" header="" url=""
+method=GET body="" header="" url="" connect="" max=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -X) method="$2" && shift 2 ;;
     -o) body="$2" && shift 2 ;;
     -w) shift 2 ;;
+    --connect-timeout) connect="$2" && shift 2 ;;
+    --max-time) max="$2" && shift 2 ;;
     -H)
       [[ "$2" != @* ]] || header="${2#@}"
       printf 'header %s\n' "$2" >>"$FAKE_CURL_LOG"
@@ -62,6 +64,13 @@ while [ $# -gt 0 ]; do
   esac
 done
 printf '%s %s\n' "$method" "$url" >>"$FAKE_CURL_LOG"
+# An endpoint that never answers: curl gives up at its limits (exit 28, status 000); without them it hangs.
+if [ -n "${FAKE_STALL:-}" ]; then
+  [ -n "$connect" ] && [ -n "$max" ] && [ "$max" -le 30 ] || sleep 10
+  echo "curl: (28) Operation timed out after ${max:-?} milliseconds" >&2
+  printf 000
+  exit 28
+fi
 [ "$(cat "$header")" = "Authorization: Bearer $FAKE_ROTATOR_KEY" ] || { echo 401; exit 0; }
 path="${url%%\?*}"
 id="${path##*/}"
@@ -211,6 +220,17 @@ stored v1 '../namespaces'
 run "$secret" "$FAKE_ROTATOR_SECRET"
 expect 1 "failed ../namespaces (not a key id)" "a key id that would change the path"
 check "no request for a malformed id" test ! -s "$FAKE_CURL_LOG"
+
+# A Temporal Cloud that never answers: each request gives up within its limits and names the key left.
+reset
+versions v1=AWSPREVIOUS v2=AWSCURRENT
+stored v1 k1 && stored v2 k2
+key k1 && key k2
+started=$SECONDS
+FAKE_STALL=1 run "$secret" "$FAKE_ROTATOR_SECRET"
+expect 1 "failed k1 (no answer from Temporal Cloud)
+failed k2 (no answer from Temporal Cloud)" "an endpoint that stalls"
+check "a stalled endpoint is given up on, not waited for" test $((SECONDS - started)) -lt 5
 
 reset
 versions v1=AWSCURRENT
