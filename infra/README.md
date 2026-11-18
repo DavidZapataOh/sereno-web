@@ -8,6 +8,7 @@ Terraform for Sereno's AWS accounts. Region `us-east-1`; Terraform `1.17.1`.
 | `bootstrap` | management, staging, prod | the founder, `AWS_PROFILE=sereno` |
 | `envs/staging-temporal` | staging | the founder, once before the first staging session |
 | `envs/prod`, `envs/staging` | prod, staging | the founder, `AWS_PROFILE=sereno` |
+| `envs/observability` | Grafana Cloud (state in management) | the founder |
 
 ## Preconditions
 
@@ -74,8 +75,9 @@ Repository secrets:
 | `CLOUDFLARE_API_TOKEN` | Cloudflare token that edits DNS of `sereno.finance` only |
 | `GRAFANA_OTLP_TOKEN` | Grafana Cloud access policy token the staging Collector exports with |
 | `OTLP_BEARER_TOKEN_STAGING` | Bearer token of staging's traces endpoint; the same value as the Vercel preview's `OTEL_EXPORTER_OTLP_HEADERS` |
+| `GRAFANA_SM_ACCESS_TOKEN` | Synthetic Monitoring access token; staging sessions switch their API check with it |
 
-Repository variables: `AWS_ACCOUNT_ID_STAGING`, `AWS_ACCOUNT_ID_PROD`, `SENTRY_DSNS_JSON`, `CLOUDFLARE_ZONE_ID`, `VERCEL_TEAM_ID`, `VERCEL_PROJECT_ID`, and `PROD_ENABLE_APPROVED` once prod is enabled (below).
+Repository variables: `AWS_ACCOUNT_ID_STAGING`, `AWS_ACCOUNT_ID_PROD`, `SENTRY_DSNS_JSON`, `CLOUDFLARE_ZONE_ID`, `VERCEL_TEAM_ID`, `VERCEL_PROJECT_ID`, `GRAFANA_SM_URL` (the Synthetic Monitoring API of the stack's region), and `PROD_ENABLE_APPROVED` once prod is enabled (below).
 
 Set each secret from a file, never from the command line: `gh secret set NAME < file`.
 
@@ -151,6 +153,34 @@ rm "$ledger"
 The latest API release is the newest `s3://sereno-artifacts-<account_id>/releases/api/<version>/api`, with its SHA-256 in `api.sha256` beside it (the two files `infra/host/build-release.sh api` writes). Caddy's certificates live under `caddy/` in the same bucket; a new staging host restores them before Caddy starts, so sessions do not ask Let's Encrypt again.
 
 `guard-destructive.sh` (a plan file, or `-` for stdin) exits 1 and lists the addresses when the plan deletes or replaces a database, KMS key or replica, DynamoDB table, S3 bucket, Elastic IP, Secrets Manager secret, Sentry project, or Temporal namespace or service account; it also fails on input that is not a plan. Run it before every prod apply and stop when it fails: changing such a resource on purpose is a reviewed migration, not a routine apply.
+
+## Observability
+
+`envs/observability` holds the Grafana Cloud objects of both environments in the stack they share: per environment (`modules/observability`, one folder each) the six SLOs, the `slo-extra` alert rules and the API's synthetic check; once for the stack the IRM escalation chains and integrations, their contact points (`founder-page`, `founder-notify`) and the notification policy tree. It has no AWS resources and keeps its state at `observability.tfstate` in the management account's bucket, which only the founder reads: the IRM integration URLs in it accept alerts from whoever holds them. It outlives staging's sessions, so SLO history does too.
+
+- prod follows `enabled` in `envs/prod/terraform.tfvars`: disabled, its SLOs exist without alert rules, `slo-extra` is paused and there is no probe; enabled, it is probed and pages.
+- staging's check exists disabled. `staging.yml` switches it on once the API answers and off before the destroy (`infra/scripts/synthetic-check.sh`), so the probes run only during sessions. Staging alerts always go to `founder-notify`.
+- `github-web-rollback`, the contact point that asks `sereno-web` to roll back when the web's SLO burns fast in prod, holds a GitHub token, so a script creates it outside Terraform; run it before the first apply, and again to rotate the token. The token is a fine-grained PAT with `Contents: write` on `sereno-web` only:
+
+  ```sh
+  GRAFANA_URL=https://shorthaddock1971.grafana.net GRAFANA_AUTH="$(cat ~/.config/sereno/grafana-terraform-token)" \
+    infra/scripts/grafana-rollback-contact-point.sh <~/.config/sereno/github-rollback-token
+  ```
+
+Plan and apply locally, with the tokens in the command's environment only:
+
+```sh
+export AWS_PROFILE=sereno
+tf() {
+  GRAFANA_AUTH="$(cat ~/.config/sereno/grafana-terraform-token)" \
+  GRAFANA_SM_URL="$(cat ~/.config/sereno/grafana-sm-url)" \
+  GRAFANA_SM_ACCESS_TOKEN="$(cat ~/.config/sereno/grafana-sm-token)" \
+  terraform -chdir=infra/envs/observability "$@"
+}
+tf init -reconfigure -backend-config=bucket=sereno-tfstate-<management_account_id>
+tf plan -out=tfplan
+tf apply tfplan
+```
 
 ## Manual secrets
 

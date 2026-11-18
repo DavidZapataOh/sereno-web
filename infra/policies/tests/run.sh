@@ -37,9 +37,9 @@ expect() {
 }
 
 expect "secrets in state are rejected" CKV_SERENO_1 1 \
-  "aws_secretsmanager_secret_version.binary aws_secretsmanager_secret_version.string random_password.db temporalcloud_apikey.worker tls_private_key.host" \
+  "aws_secretsmanager_secret_version.binary aws_secretsmanager_secret_version.string grafana_connections_metrics_endpoint_scrape_job.temporal grafana_contact_point.webhook random_password.db temporalcloud_apikey.worker tls_private_key.host" \
   -d "$fixtures/violation"
-expect "write-only secret versions pass" CKV_SERENO_1 0 "" -d "$fixtures/clean"
+expect "write-only secret versions and credential-free contact points pass" CKV_SERENO_1 0 "" -d "$fixtures/clean"
 expect "extra network rules are rejected" CKV_SERENO_2 1 \
   "aws_default_security_group.this aws_security_group.host aws_security_group_rule.legacy aws_vpc_security_group_egress_rule.host_ssh aws_vpc_security_group_ingress_rule.host_http" \
   -d "$fixtures/network-violation"

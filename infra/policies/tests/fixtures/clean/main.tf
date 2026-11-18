@@ -7,6 +7,10 @@ terraform {
       source  = "hashicorp/aws"
       version = "6.71.0"
     }
+    grafana = {
+      source  = "grafana/grafana"
+      version = "4.53.0"
+    }
   }
 }
 
@@ -28,4 +32,13 @@ resource "aws_secretsmanager_secret_version" "write_only" {
   secret_id                = aws_secretsmanager_secret.this.id
   secret_string_wo         = var.value
   secret_string_wo_version = 1
+}
+
+# A contact point whose endpoint needs no credential.
+resource "grafana_contact_point" "irm" {
+  name = "fixture"
+
+  oncall {
+    url = "https://example.com/integrations/v1/grafana_alerting/fixture/"
+  }
 }

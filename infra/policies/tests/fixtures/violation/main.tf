@@ -19,6 +19,10 @@ terraform {
       source  = "hashicorp/tls"
       version = "4.1.0"
     }
+    grafana = {
+      source  = "grafana/grafana"
+      version = "4.53.0"
+    }
   }
 }
 
@@ -59,4 +63,23 @@ resource "random_password" "db" {
 
 resource "tls_private_key" "host" {
   algorithm = "ED25519"
+}
+
+resource "grafana_contact_point" "webhook" {
+  name = "fixture"
+
+  webhook {
+    url                       = "https://example.com/hook"
+    authorization_scheme      = "Bearer"
+    authorization_credentials = var.value
+  }
+}
+
+resource "grafana_connections_metrics_endpoint_scrape_job" "temporal" {
+  stack_id                    = "1"
+  name                        = "fixture"
+  enabled                     = true
+  authentication_method       = "bearer"
+  authentication_bearer_token = var.value
+  url                         = "https://example.com/metrics"
 }
