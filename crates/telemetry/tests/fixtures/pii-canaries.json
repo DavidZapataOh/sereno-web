@@ -6,9 +6,10 @@
     "masks": "Apply masks in order to every string value. Patterns use only constructs shared by Go RE2, Rust regex and JavaScript (no lookaround, ASCII classes written out). '$1'/'$2' in a replacement restore the boundary characters a pattern consumes. Apply each mask until the text stops changing: a match consumes at most one boundary character per side, so two passes always suffice.",
     "ids": "Hex ids, UUIDs and RFC 3339 timestamps are never masked; the only exception is an id made of digits alone (a 16-hex span id that happens to be all digits), which is indistinguishable from a 16-digit account number.",
     "numbers": "A JSON number whose integer part has at least numeric_min_digits digits (|n| >= 100000) is replaced by the string numeric_replacement.",
-    "shapes": "Digit masks catch: numbers of 6+ digits with single space/dot/comma separators, an optional sign and an optional '-d' check digit or '-' and another 6+ digit number; digit groups (50.000, 1,250,000); dashed and parenthesized phones with optional +57/57 (300-1234567, (601) 234-5678, +57-300-123-4567); dashed accounts (12-345678-90); 4x4 card/account groups; 6-11 digits glued to the labels CC, NIT, TI, CE, ID, REF in any case with an optional . : # - separator (the label is kept); and a Colombian mobile glued to letters (3001234567ext). None of these shapes occurs in a hex id, a UUID (8-4-4-4-12) or an RFC 3339 timestamp.",
+    "shapes": "Digit masks catch: numbers of 6+ digits with single space/dot/comma separators, an optional sign and an optional '-d' check digit or '-' and another 6+ digit number; digit groups (50.000, 1,250,000); dashed and parenthesized phones with optional +57/57 (300-1234567, (601) 234-5678, +57-300-123-4567); dashed accounts (12-345678-90); 4x4 card/account groups; 6+ digits glued to a letter word that holds at least one non-hex letter (g-z, G-Z) with an optional . : # - separator, such as CEL3001234567, Cuenta123456789, NIT900123456, ref-1020304050 (the word is kept); 6-11 digits glued to CC or CE, the labels made of hex letters only; and a Colombian mobile glued to letters (3001234567ext). None of these shapes occurs in a hex id, a UUID (8-4-4-4-12) or an RFC 3339 timestamp.",
     "ipv6": "IPv6: the full 8-group form, a compressed form with 3 or more colons, or a compressed 'a::b' form where a group holds a digit; Rust paths such as Face::Add stay.",
-    "canaries": "Every canary must vanish when embedded in free text and when stored under a forbidden key; key_only_canaries only under a forbidden key."
+    "canaries": "Every canary must vanish when embedded in free text and when stored under a forbidden key; key_only_canaries only under a forbidden key.",
+    "letters": "Character classes are ASCII and written out. A non-ASCII letter (ñ, é) counts as a boundary, so digits after an accented word are still masked (café1234567). Hex ids hold only 0-9a-fA-F, so they never form a letter word with a non-hex letter."
   },
   "forbidden_key_patterns": [
     "(^|[._])(phone|email|document_number|amount|message_text|account_number|e_mail|account_no|ip_address|celular|telefono|correo|cedula|documento|nit|saldo|monto|msisdn)(_number|_address|_addr)?$",
@@ -36,7 +37,11 @@
       "replacement": "$1<ip>$2"
     },
     {
-      "pattern": "(^|[^0-9A-Za-z_.:-])((?:[Cc][Cc]|[Nn][Ii][Tt]|[Tt][Ii]|[Cc][Ee]|[Ii][Dd]|[Rr][Ee][Ff])[.:#-]?)[0-9](?:\\.?[0-9]){5,10}(?:-[0-9])?($|[^0-9A-Za-z_-])",
+      "pattern": "(^|[^0-9A-Za-z_.:-])((?:[Cc][Cc]|[Cc][Ee])[.:#-]?)[0-9](?:\\.?[0-9]){5,10}(?:-[0-9])?($|[^0-9A-Za-z_-])",
+      "replacement": "$1$2<number>$3"
+    },
+    {
+      "pattern": "(^|[^0-9A-Za-z_.:-])([A-Za-z]*[G-Zg-z][A-Za-z]*[.:#-]?)[0-9](?:\\.?[0-9]){5,}(?:-[0-9])?($|[^0-9A-Za-z_-])",
       "replacement": "$1$2<number>$3"
     },
     {
@@ -170,7 +175,13 @@
     "CE123456",
     "ID12345678",
     "ref-1020304050",
-    "3001234567ext"
+    "3001234567ext",
+    "CEL3001234567",
+    "tel3001234567",
+    "Cuenta123456789",
+    "doc1020304050",
+    "Cédula1020304050",
+    "café1234567"
   ],
   "key_only_canaries": [
     "HBgMNTczMDAxMjM0NTY3",
@@ -317,6 +328,10 @@
     {
       "input": "pago $-1.250.000",
       "masked": "pago <amount>"
+    },
+    {
+      "input": "llamar al CEL3001234567 o tel3001234567, Cuenta123456789",
+      "masked": "llamar al CEL<number> o tel<number>, Cuenta<number>"
     }
   ],
   "unchanged": [
@@ -339,6 +354,9 @@
     "Face::Add::new",
     "ce67319986641222",
     "446927e8-4dd4-0664-423f-cc9649531480",
-    "0706c20e-b393-8525-1db2-3320948144eb"
+    "0706c20e-b393-8525-1db2-3320948144eb",
+    "4BF92F3577B34DA6A3CE929D0E0E4736",
+    "deadbeef1234567890",
+    "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   ]
 }

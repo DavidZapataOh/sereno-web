@@ -52,8 +52,9 @@ const SEMCONV_FORBIDDEN_KEYS: &str = r"^(user\.(email|full_name|name)|enduser\.i
 
 /// Free-text masks, applied in order: emails, WhatsApp message ids (their
 /// base64 embeds the phone), currency amounts, IPv6 (Rust paths such as
-/// `Face::Add` excluded) and IPv4 addresses, numbers glued to id labels
-/// (`CC1020304050`) or to letters (`3001234567ext`), dashed and
+/// `Face::Add` excluded) and IPv4 addresses, numbers glued after a word
+/// with a non-hex letter (`CEL3001234567`, `Cuenta123456789`) or after the
+/// hex-letter labels CC and CE, a mobile glued to letters (`3001234567ext`), dashed and
 /// parenthesized phones, numbers of six or more digits with an optional sign
 /// and check digit, digit groups (`50.000`, `1,250,000`), dashed accounts and
 /// 4×4 card numbers. The Collector and the web app mask with the same list,
@@ -63,7 +64,7 @@ const SEMCONV_FORBIDDEN_KEYS: &str = r"^(user\.(email|full_name|name)|enduser\.i
 /// on each side, which must not be a letter, digit or id punctuation, and put
 /// it back through `$1`/`$2`/`$3`; no shape they accept occurs in a hex id, a
 /// UUID or an RFC 3339 timestamp.
-const MASKS: [(&str, &str); 12] = [
+const MASKS: [(&str, &str); 13] = [
     (r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", "<email>"),
     (r"wamid\.[A-Za-z0-9+/=_-]+", "<wamid>"),
     (r"(?:\$|COP) ?-?[0-9](?:[0-9.,]*[0-9])?", "<amount>"),
@@ -76,7 +77,11 @@ const MASKS: [(&str, &str); 12] = [
         "$1<ip>$2",
     ),
     (
-        r"(^|[^0-9A-Za-z_.:-])((?:[Cc][Cc]|[Nn][Ii][Tt]|[Tt][Ii]|[Cc][Ee]|[Ii][Dd]|[Rr][Ee][Ff])[.:#-]?)[0-9](?:\.?[0-9]){5,10}(?:-[0-9])?($|[^0-9A-Za-z_-])",
+        r"(^|[^0-9A-Za-z_.:-])((?:[Cc][Cc]|[Cc][Ee])[.:#-]?)[0-9](?:\.?[0-9]){5,10}(?:-[0-9])?($|[^0-9A-Za-z_-])",
+        "$1$2<number>$3",
+    ),
+    (
+        r"(^|[^0-9A-Za-z_.:-])([A-Za-z]*[G-Zg-z][A-Za-z]*[.:#-]?)[0-9](?:\.?[0-9]){5,}(?:-[0-9])?($|[^0-9A-Za-z_-])",
         "$1$2<number>$3",
     ),
     (
@@ -111,7 +116,7 @@ const NUMERIC_REPLACEMENT: &str = "<number>";
 /// Values under these keys are hashes and ids by design and keep their value.
 const KEPT_VALUES_PREFIX: &str = "sereno.";
 
-static MASK_REGEXES: LazyLock<[(Regex, &str); 12]> = LazyLock::new(|| {
+static MASK_REGEXES: LazyLock<[(Regex, &str); 13]> = LazyLock::new(|| {
     MASKS.map(|(pattern, replacement)| {
         (
             Regex::new(pattern).expect("valid mask pattern"),
@@ -480,6 +485,10 @@ mod tests {
                 format!("cc.{id}"),
                 format!("NIT{id}"),
                 format!("ref-{id}"),
+                format!("CEL{mobile}"),
+                format!("tel{mobile}"),
+                format!("Cuenta{id}"),
+                format!("Cédula{id}"),
             ];
             let shape = &shapes[usize::try_from(ids.number(shapes.len() as u64)).expect("index")];
             let before = [
