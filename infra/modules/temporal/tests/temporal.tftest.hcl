@@ -91,7 +91,7 @@ run "service_account_least_privilege" {
       && temporalcloud_service_account.worker.namespace_scoped_access.namespace_id == temporalcloud_namespace.this.id
       && temporalcloud_service_account.worker.namespace_scoped_access.permission == "write"
     )
-    error_message = "The workers' service account is scoped to this namespace only, with write permission and no account role."
+    error_message = "The workers' service account is scoped to this namespace only, with write permission, no explicit account role and no other namespace access."
   }
 
   assert {
