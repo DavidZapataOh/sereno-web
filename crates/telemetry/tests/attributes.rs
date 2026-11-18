@@ -29,7 +29,8 @@ fn user_hash_is_stable_keyed_and_not_the_id() {
 
 #[test]
 fn user_hash_matches_hmac_sha256_reference_vector() {
-    // HMAC-SHA256(key = 32 x 0x01, msg = the 16 UUID bytes), computed with openssl.
+    // HMAC-SHA256(key = 32 x 0x01, msg = b"sereno/user-id\0" + the 16 UUID bytes),
+    // computed with openssl and with Python's hmac.
     let hash = UserHasher::new(key(1)).hash(user_id());
     assert_eq!(hash, include_str!("fixtures/user-hash-vector.txt").trim());
 }
@@ -85,10 +86,21 @@ fn provider_id_hash_is_stable_keyed_and_not_the_id() {
     assert_eq!(a.hash_provider_id(id), a.hash_provider_id(id));
     assert_ne!(a.hash_provider_id(id), b.hash_provider_id(id));
     assert_ne!(a.hash_provider_id(id), a.hash_provider_id("wamid.other"));
-    // Reference: Python `hmac.new(bytes([1] * 32), id.encode(), hashlib.sha256).hexdigest()`.
+    // Reference: Python `hmac.new(bytes([1] * 32), b"sereno/provider-message-id\0" + id.encode(),
+    // hashlib.sha256).hexdigest()`.
     assert_eq!(
         a.hash_provider_id(id),
-        "ed27acb0b857f1cff18b20219c4c45c936456a7781b9feeb32da9595c572ad91"
+        "78780a4b21b00458d813cd918e2de014052bdc89436189eda699bb41fb170eb9"
     );
     assert!(!a.hash_provider_id(id).contains("HBgM"));
+}
+
+#[test]
+fn user_and_provider_hashes_are_domain_separated() {
+    let bytes = *b"0123456789abcdef";
+    let hasher = UserHasher::new(key(1));
+    assert_ne!(
+        hasher.hash(UserId::new(Uuid::from_bytes(bytes))),
+        hasher.hash_provider_id("0123456789abcdef")
+    );
 }
