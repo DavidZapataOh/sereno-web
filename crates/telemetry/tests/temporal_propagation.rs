@@ -61,9 +61,6 @@ const TRACE_ID: &str = "4bf92f3577b34da6a3ce929d0e0e4736";
 const SPAN_ID: &str = "00f067aa0ba902b7";
 const TRACEPARENT: &str = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
 
-/// Workflow executions that ran while replaying history.
-static REPLAYS: AtomicUsize = AtomicUsize::new(0);
-
 #[expect(clippy::unwrap_used, reason = "fixture built from constants")]
 fn config() -> TelemetryConfig {
     TelemetryConfig {
@@ -212,6 +209,20 @@ fn workflow_context_records_a_completed_span_unless_replaying() {
 }
 
 #[test]
+fn a_disabled_workflow_span_still_hands_on_the_header_context() {
+    let headers = temporal::inject_headers(&remote_context());
+
+    // No subscriber records the span, as when its level is filtered out.
+    let cx =
+        tracing::subscriber::with_default(tracing::subscriber::NoSubscriber::default(), || {
+            temporal::workflow_context("ProbeWorkflow", &headers, false)
+        });
+
+    assert_eq!(cx.span().span_context().span_id().to_string(), SPAN_ID);
+    assert_eq!(cx.span().span_context().trace_id().to_string(), TRACE_ID);
+}
+
+#[test]
 fn activity_span_continues_the_header_trace() {
     let t = telemetry::init_for_test(config());
     let headers = temporal::inject_headers(&remote_context());
@@ -294,6 +305,8 @@ impl ProbeActivities {
 /// activity the workflow schedules, the way a worker wires the module.
 struct TracingInterceptor {
     context: RefCell<Context>,
+    /// Workflow executions that ran while replaying history.
+    replays: Arc<AtomicUsize>,
 }
 
 impl WorkflowInterceptor for TracingInterceptor {
@@ -309,7 +322,7 @@ impl WorkflowInterceptor for TracingInterceptor {
     ) -> WorkflowInterceptorFuture<'a, ExecuteWorkflowResult> {
         let replaying = ctx.is_replaying_history_events();
         if replaying {
-            REPLAYS.fetch_add(1, Ordering::SeqCst);
+            self.replays.fetch_add(1, Ordering::SeqCst);
         }
         *self.context.borrow_mut() =
             temporal::workflow_context("ProbeWorkflow", input.headers(), replaying);
@@ -403,13 +416,16 @@ async fn run_probe(t: &TestTelemetry, steps: u32) -> Vec<SpanData> {
     let ((_temporal, client), (_postgres, pool)) = tokio::join!(temporal_server(), postgres());
 
     let runtime = Runtime::from_current_tokio(RuntimeOptions::default()).expect("runtime");
+    let replays = Arc::new(AtomicUsize::new(0));
     let options = WorkerOptions::new(TASK_QUEUE)
         .register_workflow::<ProbeWorkflow>()
         .expect("register workflow")
         .register_activities(ProbeActivities { pool })
-        .workflow_interceptor(WorkflowInterceptorConstructor::new(|_| {
-            TracingInterceptor {
+        .workflow_interceptor(WorkflowInterceptorConstructor::new({
+            let replays = Arc::clone(&replays);
+            move |_| TracingInterceptor {
                 context: RefCell::new(Context::new()),
+                replays: Arc::clone(&replays),
             }
         }))
         .max_cached_workflows(0_usize)
@@ -436,7 +452,7 @@ async fn run_probe(t: &TestTelemetry, steps: u32) -> Vec<SpanData> {
     assert_eq!(response.status(), 200);
     drop(response);
     assert!(
-        REPLAYS.load(Ordering::SeqCst) >= 1,
+        replays.load(Ordering::SeqCst) >= 1,
         "the workflow must have replayed"
     );
     finished(t)

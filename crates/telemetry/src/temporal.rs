@@ -18,7 +18,7 @@
 
 use std::{collections::HashMap, hash::BuildHasher};
 
-use opentelemetry::{Context, propagation::TextMapPropagator as _};
+use opentelemetry::{Context, propagation::TextMapPropagator as _, trace::TraceContextExt as _};
 use opentelemetry_sdk::propagation::TraceContextPropagator;
 use temporalio_common::{
     data_converters::{
@@ -90,9 +90,15 @@ pub fn workflow_context<S: BuildHasher>(
     );
     // The header alone is the parent: without one the span starts its own trace.
     // Fails only when telemetry is off or the span is filtered out; the workflow goes on.
-    let _ = span.set_parent(parent);
+    let _ = span.set_parent(parent.clone());
     // Dropping the span ends it; its context outlives it.
-    span.context()
+    let context = span.context();
+    // A span filtered out has no context of its own: the header's still reaches the activities.
+    if context.span().span_context().is_valid() {
+        context
+    } else {
+        parent
+    }
 }
 
 /// Server span `"activity {name}"` for one activity attempt, child of the
