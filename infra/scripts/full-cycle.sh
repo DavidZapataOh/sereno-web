@@ -112,7 +112,7 @@ ec2_state() {
 # Nothing tagged env=staging may remain outside what outlives the sessions. Prints what is left and exits
 # 1 when anything is, 2 when a read fails.
 inventory() {
-  local region arn component state left=0 accounts account user keys
+  local region arn component state out left=0 accounts account user keys
   for region in us-east-1 us-east-2; do
     as_account staging aws resourcegroupstaggingapi get-resources --region "$region" \
       --tag-filters Key=env,Values=staging --output json >"$work/resources.json" || return 2
@@ -127,6 +127,14 @@ inventory() {
             jq -r .KeyMetadata.KeyState)" || return 2
           if [ "$state" = PendingDeletion ]; then
             echo "pending deletion: $arn"
+            continue
+          fi
+          ;;
+        arn:aws:rds:*:snapshot:*)
+          if ! out="$(as_account staging aws rds describe-db-snapshots --region "$region" \
+            --db-snapshot-identifier "${arn##*:snapshot:}" --output json 2>&1)"; then
+            grep -q DBSnapshotNotFound <<<"$out" || { echo "$out" >&2; return 2; }
+            echo "deleted: $arn (still in the tagging index)"
             continue
           fi
           ;;

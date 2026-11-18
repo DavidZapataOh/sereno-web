@@ -49,6 +49,13 @@ case "$1 $2" in
       echo '{"Items": [{}]}'
     fi
     ;;
+  "rds describe-db-snapshots")
+    if [ -n "${FAKE_SNAPSHOT_GONE:-}" ]; then
+      echo "An error occurred (DBSnapshotNotFound) when calling the DescribeDBSnapshots operation" >&2
+      exit 254
+    fi
+    echo '{"DBSnapshots": [{"Status": "available"}]}'
+    ;;
   "iam list-users") if [ -n "${FAKE_USERS:-}" ]; then echo "$FAKE_USERS"; else echo '{"Users": []}'; fi ;;
   "iam list-access-keys") if [ -n "${FAKE_KEYS:-}" ]; then echo "$FAKE_KEYS"; else echo '{"AccessKeyMetadata": []}'; fi ;;
   *) exit 1 ;;
@@ -79,7 +86,7 @@ reset() {
   rm -f "$FAKE_REGIONS"/*.json
   echo '{}' >"$FAKE_KMS"
   : >"$FAKE_AWS_LOG"
-  unset FAKE_USERS FAKE_KEYS FAKE_FAIL FAKE_GONE FAKE_TERMINATED
+  unset FAKE_USERS FAKE_KEYS FAKE_FAIL FAKE_GONE FAKE_TERMINATED FAKE_SNAPSHOT_GONE
 }
 
 # resources <region> <arn=component|-> ...: the region's resources tagged env=staging; "-" leaves out the component tag.
@@ -223,6 +230,18 @@ expect 2 "an unknown command"
 reset
 AWS_PROFILE=default run
 expect 2 "a profile other than sereno"
+
+# RDS deletes a destroyed instance's automated snapshots after the tagging index last saw them.
+reset
+baseline "arn:aws:rds:us-east-1:333333333333:snapshot:rds:sereno-staging-2026-11-18-06-03=database"
+FAKE_SNAPSHOT_GONE=1 run inventory
+expect 0 "a deleted automated snapshot still in the tagging index"
+expect_line '^deleted: arn:aws:rds:us-east-1:333333333333:snapshot:rds:sereno-staging-2026-11-18-06-03' "it is listed apart"
+
+reset
+baseline "arn:aws:rds:us-east-1:333333333333:snapshot:rds:sereno-staging-2026-11-18-06-03=database"
+run inventory
+expect 1 "a snapshot that still exists is left"
 
 echo "$passed passed"
 [ "$failed" -eq 0 ]
