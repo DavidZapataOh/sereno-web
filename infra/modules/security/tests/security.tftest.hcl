@@ -27,12 +27,17 @@ run "guardduty_enabled_basic" {
   }
 
   assert {
-    condition = alltrue([
-      for f in aws_guardduty_detector_feature.disabled : f.status == "DISABLED"
-      ]) && toset(keys(aws_guardduty_detector_feature.disabled)) == toset([
-      "S3_DATA_EVENTS", "EKS_AUDIT_LOGS", "EBS_MALWARE_PROTECTION", "RDS_LOGIN_EVENTS", "LAMBDA_NETWORK_LOGS", "RUNTIME_MONITORING",
-    ])
-    error_message = "Only the basic sources are on: every optional feature must be explicitly disabled."
+    condition = {
+      for k, f in aws_guardduty_detector_feature.this : k => f.status
+      } == {
+      S3_DATA_EVENTS         = "ENABLED"
+      RDS_LOGIN_EVENTS       = "ENABLED"
+      EKS_AUDIT_LOGS         = "DISABLED"
+      EBS_MALWARE_PROTECTION = "DISABLED"
+      LAMBDA_NETWORK_LOGS    = "DISABLED"
+      RUNTIME_MONITORING     = "DISABLED"
+    }
+    error_message = "Only S3 data events and RDS login events are on besides the basic sources; every other feature is explicitly disabled."
   }
 }
 

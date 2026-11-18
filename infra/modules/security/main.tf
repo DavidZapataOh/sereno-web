@@ -10,16 +10,20 @@ locals {
   audit_arn  = "arn:aws:s3:::${local.audit}"
   trail_arn  = "arn:aws:cloudtrail:${local.region}:${local.account_id}:trail/${local.trail_name}"
 
-  # Foundational detection (CloudTrail events, VPC flow logs, DNS logs) is always on and priced in ADR 0011.
-  # Every optional feature adds its own charge, so each is switched off explicitly rather than left to defaults.
-  guardduty_optional_features = toset([
-    "S3_DATA_EVENTS",
+  # Foundational detection (CloudTrail events, VPC flow logs, DNS logs) is always on. S3 data events and RDS login events are
+  # part of the approved cost model and need no extra infrastructure. EC2 Runtime Monitoring needs a guardduty-data interface
+  # endpoint, which the launch topology has none of (ADR 0011), and the remaining features have no resource to protect.
+  guardduty_enabled_features = toset(["S3_DATA_EVENTS", "RDS_LOGIN_EVENTS"])
+  guardduty_disabled_features = toset([
     "EKS_AUDIT_LOGS",
     "EBS_MALWARE_PROTECTION",
-    "RDS_LOGIN_EVENTS",
     "LAMBDA_NETWORK_LOGS",
     "RUNTIME_MONITORING",
   ])
+  guardduty_features = merge(
+    { for f in local.guardduty_enabled_features : f => "ENABLED" },
+    { for f in local.guardduty_disabled_features : f => "DISABLED" },
+  )
 }
 
 resource "aws_guardduty_detector" "this" {
@@ -34,18 +38,18 @@ resource "aws_guardduty_detector" "this" {
   }
 }
 
-resource "aws_guardduty_detector_feature" "disabled" {
-  for_each = local.prod ? local.guardduty_optional_features : toset([])
+resource "aws_guardduty_detector_feature" "this" {
+  for_each = local.prod ? local.guardduty_features : {}
 
   detector_id = aws_guardduty_detector.this[0].id
   name        = each.key
-  status      = "DISABLED"
+  status      = each.value
 }
 
 resource "aws_s3_bucket" "audit" {
   #checkov:skip=CKV_AWS_18:Server access logs would need a second log bucket; the trail itself records every management call on this bucket's account
   #checkov:skip=CKV2_AWS_62:Nothing consumes bucket events; the trail writes and auditors read
-  #checkov:skip=CKV_AWS_144:Replication to us-east-2 is configured with the recovery-region copies (ADR 0007)
+  #checkov:skip=CKV_AWS_144:The audit bucket is not replicated at launch: the trail keeps 365 days of logs in one region and replication is added with the recovery-region copies (ADR 0007) once the logs are needed for recovery
   #checkov:skip=CKV_AWS_145:Trail logs use SSE-S3 without KMS: no key policy to grant CloudTrail, no per-request KMS charge (ADR 0006)
   count = local.prod ? 1 : 0
 
