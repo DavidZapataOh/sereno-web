@@ -1,0 +1,44 @@
+use std::fmt::{self, Write};
+
+use common::UserId;
+use hmac::{Hmac, KeyInit, Mac};
+use secrecy::{ExposeSecret, SecretBox};
+use sha2::Sha256;
+
+/// Pseudonymises user ids with a dedicated HMAC-SHA-256 key so telemetry can
+/// correlate a user's activity without carrying the id itself.
+pub struct UserHasher {
+    key: SecretBox<[u8; 32]>,
+}
+
+impl UserHasher {
+    #[must_use]
+    pub const fn new(key: SecretBox<[u8; 32]>) -> Self {
+        Self { key }
+    }
+
+    /// Lowercase hex digest (64 characters) of the user id's 16 bytes.
+    ///
+    /// # Panics
+    ///
+    /// Never in practice: HMAC accepts keys of any length.
+    #[must_use]
+    pub fn hash(&self, user_id: UserId) -> String {
+        let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(self.key.expose_secret())
+            .expect("HMAC accepts keys of any length");
+        mac.update(user_id.as_uuid().as_bytes());
+        mac.finalize()
+            .into_bytes()
+            .iter()
+            .fold(String::with_capacity(64), |mut hex, byte| {
+                let _ = write!(hex, "{byte:02x}");
+                hex
+            })
+    }
+}
+
+impl fmt::Debug for UserHasher {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("UserHasher").finish_non_exhaustive()
+    }
+}

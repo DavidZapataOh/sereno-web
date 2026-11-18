@@ -9,10 +9,14 @@ publish.workspace = true
 testing = ["opentelemetry_sdk/testing"]
 
 [dependencies]
+common = { path = "../common" }
+hmac.workspace = true
 opentelemetry.workspace = true
 opentelemetry-appender-tracing.workspace = true
 opentelemetry-otlp.workspace = true
 opentelemetry_sdk.workspace = true
+secrecy.workspace = true
+sha2.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 tracing-opentelemetry.workspace = true
@@ -22,6 +26,7 @@ url.workspace = true
 [dev-dependencies]
 telemetry = { path = ".", features = ["testing"] }
 tokio.workspace = true
+uuid.workspace = true
 
 [lints]
 workspace = true

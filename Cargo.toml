@@ -12,6 +12,7 @@ publish = false
 aws-config = { version = "=1.13.0", default-features = false, features = ["behavior-version-latest", "default-https-client", "rt-tokio"] }
 aws-sdk-secretsmanager = { version = "=1.125.0", default-features = false, features = ["behavior-version-latest", "default-https-client", "rt-tokio"] }
 axum = { version = "=0.8.9", default-features = false, features = ["http1", "tokio"] }
+hmac = "=0.13.0"
 http-body-util = "=0.1.5"
 lambda_runtime = "=1.5.0"
 opentelemetry = "=0.33.1"
@@ -22,6 +23,7 @@ reqwest = { version = "=0.13.5", default-features = false, features = ["rustls"]
 secrecy = { version = "=0.10.3", features = ["serde"] }
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.154"
+sha2 = "=0.11.1"
 thiserror = "=2.0.21"
 time = { version = "=0.3.55", features = ["macros", "serde", "formatting", "parsing"] }
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "net", "signal"] }
@@ -30,6 +32,7 @@ tracing = "=0.1.44"
 tracing-opentelemetry = { version = "=0.34.0", default-features = false }
 tracing-subscriber = { version = "=0.3.23", default-features = false, features = ["env-filter", "registry", "std"] }
 url = "=2.5.8"
+uuid = { version = "=1.29.0", default-features = false, features = ["std", "serde"] }
 zeroize = "=1.9.1"
 proptest = "=1.12.0"
 
