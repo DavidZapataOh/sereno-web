@@ -32,6 +32,23 @@ case "$1 $2" in
     state="$(jq -r --arg arn "$key" '.[$arn] // "Enabled"' "$FAKE_KMS")"
     printf '{"KeyMetadata": {"KeyState": "%s"}}\n' "$state"
     ;;
+  "ec2 describe-"*)
+    id=""
+    for i in "${!args[@]}"; do
+      [[ "${args[$i]}" != --*-ids ]] || id="${args[$((i + 1))]}"
+    done
+    if [[ " ${FAKE_GONE:-} " == *" $id "* ]]; then
+      echo "An error occurred (InvalidResourceID.NotFound) when calling the operation: $id does not exist" >&2
+      exit 254
+    fi
+    state=running
+    [[ " ${FAKE_TERMINATED:-} " != *" $id "* ]] || state=terminated
+    if [ "$2" = describe-instances ]; then
+      printf '{"Reservations": [{"Instances": [{"InstanceId": "%s", "State": {"Name": "%s"}}]}]}\n' "$id" "$state"
+    else
+      echo '{"Items": [{}]}'
+    fi
+    ;;
   "iam list-users") if [ -n "${FAKE_USERS:-}" ]; then echo "$FAKE_USERS"; else echo '{"Users": []}'; fi ;;
   "iam list-access-keys") if [ -n "${FAKE_KEYS:-}" ]; then echo "$FAKE_KEYS"; else echo '{"AccessKeyMetadata": []}'; fi ;;
   *) exit 1 ;;
@@ -62,7 +79,7 @@ reset() {
   rm -f "$FAKE_REGIONS"/*.json
   echo '{}' >"$FAKE_KMS"
   : >"$FAKE_AWS_LOG"
-  unset FAKE_USERS FAKE_KEYS FAKE_FAIL
+  unset FAKE_USERS FAKE_KEYS FAKE_FAIL FAKE_GONE FAKE_TERMINATED
 }
 
 # resources <region> <arn=component|-> ...: the region's resources tagged env=staging; "-" leaves out the component tag.
@@ -160,9 +177,32 @@ baseline
 FAKE_USERS='{"Users": [{"UserName": "auditor"}]}' run inventory
 expect 0 "a user without access keys"
 
-for call in "resourcegroupstaggingapi get-resources" "kms describe-key" "iam list-users" "iam list-access-keys"; do
+# The tagging index keeps deleted EC2 resources for up to an hour; each resource's own describe call decides.
+reset
+baseline "arn:aws:ec2:us-east-1:333333333333:subnet/subnet-0c4f01e262467af0e=network" \
+  "arn:aws:ec2:us-east-1:333333333333:security-group-rule/sgr-099974b69df891ce9=network" \
+  "arn:aws:ec2:us-east-1:333333333333:instance/i-043f0b69452324297=host"
+FAKE_GONE="subnet-0c4f01e262467af0e sgr-099974b69df891ce9" FAKE_TERMINATED=i-043f0b69452324297 run inventory
+expect 0 "deleted EC2 resources still in the tagging index"
+expect_line '^deleted: arn:aws:ec2:us-east-1:333333333333:subnet/subnet-0c4f01e262467af0e' "a deleted subnet is listed apart"
+expect_line '^deleted: arn:aws:ec2:us-east-1:333333333333:instance/i-043f0b69452324297' "a terminated instance is listed apart"
+if grep -q 'ec2 describe-security-group-rules --region us-east-1 --security-group-rule-ids sgr-099974b69df891ce9' "$FAKE_AWS_LOG"; then
+  report ok
+else
+  report no "the rule is looked up by its own describe call: $(cat "$FAKE_AWS_LOG")"
+fi
+
+reset
+baseline "arn:aws:ec2:us-east-1:333333333333:subnet/subnet-0c4f01e262467af0e=network" \
+  "arn:aws:ec2:us-east-1:333333333333:instance/i-043f0b69452324297=host"
+run inventory
+expect 1 "EC2 resources that still exist"
+expect_line '^left: arn:aws:ec2:us-east-1:333333333333:instance/i-043f0b69452324297' "a running instance is left"
+
+for call in "ec2 describe-subnets" "resourcegroupstaggingapi get-resources" "kms describe-key" "iam list-users" "iam list-access-keys"; do
   reset
-  baseline "arn:aws:kms:us-east-1:333333333333:key/11111111-1111-1111-1111-111111111111=kms"
+  baseline "arn:aws:kms:us-east-1:333333333333:key/11111111-1111-1111-1111-111111111111=kms" \
+    "arn:aws:ec2:us-east-1:333333333333:subnet/subnet-0c4f01e262467af0e=network"
   FAKE_USERS='{"Users": [{"UserName": "auditor"}]}' FAKE_FAIL="$call" run inventory
   expect 2 "a failed $call is a read error, not an inventory"
 done

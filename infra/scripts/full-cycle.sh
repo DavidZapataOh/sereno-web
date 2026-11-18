@@ -89,10 +89,30 @@ as_account() {
   fi
 }
 
+# ec2_state <region> <arn>: the resource's own describe call, the truth where the tagging index lags (it
+# keeps deleted EC2 resources for up to an hour): "deleted", an instance's state, or "exists".
+ec2_state() {
+  local region="$1" resource="${2#*:*:*:*:*:}" type id out call
+  type="${resource%%/*}" id="${resource##*/}"
+  case "$type" in
+    security-group) call=(describe-security-groups --group-ids) ;;
+    elastic-ip) call=(describe-addresses --allocation-ids) ;;
+    *) call=("describe-${type}s" "--${type}-ids") ;;
+  esac
+  if out="$(as_account staging aws ec2 "${call[0]}" --region "$region" "${call[1]}" "$id" --output json 2>&1)"; then
+    jq -r 'if has("Reservations") then .Reservations[0].Instances[0].State.Name // "deleted" else "exists" end' <<<"$out"
+  elif grep -q '\.NotFound' <<<"$out"; then
+    echo deleted
+  else
+    echo "$out" >&2
+    return 1
+  fi
+}
+
 # Nothing tagged env=staging may remain outside what outlives the sessions. Prints what is left and exits
 # 1 when anything is, 2 when a read fails.
 inventory() {
-  local region arn component state left=0 accounts user keys
+  local region arn component state left=0 accounts account user keys
   for region in us-east-1 us-east-2; do
     as_account staging aws resourcegroupstaggingapi get-resources --region "$region" \
       --tag-filters Key=env,Values=staging --output json >"$work/resources.json" || return 2
@@ -101,14 +121,23 @@ inventory() {
         | select($kept | index($component) | not) | "\(.ResourceARN) \($component)"' \
       "$work/resources.json" >"$work/candidates" || return 2
     while read -r arn component; do
-      if [[ "$arn" == arn:aws:kms:* ]]; then
-        state="$(as_account staging aws kms describe-key --region "$region" --key-id "$arn" --output json |
-          jq -r .KeyMetadata.KeyState)" || return 2
-        if [ "$state" = PendingDeletion ]; then
-          echo "pending deletion: $arn"
-          continue
-        fi
-      fi
+      case "$arn" in
+        arn:aws:kms:*)
+          state="$(as_account staging aws kms describe-key --region "$region" --key-id "$arn" --output json |
+            jq -r .KeyMetadata.KeyState)" || return 2
+          if [ "$state" = PendingDeletion ]; then
+            echo "pending deletion: $arn"
+            continue
+          fi
+          ;;
+        arn:aws:ec2:*)
+          state="$(ec2_state "$region" "$arn")" || return 2
+          if [ "$state" = deleted ] || [ "$state" = terminated ]; then
+            echo "deleted: $arn ($state, still in the tagging index)"
+            continue
+          fi
+          ;;
+      esac
       echo "left: $arn (component=$component)"
       left=$((left + 1))
     done <"$work/candidates"
