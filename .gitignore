@@ -74,3 +74,6 @@ tests/benchmark/lighthouse-reports/
 *.tfstate*
 *.tfbackend
 *_override.tf
+
+# local development
+!.env.local.example

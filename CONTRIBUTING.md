@@ -16,6 +16,20 @@ The rules in [AGENTS.md](AGENTS.md) apply to every change, whether it is written
 - `cargo install --locked cargo-nextest@0.9.150 cargo-deny@0.20.2` for the Rust checks.
 - Playwright browser: `pnpm --filter web exec playwright install chromium`.
 
+## Local development
+
+The local stack needs Docker and costs nothing: no AWS account is involved.
+
+```bash
+docker compose up -d --wait
+bash infra/local/check.sh
+cp .env.local.example .env.local
+```
+
+- `postgres`: PostgreSQL 18 on `127.0.0.1:5432` (user, password and database `sereno`) with pgvector, pg_partman and pg_cron, and the same `shared_preload_libraries` and `cron.database_name` as the RDS parameter group. `check.sh` runs `infra/smoke/postgres/check.sql`, the check RDS passed, against it (about 80 seconds, one pg_cron cycle).
+- `temporal`: `temporal server start-dev` on `127.0.0.1:7233`, web UI on `http://127.0.0.1:8233`, namespace `default`. It needs no API key and does not encrypt payloads.
+- `docker compose down` stops the stack and keeps its data; add `--volumes` to erase it.
+
 ## Checks
 
 Run what CI runs before pushing.
