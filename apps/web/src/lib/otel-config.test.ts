@@ -4,10 +4,11 @@ import type { AddressInfo } from "node:net";
 import { trace, type ProxyTracerProvider } from "@opentelemetry/api";
 import {
   InMemorySpanExporter,
+  SimpleSpanProcessor,
   type BasicTracerProvider,
 } from "@opentelemetry/sdk-trace-base";
-import { registerOTel } from "@vercel/otel";
-import { afterAll, beforeAll, expect, test } from "vitest";
+import { OTLPHttpProtoTraceExporter, registerOTel } from "@vercel/otel";
+import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { otelConfig } from "./otel-config";
 
 type Recorder = {
@@ -44,13 +45,19 @@ beforeAll(async () => {
     recorder("localhost"),
     recorder("127.0.0.1"),
   ]);
-  process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT = `${collector.url}/v1/traces`;
-  // The format the deployment stores in the sensitive Vercel variable.
-  process.env.OTEL_EXPORTER_OTLP_HEADERS = "Authorization=Bearer test-token";
   process.env.VERCEL_ENV = "preview";
+  const config = otelConfig({
+    API_ORIGIN: api.url,
+    OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: `${collector.url}/v1/traces`,
+    // The format the deployment stores in the sensitive Vercel variable.
+    OTEL_EXPORTER_OTLP_HEADERS: "Authorization=Bearer test-token",
+  });
   registerOTel({
-    ...otelConfig({ API_ORIGIN: api.url }),
-    traceExporter: exporter,
+    ...config,
+    spanProcessors: [
+      ...(config.spanProcessors ?? []),
+      new SimpleSpanProcessor(exporter),
+    ],
   });
 });
 
@@ -118,6 +125,81 @@ test("drops query and fragment from exported URLs and span names", async () => {
   );
 });
 
+test("keeps names without a URL path and drops credentials from URLs", async () => {
+  await flush();
+  exporter.reset();
+  const tracer = trace.getTracer("test");
+  for (const name of ["is ready?", "C# build"]) {
+    tracer.startActiveSpan(name, (span) => span.end());
+  }
+  tracer.startActiveSpan(
+    "fetch GET https://ana:s3cr3t@api.sereno.finance/v1/me",
+    {
+      attributes: {
+        "http.url": "https://ana:s3cr3t@api.sereno.finance/v1/me",
+        "url.full": "https://ana@api.sereno.finance/v1/me?x=1",
+      },
+    },
+    (span) => span.end(),
+  );
+  await flush();
+
+  const [ready, build, credentials] = exporter.getFinishedSpans();
+  expect(ready.name).toBe("is ready?");
+  expect(build.name).toBe("C# build");
+  expect(credentials.name).toBe("fetch GET https://api.sereno.finance/v1/me");
+  expect(credentials.attributes["http.url"]).toBe(
+    "https://api.sereno.finance/v1/me",
+  );
+  expect(credentials.attributes["url.full"]).toBe(
+    "https://api.sereno.finance/v1/me",
+  );
+});
+
+test("drops request headers from root spans and never reports to Vercel", async () => {
+  const reportSpans = vi.fn();
+  const context = Symbol.for("@vercel/request-context");
+  const global = globalThis as Record<symbol, unknown>;
+  global[context] = {
+    get: () => ({
+      headers: {
+        host: "sereno.finance",
+        "user-agent": "Mozilla/5.0 (iPhone)",
+        referer: "https://sereno.finance/medidor?phone=3001234567",
+      },
+      waitUntil() {},
+      url: "https://sereno.finance/medidor",
+      telemetry: { reportSpans },
+    }),
+  };
+  await flush();
+  exporter.reset();
+  try {
+    // The current semantic-convention name, as other instrumentations set it.
+    const attributes = { "user_agent.original": "Mozilla/5.0 (iPhone)" };
+    trace
+      .getTracer("test")
+      .startActiveSpan("GET /", { attributes }, (span) => span.end());
+    await flush();
+  } finally {
+    delete global[context];
+  }
+
+  const [root] = exporter.getFinishedSpans();
+  // Read from the same request context, so the headers were there to drop.
+  expect(root.attributes["http.host"]).toBe("sereno.finance");
+  expect(root.attributes).not.toHaveProperty("http.user_agent");
+  expect(root.attributes).not.toHaveProperty("user_agent.original");
+  expect(root.attributes).not.toHaveProperty("http.referer");
+  expect(reportSpans).not.toHaveBeenCalled();
+});
+
+test("registers only the exporter to the Collector", () => {
+  const config = otelConfig({});
+  expect(config.spanProcessors).not.toContain("auto");
+  expect(config.traceExporter).toBeInstanceOf(OTLPHttpProtoTraceExporter);
+});
+
 test("names the service web and leaves the environment to the Collector", async () => {
   await trace.getTracer("test").startActiveSpan("resource", (span) => {
     span.end();
@@ -163,4 +245,26 @@ test("propagates nowhere without an API origin", () => {
   const fetchConfig = otelConfig({}).instrumentationConfig?.fetch;
   expect(fetchConfig?.propagateContextUrls).toEqual([]);
   expect(fetchConfig?.dontPropagateContextUrls).toEqual(["*"]);
+});
+
+test("propagates nowhere and warns once on a malformed API origin", () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    for (const API_ORIGIN of [
+      "api.sereno.finance",
+      "ftp://api.sereno.finance",
+    ]) {
+      warn.mockClear();
+      const fetchConfig = otelConfig({ API_ORIGIN }).instrumentationConfig
+        ?.fetch;
+      expect(fetchConfig?.propagateContextUrls).toEqual([]);
+      expect(fetchConfig?.dontPropagateContextUrls).toEqual(["*"]);
+      expect(warn).toHaveBeenCalledTimes(1);
+    }
+    warn.mockClear();
+    otelConfig({ API_ORIGIN: "https://api.sereno.finance" });
+    expect(warn).not.toHaveBeenCalled();
+  } finally {
+    warn.mockRestore();
+  }
 });

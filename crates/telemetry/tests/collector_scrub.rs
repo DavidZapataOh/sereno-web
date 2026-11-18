@@ -377,8 +377,21 @@ async fn free_text_canaries_are_masked() {
     }
 }
 
+/// Spans of `url_personal_data_never_leaves_the_collector`, by case number.
+fn url_cases(traces: &[Value]) -> BTreeMap<usize, serde_json::Map<String, Value>> {
+    let mut spans = BTreeMap::new();
+    for value in traces {
+        visit(value, &mut |object| {
+            if let Some(case) = case_number(object, "url_case") {
+                spans.insert(case, object.clone());
+            }
+        });
+    }
+    spans
+}
+
 #[tokio::test(flavor = "multi_thread")]
-async fn url_query_and_fragment_never_leave_the_collector() {
+async fn url_personal_data_never_leaves_the_collector() {
     const QUERY: &str = "?phone=3001234567#x";
     let collector = Collector::start("100", "2000").await;
     let guard = telemetry::init(collector.telemetry_config().await).expect("install telemetry");
@@ -391,7 +404,26 @@ async fn url_query_and_fragment_never_leave_the_collector() {
             KeyValue::new("http.target", format!("/medidor{QUERY}")),
             KeyValue::new("url.full", format!("https://sereno.finance/medidor{QUERY}")),
             KeyValue::new("url.query", "phone=3001234567"),
+            KeyValue::new("http.user_agent", "Mozilla/5.0 (iPhone)"),
+            KeyValue::new("user_agent.original", "Mozilla/5.0 (iPhone)"),
+            KeyValue::new(
+                "http.referer",
+                "https://sereno.finance/medidor?phone=3001234567",
+            ),
         ])
+        .start(&url_tracer)
+        .end();
+    url_tracer
+        .span_builder("fetch GET https://ana:s3cr3t@api.sereno.finance/v1/me")
+        .with_attributes([
+            KeyValue::new("url_case", 4_i64),
+            KeyValue::new("http.url", "https://ana:s3cr3t@api.sereno.finance/v1/me"),
+        ])
+        .start(&url_tracer)
+        .end();
+    url_tracer
+        .span_builder("C# build")
+        .with_attributes([KeyValue::new("url_case", 5_i64)])
         .start(&url_tracer)
         .end();
     url_tracer
@@ -411,21 +443,10 @@ async fn url_query_and_fragment_never_leave_the_collector() {
         .await
         .expect("flush telemetry");
 
-    let spans = |traces: &[Value]| {
-        let mut spans = BTreeMap::new();
-        for value in traces {
-            visit(value, &mut |object| {
-                if let Some(case) = case_number(object, "url_case") {
-                    spans.insert(case, object.clone());
-                }
-            });
-        }
-        spans
-    };
     let traces = collector
-        .wait_for(Signal::Traces, |traces| spans(traces).len() == 3)
+        .wait_for(Signal::Traces, |traces| url_cases(traces).len() == 5)
         .await;
-    let spans = spans(&traces);
+    let spans = url_cases(&traces);
 
     let page = &spans[&1];
     assert_eq!(page["name"], "GET /medidor");
@@ -444,10 +465,29 @@ async fn url_query_and_fragment_never_leave_the_collector() {
         spans[&3]["name"], "is ready?",
         "a name without a URL path keeps its '?'"
     );
-    for key in ["url.full", "url.query"] {
+    let credentials = &spans[&4];
+    assert_eq!(
+        credentials["name"],
+        "fetch GET https://api.sereno.finance/v1/me"
+    );
+    assert_eq!(
+        attribute_text(credentials, "http.url"),
+        "https://api.sereno.finance/v1/me"
+    );
+    assert_eq!(spans[&5]["name"], "C# build");
+    for key in [
+        "url.full",
+        "url.query",
+        "http.user_agent",
+        "user_agent.original",
+        "http.referer",
+    ] {
         assert!(attribute_values(&traces, key).is_empty(), "kept {key}");
     }
-    assert!(!exported_text(&traces).contains("3001234567"));
+    let text = exported_text(&traces);
+    for leak in ["3001234567", "s3cr3t", "iPhone"] {
+        assert!(!text.contains(leak), "leaked {leak}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
