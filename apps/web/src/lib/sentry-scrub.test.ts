@@ -244,6 +244,12 @@ class Random {
 }
 
 describe("mask", () => {
+  it("finds an address after an @ that starts none", () => {
+    expect(mask("de @ y @@ a ana.canary@example.com o b@c")).toBe(
+      "de @ y @@ a <email> o b@c",
+    );
+  });
+
   // The one documented exception: a hex id with 13 or more digits in a row is
   // masked like the account number it could be.
   it("never masks random ids and timestamps", () => {
