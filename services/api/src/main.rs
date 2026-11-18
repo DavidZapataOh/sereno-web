@@ -1,11 +1,21 @@
 use std::{env, process::ExitCode};
 
+use api::{
+    AppState,
+    user_hash_key::{self, SharedUserHasher},
+};
+use telemetry::{TelemetryConfig, TelemetryGuard};
 use tokio::{net::TcpListener, signal};
 
 const DEFAULT_PORT: u16 = 8080;
 
 #[tokio::main]
 async fn main() -> ExitCode {
+    // Declared first so it is dropped last, after the server has drained.
+    let _telemetry = start_telemetry();
+    let state = AppState::default();
+    load_user_hash_key(&state.user_hasher);
+
     let port = match port_from_env() {
         Ok(port) => port,
         Err(message) => {
@@ -22,7 +32,7 @@ async fn main() -> ExitCode {
         }
     };
 
-    if let Err(error) = axum::serve(listener, api::router())
+    if let Err(error) = axum::serve(listener, api::router(state))
         .with_graceful_shutdown(shutdown_signal())
         .await
     {
@@ -30,6 +40,31 @@ async fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS
+}
+
+/// Telemetry is optional: without its settings the API still serves, and
+/// says so once on stderr.
+fn start_telemetry() -> Option<TelemetryGuard> {
+    match TelemetryConfig::from_env("api", env!("CARGO_PKG_VERSION")).and_then(telemetry::init) {
+        Ok(guard) => Some(guard),
+        Err(error) => {
+            eprintln!("telemetry is off: {error}");
+            None
+        }
+    }
+}
+
+/// Loads the key in the background, so startup never waits on Secrets Manager.
+fn load_user_hash_key(hasher: &SharedUserHasher) {
+    match env::var(user_hash_key::SECRET_ID_VAR) {
+        Ok(secret_id) if !secret_id.is_empty() => {
+            tokio::spawn(user_hash_key::keep_fresh(hasher.clone(), secret_id));
+        }
+        _ => tracing::warn!(
+            "{} is not set; sereno.user_hash stays off",
+            user_hash_key::SECRET_ID_VAR
+        ),
+    }
 }
 
 fn port_from_env() -> Result<u16, String> {

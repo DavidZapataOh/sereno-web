@@ -334,6 +334,13 @@ impl TelemetryGuard {
             .with(
                 tracing_opentelemetry::layer()
                     .with_tracer(self.tracer.tracer(service_name))
+                    // Source location, thread, target and busy/idle time on
+                    // every span cost CPU per request and trace bytes in the
+                    // quota, and say nothing a span name and route do not.
+                    .with_location(false)
+                    .with_threads(false)
+                    .with_tracked_inactivity(false)
+                    .with_target(false)
                     .with_filter(
                         Targets::new()
                             .with_default(LevelFilter::TRACE)

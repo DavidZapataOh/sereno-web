@@ -1,4 +1,4 @@
-use api::router;
+use api::{AppState, router};
 use axum::{
     body::Body,
     http::{Method, Request, Response, StatusCode, header},
@@ -7,7 +7,7 @@ use http_body_util::BodyExt;
 use tower::ServiceExt;
 
 async fn send(method: Method, uri: &str) -> Response<Body> {
-    router()
+    router(AppState::default())
         .oneshot(
             Request::builder()
                 .method(method)

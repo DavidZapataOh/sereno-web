@@ -6,12 +6,28 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+aws-config.workspace = true
+aws-sdk-secretsmanager.workspace = true
 axum.workspace = true
+base64.workspace = true
+secrecy.workspace = true
+sentry-tower.workspace = true
+telemetry = { path = "../../crates/telemetry", features = ["http"] }
+thiserror.workspace = true
 tokio.workspace = true
+tracing.workspace = true
+zeroize.workspace = true
 
 [dev-dependencies]
+criterion.workspace = true
 http-body-util.workspace = true
+opentelemetry.workspace = true
+telemetry = { path = "../../crates/telemetry", features = ["http", "testing"] }
 tower.workspace = true
+
+[[bench]]
+name = "telemetry_overhead"
+harness = false
 
 [lints]
 workspace = true
