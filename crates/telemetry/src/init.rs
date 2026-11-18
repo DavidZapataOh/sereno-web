@@ -16,7 +16,7 @@ use opentelemetry_sdk::{
 };
 use tracing_subscriber::{
     EnvFilter, Layer as _,
-    filter::filter_fn,
+    filter::{LevelFilter, Targets},
     layer::SubscriberExt as _,
     util::{SubscriberInitExt as _, TryInitError},
 };
@@ -31,10 +31,10 @@ const DEFAULT_FILTER: &str = "info,sqlx=warn";
 /// (<https://github.com/open-telemetry/opentelemetry-rust/issues/2877>), and
 /// sqlx's statement log (`sqlx::query`) carries the SQL text.
 const ALWAYS_OFF: [&str; 4] = ["h2", "hyper", "tonic", "sqlx::query"];
-/// Target prefix of the Temporal SDK, whose spans never reach the trace
-/// exporter (its events still reach logs): it opens its workflow span again on
-/// every replay and a new trace on every poll. [`crate::temporal`] traces
-/// workflows and activities instead.
+/// Target prefix of the Temporal SDK, kept out of the trace exporter (its
+/// events still reach logs through the log bridge): it opens its workflow span
+/// again on every replay and a new trace on every poll. [`crate::temporal`]
+/// traces workflows and activities instead.
 const SDK_SPANS_OFF: &str = "temporalio_";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -286,9 +286,11 @@ impl TelemetryGuard {
             .with(
                 tracing_opentelemetry::layer()
                     .with_tracer(self.tracer.tracer(service_name))
-                    .with_filter(filter_fn(|metadata| {
-                        !(metadata.is_span() && metadata.target().starts_with(SDK_SPANS_OFF))
-                    })),
+                    .with_filter(
+                        Targets::new()
+                            .with_default(LevelFilter::TRACE)
+                            .with_target(SDK_SPANS_OFF, LevelFilter::OFF),
+                    ),
             )
             .with(OpenTelemetryTracingBridge::new(&self.logger))
             .try_init()?;

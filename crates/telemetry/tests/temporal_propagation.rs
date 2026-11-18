@@ -137,6 +137,16 @@ fn inject_writes_the_w3c_traceparent_as_a_json_map() {
 }
 
 #[test]
+fn only_w3c_context_travels_whatever_the_global_propagator() {
+    // No telemetry installed: the global propagator is the no-op one.
+    let headers = temporal::inject_headers(&remote_context());
+
+    assert_eq!(headers.keys().collect::<Vec<_>>(), [HEADER_KEY]);
+    let cx = temporal::extract_context(&headers);
+    assert_eq!(cx.span().span_context().trace_id().to_string(), TRACE_ID);
+}
+
+#[test]
 fn an_empty_context_injects_no_header() {
     let _t = telemetry::init_for_test(config());
 
@@ -174,23 +184,31 @@ fn missing_or_malformed_header_extracts_an_empty_context() {
 }
 
 #[test]
-fn workflow_span_continues_the_header_trace_unless_replaying() {
+fn workflow_context_records_a_completed_span_unless_replaying() {
     let t = telemetry::init_for_test(config());
     let headers = temporal::inject_headers(&remote_context());
 
-    assert!(temporal::workflow_span("ProbeWorkflow", &headers, true).is_none());
-    let span = temporal::workflow_span("ProbeWorkflow", &headers, false);
-    assert!(!span.is_none());
-    drop(span);
+    let replayed = temporal::workflow_context("ProbeWorkflow", &headers, true);
+    assert_eq!(
+        replayed.span().span_context().span_id().to_string(),
+        SPAN_ID
+    );
+    assert!(finished(&t).is_empty(), "a replay records nothing");
+
+    let recorded = temporal::workflow_context("ProbeWorkflow", &headers, false);
 
     let spans = finished(&t);
-    assert_eq!(spans.len(), 1, "{spans:#?}");
+    assert_eq!(spans.len(), 1, "ended without being dropped: {spans:#?}");
     let span = &spans[0];
     assert_eq!(span.name, "workflow ProbeWorkflow");
     assert_eq!(span.span_kind, SpanKind::Server);
     assert_eq!(span.span_context.trace_id().to_string(), TRACE_ID);
     assert_eq!(span.parent_span_id.to_string(), SPAN_ID);
     assert!(span.parent_span_is_remote);
+    assert_eq!(
+        recorded.span().span_context().span_id(),
+        span.span_context.span_id()
+    );
 }
 
 #[test]
@@ -235,14 +253,18 @@ struct ProbeWorkflow;
 
 #[workflow_methods]
 impl ProbeWorkflow {
+    /// Runs `probe_activity` `steps` times, one after the other: with no
+    /// workflow cache, every activity after the first is scheduled by a replay.
     #[run]
-    async fn run(ctx: &mut WorkflowContext<Self>) -> WorkflowResult<()> {
-        ctx.execute_activity(
-            ProbeActivities::probe_activity,
-            (),
-            ActivityOptions::start_to_close_timeout(Duration::from_secs(30)),
-        )
-        .await?;
+    async fn run(ctx: &mut WorkflowContext<Self>, steps: u32) -> WorkflowResult<()> {
+        for _ in 0..steps {
+            ctx.execute_activity(
+                ProbeActivities::probe_activity,
+                (),
+                ActivityOptions::start_to_close_timeout(Duration::from_secs(30)),
+            )
+            .await?;
+        }
         Ok(())
     }
 }
@@ -268,10 +290,10 @@ impl ProbeActivities {
     }
 }
 
-/// Opens the workflow span from the start headers and hands its context to
-/// every activity the workflow schedules, the way a worker wires the module.
+/// Keeps the workflow context of the start headers and hands it to every
+/// activity the workflow schedules, the way a worker wires the module.
 struct TracingInterceptor {
-    span: RefCell<Context>,
+    context: RefCell<Context>,
 }
 
 impl WorkflowInterceptor for TracingInterceptor {
@@ -289,9 +311,9 @@ impl WorkflowInterceptor for TracingInterceptor {
         if replaying {
             REPLAYS.fetch_add(1, Ordering::SeqCst);
         }
-        let span = temporal::workflow_span("ProbeWorkflow", input.headers(), replaying);
-        *self.span.borrow_mut() = span.context();
-        WorkflowInterceptorFuture::new(next.run(input).instrument(span))
+        *self.context.borrow_mut() =
+            temporal::workflow_context("ProbeWorkflow", input.headers(), replaying);
+        next.run(input)
     }
 
     fn schedule_activity(
@@ -306,7 +328,7 @@ impl WorkflowInterceptor for TracingInterceptor {
     ) -> CancellableWorkflowOutboundFuture<ScheduleActivityResult> {
         input
             .headers_mut()
-            .extend(temporal::inject_headers(&self.span.borrow()));
+            .extend(temporal::inject_headers(&self.context.borrow()));
         next.run(input)
     }
 }
@@ -352,16 +374,16 @@ async fn postgres() -> (ContainerAsync<Postgres>, PgPool) {
     (container, pool)
 }
 
-/// `POST /start` runs `ProbeWorkflow` to completion, carrying the request's
-/// trace in the start headers.
-async fn start(State(client): State<Client>) -> &'static str {
+/// `POST /start` runs `ProbeWorkflow` with `steps` activities to completion,
+/// carrying the request's trace in the start headers.
+async fn start(State((client, steps)): State<(Client, u32)>) -> &'static str {
     let header = Header {
         fields: temporal::inject_headers(&Span::current().context()),
     };
     let handle = client
         .start_workflow(
             ProbeWorkflow::run,
-            (),
+            steps,
             WorkflowStartOptions::new(TASK_QUEUE, "probe-1")
                 .header(header)
                 .build(),
@@ -375,9 +397,9 @@ async fn start(State(client): State<Client>) -> &'static str {
     "done"
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn one_trace_from_http_through_workflow_and_activity_to_postgres() {
-    let t = telemetry::init_for_test(config());
+/// Serves one `POST /start` against a worker with no workflow cache, so every
+/// workflow task replays, and returns the exported spans.
+async fn run_probe(t: &TestTelemetry, steps: u32) -> Vec<SpanData> {
     let ((_temporal, client), (_postgres, pool)) = tokio::join!(temporal_server(), postgres());
 
     let runtime = Runtime::from_current_tokio(RuntimeOptions::default()).expect("runtime");
@@ -387,10 +409,9 @@ async fn one_trace_from_http_through_workflow_and_activity_to_postgres() {
         .register_activities(ProbeActivities { pool })
         .workflow_interceptor(WorkflowInterceptorConstructor::new(|_| {
             TracingInterceptor {
-                span: RefCell::new(Context::new()),
+                context: RefCell::new(Context::new()),
             }
         }))
-        // No cache: every workflow task rebuilds the workflow by replaying its history.
         .max_cached_workflows(0_usize)
         .build();
     let mut worker = Worker::new(&runtime, client.clone(), options).expect("worker");
@@ -398,7 +419,7 @@ async fn one_trace_from_http_through_workflow_and_activity_to_postgres() {
 
     let app = Router::new()
         .route("/start", post(start))
-        .with_state(client)
+        .with_state((client, steps))
         .layer(http_trace_layer());
     let request = Request::post("/start")
         .body(Body::empty())
@@ -414,17 +435,27 @@ async fn one_trace_from_http_through_workflow_and_activity_to_postgres() {
     run.expect("worker run");
     assert_eq!(response.status(), 200);
     drop(response);
-
-    let spans = finished(&t);
-    let ids: HashSet<_> = spans.iter().map(|s| s.span_context.trace_id()).collect();
-    assert_eq!(ids.len(), 1, "{spans:#?}");
-    for name in ["POST /start", "activity probe_activity", "SELECT probe"] {
-        assert_eq!(count(&spans, name), 1, "{name} in {spans:#?}");
-    }
     assert!(
         REPLAYS.load(Ordering::SeqCst) >= 1,
         "the workflow must have replayed"
     );
+    finished(t)
+}
+
+fn trace_ids(spans: &[SpanData]) -> HashSet<TraceId> {
+    spans.iter().map(|s| s.span_context.trace_id()).collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn one_trace_from_http_through_workflow_and_activity_to_postgres() {
+    let t = telemetry::init_for_test(config());
+
+    let spans = run_probe(&t, 1).await;
+
+    assert_eq!(trace_ids(&spans).len(), 1, "{spans:#?}");
+    for name in ["POST /start", "activity probe_activity", "SELECT probe"] {
+        assert_eq!(count(&spans, name), 1, "{name} in {spans:#?}");
+    }
     assert_eq!(
         count(&spans, "workflow ProbeWorkflow"),
         1,
@@ -437,4 +468,33 @@ async fn one_trace_from_http_through_workflow_and_activity_to_postgres() {
     assert_eq!(workflow.parent_span_id, http.span_context.span_id());
     assert_eq!(activity.parent_span_id, workflow.span_context.span_id());
     assert_eq!(query.parent_span_id, activity.span_context.span_id());
+    // A completed span: it never stays open while the workflow waits.
+    assert!(workflow.end_time <= activity.start_time, "{spans:#?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn activities_scheduled_after_a_replay_stay_in_the_trace() {
+    let t = telemetry::init_for_test(config());
+
+    let spans = run_probe(&t, 2).await;
+
+    assert_eq!(trace_ids(&spans).len(), 1, "{spans:#?}");
+    assert_eq!(count(&spans, "activity probe_activity"), 2, "{spans:#?}");
+    assert_eq!(
+        count(&spans, "workflow ProbeWorkflow"),
+        1,
+        "replay must not duplicate spans"
+    );
+    let http = span_named(&spans, "POST /start");
+    let workflow = span_named(&spans, "workflow ProbeWorkflow");
+    let parents: HashSet<_> = spans
+        .iter()
+        .filter(|span| span.name == "activity probe_activity")
+        .map(|span| span.parent_span_id)
+        .collect();
+    // The first activity is scheduled by the recorded execution, the second by a replay.
+    assert_eq!(
+        parents,
+        HashSet::from([workflow.span_context.span_id(), http.span_context.span_id()])
+    );
 }
