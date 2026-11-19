@@ -1,0 +1,15 @@
+pg_version = "18.0"
+# store::migrate wraps each file in a transaction unless it starts with "-- no-transaction".
+assume_in_transaction = true
+
+# The runner sets lock_timeout (3 s) and statement_timeout on every migration session, and a convention
+# test rejects any file that changes them, so asking each file to set its own would only duplicate that.
+# prefer-robust-stmts would add IF NOT EXISTS to concurrent index builds, which keeps the INVALID index a
+# failed build leaves; the runner drops it instead (convention test: concurrent_index_migrations_are_retry_safe).
+# A smallint key that a CHECK pins to one value cannot run out, so prefer-bigint-over-smallint is off.
+excluded_rules = [
+  "require-lock-timeout",
+  "require-statement-timeout",
+  "prefer-robust-stmts",
+  "prefer-bigint-over-smallint",
+]

@@ -1,0 +1,77 @@
+name: migrations
+
+# Checks of a change to the database schema: squawk rejects migrations that lock tables for long, and the
+# tests of the version on the base branch must still pass against the new migrations, because that version
+# keeps serving while they run.
+on:
+  pull_request:
+    paths:
+      - crates/store/migrations/**
+      - tests/migrations/**
+      - .squawk.toml
+      - .github/workflows/migrations.yml
+
+concurrency:
+  group: migrations-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  SQUAWK_VERSION: 2.71.0
+  SQUAWK_SHA256: ab978cb412e5e5eb2f06aaa4c5035a1567f6eba53274d7d1e068f73169b88bbd
+
+jobs:
+  lint:
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install squawk
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/squawk" \
+            "https://github.com/sbdchd/squawk/releases/download/v${SQUAWK_VERSION}/squawk-linux-x64"
+          echo "${SQUAWK_SHA256}  $RUNNER_TEMP/squawk" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/squawk"
+          mkdir "$RUNNER_TEMP/bin"
+          mv "$RUNNER_TEMP/squawk" "$RUNNER_TEMP/bin/squawk"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      # Fails when a rule stops catching the unsafe change it exists for.
+      - name: Check that squawk rejects the unsafe examples
+        run: tests/migrations/check-unsafe.sh
+      - name: Lint the migrations this change adds
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          mapfile -t added < <(git diff --name-only --diff-filter=A "origin/$BASE_REF" HEAD -- 'crates/store/migrations/*.up.sql')
+          if [ "${#added[@]}" -eq 0 ]; then
+            echo "No migration added."
+          else
+            squawk "${added[@]}"
+          fi
+
+  schema-compat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # Next to the checkout so the cache covers it; the previous version's checkout builds into it too.
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: taiki-e/install-action@682ce6c3c696a4cd5168a05f98e51aa02b877941 # v2.89.1
+        with:
+          tool: cargo-nextest@0.9.150
+      - name: Run the tests of the base branch against these migrations
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        # The base's tests start Postgres from its infra/local/postgres image, with the extensions RDS has.
+        run: tests/migrations/schema-compat.sh "origin/$BASE_REF"
