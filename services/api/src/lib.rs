@@ -13,6 +13,7 @@ use crate::{readiness::Readiness, user_hash_key::SharedUserHasher};
 #[cfg(feature = "fault-injection")]
 pub mod fault;
 pub mod readiness;
+pub mod recovery_marker;
 pub mod user_hash_key;
 
 /// What the handlers share for the life of the process.

@@ -2,7 +2,10 @@
 
 use std::time::Duration;
 
-use sqlx::{PgPool, postgres::PgPoolOptions};
+use sqlx::{
+    PgPool,
+    postgres::{PgConnectOptions, PgPoolOptions},
+};
 use testcontainers::{
     ContainerAsync, GenericBuildableImage, ImageExt as _,
     runners::{AsyncBuilder as _, AsyncRunner as _},
@@ -17,6 +20,9 @@ const DOCKERFILE: &str = concat!(
     "/../../infra/local/postgres/Dockerfile"
 );
 
+/// The local stack's Postgres, as long as it is kept.
+pub type Container = ContainerAsync<Postgres>;
+
 /// Starts the local stack's Postgres image (`pg_partman`, `pg_cron`
 /// preloaded) with the compose service's flags, runs [`crate::MIGRATOR`], and
 /// returns a pool of `pool_size` connections built from
@@ -25,7 +31,25 @@ const DOCKERFILE: &str = concat!(
 /// # Panics
 ///
 /// Panics when Docker cannot build or start the image, or the migrations fail.
-pub async fn database(pool_size: u32) -> (ContainerAsync<Postgres>, PgPool) {
+pub async fn database(pool_size: u32) -> (Container, PgPool) {
+    let (container, options) = server().await;
+    let pool = PgPoolOptions::new()
+        .max_connections(pool_size)
+        .acquire_timeout(Duration::from_secs(5))
+        .connect_with(options)
+        .await
+        .expect("connect");
+    crate::MIGRATOR.run(&pool).await.expect("migrate");
+    (container, pool)
+}
+
+/// Starts the image like [`database`] but migrates nothing, and returns the
+/// superuser's connect options.
+///
+/// # Panics
+///
+/// Panics when Docker cannot build or start the image.
+pub async fn server() -> (Container, PgConnectOptions) {
     // Test processes build the image concurrently and all but one can lose
     // the race to tag it; a retry finds every layer cached. The built image is
     // started through the Postgres module, which knows when it is ready.
@@ -62,12 +86,5 @@ pub async fn database(pool_size: u32) -> (ContainerAsync<Postgres>, PgPool) {
         container.get_host().await.expect("host"),
         container.get_host_port_ipv4(5432).await.expect("port"),
     );
-    let pool = PgPoolOptions::new()
-        .max_connections(pool_size)
-        .acquire_timeout(Duration::from_secs(5))
-        .connect_with(crate::connect_options(&url).expect("valid url"))
-        .await
-        .expect("connect");
-    crate::MIGRATOR.run(&pool).await.expect("migrate");
-    (container, pool)
+    (container, crate::connect_options(&url).expect("valid url"))
 }

@@ -70,6 +70,33 @@ It exits with 1 when any Sereno flow could not be measured, when Sereno breaks a
 
 The third-party budget of 3 counts hosts in the harness and requests in the Lighthouse CI assertions of `apps/web/lighthouserc.json`.
 
+## Database migrations
+
+Migrations live in `crates/store/migrations` and are applied by `api migrate` (`store::migrate::run_migrations`) as the `migrator` database user, before a new version of the API serves. The previous version keeps serving while they run, and a deploy that fails is rolled back by running the previous binary, never by reverting the schema. So every migration must work with the version before it (N-1):
+
+- **Expand, then contract.** Add a column, table or index in one release; start using it in the next; drop what the old version reads only once no running version reads it. A rename is an add, a dual write, a backfill and, later, a drop.
+- **New columns** are nullable or have a constant default, which PostgreSQL adds without rewriting the table. Add `NOT NULL` to an existing column with a `CHECK (...) NOT VALID` constraint, `VALIDATE CONSTRAINT` in a later migration, then `SET NOT NULL`.
+- **Locks.** The migration session waits at most 3 s for a lock (`lock_timeout`) and 10 minutes for a statement (`statement_timeout`). A migration blocked by a long transaction fails with `55P03` instead of stalling every query queued behind it; run it again. Keep each statement's lock short.
+- **Indexes on existing tables** use `CREATE INDEX CONCURRENTLY`, alone in a file whose first line is `-- no-transaction`. sqlx sends a file as one query, and PostgreSQL runs a query of several statements as one implicit transaction, where `CONCURRENTLY` is refused, so such a file holds exactly one statement. A build that fails leaves an `INVALID` index behind; the next run of `api migrate` drops it before migrating, so the same file builds it again. Never write `IF NOT EXISTS` there: it would keep the invalid index.
+- **Backfills** run in batches that commit as they go, so no transaction holds row locks for long: one `DO` block in its own `-- no-transaction` file, with a `COMMIT` after each batch (transaction control works only in a block that is the whole query). The block must finish within the 10-minute statement timeout; a longer backfill belongs in a worker job.
+
+  ```sql
+  -- no-transaction
+  DO $$
+  BEGIN
+    LOOP
+      UPDATE account SET country = 'CO'
+      WHERE id IN (SELECT id FROM account WHERE country IS NULL LIMIT 1000);
+      EXIT WHEN NOT FOUND;
+      COMMIT;
+    END LOOP;
+  END
+  $$;
+  ```
+
+- **Roles and extensions.** `migrator` owns what it creates and grants the other users (`app_api`, `app_worker`, `restore_validator`) what they need; it cannot create roles or extensions. A new extension or user goes into `infra/scripts/db-bootstrap.sql`, which runs as the RDS master user, and a migration only refers to it.
+- **Down migrations** exist for local development and tests. `crates/store/tests/migration_conventions.rs` checks these file rules.
+
 ## Pull requests
 
 - Link the official documentation and reference repositories of every external service you integrate.

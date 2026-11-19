@@ -1,7 +1,7 @@
 use std::{env, process::ExitCode};
 
 use api::{
-    AppState,
+    AppState, recovery_marker,
     user_hash_key::{self, SharedUserHasher},
 };
 use sqlx::postgres::PgPoolOptions;
@@ -12,8 +12,43 @@ const DEFAULT_PORT: u16 = 8080;
 /// Per process; two run during a deploy, well under a `db.t4g.micro`'s limit.
 const DB_CONNECTIONS: u32 = 10;
 
+/// `api` serves; `api migrate` applies the schema migrations and exits. The
+/// deploy runs it as the `migrator` database user, before the new version serves.
 #[tokio::main]
 async fn main() -> ExitCode {
+    let mut args = env::args().skip(1);
+    match (args.next().as_deref(), args.next()) {
+        (None, _) => serve().await,
+        (Some("migrate"), None) => migrate().await,
+        _ => {
+            eprintln!("usage: api [migrate]");
+            ExitCode::from(2)
+        }
+    }
+}
+
+async fn migrate() -> ExitCode {
+    let options = match store::connect_options_from_env().await {
+        Ok(options) => options,
+        Err(error) => {
+            eprintln!("database: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    match store::migrate::run_migrations(options).await {
+        Ok(()) => {
+            let latest = store::MIGRATOR.iter().map(|m| m.version).max().unwrap_or(0);
+            println!("the schema is at migration {latest}");
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("migrate: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+async fn serve() -> ExitCode {
     // Declared first so it is dropped last, after the server has drained.
     let _telemetry = start_telemetry();
     let pool = match store::pool_from_env(PgPoolOptions::new().max_connections(DB_CONNECTIONS)) {
@@ -23,6 +58,8 @@ async fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    // Runs for the life of the process; nothing awaits it.
+    let _marker = recovery_marker::spawn_recovery_marker(pool.clone(), recovery_marker::INTERVAL);
     let state = AppState::new(pool);
     load_user_hash_key(&state.user_hasher);
     let app = api::router(state);

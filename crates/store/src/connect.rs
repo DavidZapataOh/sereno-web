@@ -79,6 +79,15 @@ impl Rds {
     }
 }
 
+/// Why [`connect_options_from_env`] could not produce options.
+#[derive(Debug, thiserror::Error)]
+pub enum ConnectError {
+    #[error(transparent)]
+    Config(#[from] ConfigError),
+    #[error("cannot sign an RDS IAM token: {0}")]
+    Sign(BoxError),
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
     Url(String),
@@ -131,28 +140,70 @@ pub fn pool_from_env(options: PgPoolOptions) -> Result<PgPool, ConfigError> {
     }
 }
 
+/// Connect options for the database the environment names, signed in for
+/// the next 15 minutes: on RDS, it waits for one IAM token. For one-shot
+/// commands such as `api migrate`, which open their connections at once;
+/// a service keeps a pool from [`pool_from_env`] instead.
+///
+/// # Errors
+///
+/// Returns an error when the environment names no database or names it
+/// badly, or when no token can be signed within 10 s.
+pub async fn connect_options_from_env() -> Result<PgConnectOptions, ConnectError> {
+    match Target::from_lookup(|name| std::env::var(name).ok())? {
+        Target::Url(url) => Ok(crate::connect_options(&url).map_err(ConfigError::InvalidUrl)?),
+        Target::Rds(rds) => {
+            let token = timeout(SIGN_TIMEOUT, async { Signer::new(&rds).await.sign().await })
+                .await
+                .unwrap_or_else(|_| Err("signing timed out".into()))
+                .map_err(ConnectError::Sign)?;
+            Ok(rds.connect_options().password(&token))
+        }
+    }
+}
+
 type BoxError = Box<dyn StdError + Send + Sync>;
 
-async fn keep_token_fresh(pool: PgPool, base: PgConnectOptions, rds: Rds) {
-    // The instance role's credentials and the region come from instance metadata.
-    let sdk = Arc::new(aws_config::load_from_env().await);
-    let generator = Arc::new(AuthTokenGenerator::new(
-        Config::builder()
-            .hostname(rds.host)
-            .port(u64::from(rds.port))
-            .username(rds.user)
-            .build()
-            .expect("hostname, port and username are set"),
-    ));
-    renew(&pool, &base, || {
-        let (sdk, generator) = (Arc::clone(&sdk), Arc::clone(&generator));
-        async move {
-            // Without a region the generator would sign for us-east-1.
-            if sdk.region().is_none() {
-                return Err("no AWS region is configured".into());
-            }
-            Ok(generator.auth_token(&sdk).await?.as_str().to_owned())
+/// Signs IAM tokens for one database user.
+struct Signer {
+    sdk: aws_config::SdkConfig,
+    generator: AuthTokenGenerator,
+}
+
+impl Signer {
+    async fn new(rds: &Rds) -> Self {
+        // The instance role's credentials and the region come from instance metadata.
+        let sdk = aws_config::load_from_env().await;
+        let generator = AuthTokenGenerator::new(
+            Config::builder()
+                .hostname(&rds.host)
+                .port(u64::from(rds.port))
+                .username(&rds.user)
+                .build()
+                .expect("hostname, port and username are set"),
+        );
+        Self { sdk, generator }
+    }
+
+    async fn sign(&self) -> Result<String, BoxError> {
+        // Without a region the generator would sign for us-east-1.
+        if self.sdk.region().is_none() {
+            return Err("no AWS region is configured".into());
         }
+        Ok(self
+            .generator
+            .auth_token(&self.sdk)
+            .await?
+            .as_str()
+            .to_owned())
+    }
+}
+
+async fn keep_token_fresh(pool: PgPool, base: PgConnectOptions, rds: Rds) {
+    let signer = Arc::new(Signer::new(&rds).await);
+    renew(&pool, &base, || {
+        let signer = Arc::clone(&signer);
+        async move { signer.sign().await }
     })
     .await;
 }

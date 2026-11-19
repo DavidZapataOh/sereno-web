@@ -49,7 +49,7 @@ pub enum Check {
 /// error text can carry connection details. The pool retries a refused
 /// connection until its deadline, so a database that is down, unreachable
 /// or hung reports `timeout`; a rejected sign-in or certificate fails at once.
-fn failure_kind(error: &sqlx::Error) -> &'static str {
+pub(crate) fn failure_kind(error: &sqlx::Error) -> &'static str {
     match error {
         sqlx::Error::PoolTimedOut => "timeout",
         sqlx::Error::Tls(_) => "tls",

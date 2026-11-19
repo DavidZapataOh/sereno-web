@@ -160,6 +160,13 @@ jobs:
             aws ec2 start-instances --instance-ids "$id" >/dev/null
             aws ec2 wait instance-running --instance-ids "$id"
           fi
+      # The database users and extensions migrations need, before anything migrates. psql runs here, through the
+      # host's port forwarding, so the master password never reaches the host; this runner image has no psql.
+      - name: Bootstrap the database
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends postgresql-client >/dev/null
+          infra/scripts/db-bootstrap.sh staging
       # Session secrets are created empty by the apply. Values go to the CLI on stdin, never in argv. The
       # bearer token must equal the Vercel preview's OTEL_EXPORTER_OTLP_HEADERS, so it comes from a
       # repository secret; the user hash key is new each session, since staging's hashes need not outlive it.
