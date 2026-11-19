@@ -58,9 +58,10 @@ fn every_request_fails_at_ratio_1() {
     );
 }
 
-#[test]
-fn an_invalid_ratio_stops_the_api() {
-    let mut api = api("0,05")
+/// Runs the api until it exits on its own (at most 10 s) and returns whether
+/// it succeeded and what it wrote to stderr.
+fn exit_of(mut command: Command) -> (bool, String) {
+    let mut api = command
         .env("PORT", "0")
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -73,7 +74,7 @@ fn an_invalid_ratio_stops_the_api() {
         }
         if Instant::now() > deadline {
             api.kill().expect("stop the api");
-            panic!("the api kept running with an invalid ratio");
+            panic!("the api kept running");
         }
         std::thread::sleep(Duration::from_millis(50));
     };
@@ -83,12 +84,32 @@ fn an_invalid_ratio_stops_the_api() {
         .expect("piped stderr")
         .read_to_string(&mut stderr)
         .expect("read stderr");
+    (status.success(), stderr)
+}
 
-    assert!(!status.success());
+#[test]
+fn an_invalid_ratio_stops_the_api() {
+    let (success, stderr) = exit_of(api("0,05"));
+    assert!(!success);
     assert!(
         stderr
             .lines()
             .any(|line| line == "FAULT_5XX_RATIO must be a number from 0 to 1"),
+        "{stderr}"
+    );
+}
+
+/// Even a drill build never injects faults into production.
+#[test]
+fn fault_injection_is_refused_in_prod() {
+    let mut command = api("0.05");
+    command.env("SERENO_ENV", "prod");
+    let (success, stderr) = exit_of(command);
+    assert!(!success);
+    assert!(
+        stderr
+            .lines()
+            .any(|line| line == "FAULT_5XX_RATIO is refused when SERENO_ENV=prod"),
         "{stderr}"
     );
 }

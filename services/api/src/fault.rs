@@ -19,8 +19,12 @@ use tower::{Layer, Service};
 pub const RATIO_VAR: &str = "FAULT_5XX_RATIO";
 
 #[derive(Debug, thiserror::Error)]
-#[error("{RATIO_VAR} must be a number from 0 to 1")]
-pub struct InvalidRatio;
+pub enum FaultError {
+    #[error("{RATIO_VAR} must be a number from 0 to 1")]
+    InvalidRatio,
+    #[error("{RATIO_VAR} is refused when SERENO_ENV=prod")]
+    Prod,
+}
 
 #[derive(Clone, Debug)]
 pub struct FaultLayer {
@@ -32,13 +36,13 @@ impl FaultLayer {
     /// # Errors
     ///
     /// Rejects a ratio outside `[0, 1]`, NaN included.
-    pub fn new(ratio: f64) -> Result<Self, InvalidRatio> {
+    pub fn new(ratio: f64) -> Result<Self, FaultError> {
         Self::with_rng(ratio, fastrand::Rng::new())
     }
 
-    fn with_rng(ratio: f64, rng: fastrand::Rng) -> Result<Self, InvalidRatio> {
+    fn with_rng(ratio: f64, rng: fastrand::Rng) -> Result<Self, FaultError> {
         if !(0.0..=1.0).contains(&ratio) {
-            return Err(InvalidRatio);
+            return Err(FaultError::InvalidRatio);
         }
         Ok(Self {
             ratio,
@@ -61,22 +65,31 @@ impl FaultLayer {
 /// # Errors
 ///
 /// Rejects a value that is not a number from 0 to 1, so a drill never runs
-/// with a ratio it did not ask for.
-pub fn layer_from_env() -> Result<Option<FaultLayer>, InvalidRatio> {
+/// with a ratio it did not ask for, and any ratio when `SERENO_ENV` is
+/// `prod`, so a drill build that reaches production still serves normally
+/// or not at all.
+pub fn layer_from_env() -> Result<Option<FaultLayer>, FaultError> {
+    let sereno_env = env::var("SERENO_ENV").ok();
     match env::var(RATIO_VAR) {
-        Ok(value) => layer_from(Some(&value)),
-        Err(env::VarError::NotPresent) => layer_from(None),
-        Err(env::VarError::NotUnicode(_)) => Err(InvalidRatio),
+        Ok(value) => layer_from(Some(&value), sereno_env.as_deref()),
+        Err(env::VarError::NotPresent) => layer_from(None, sereno_env.as_deref()),
+        Err(env::VarError::NotUnicode(_)) => Err(FaultError::InvalidRatio),
     }
 }
 
-fn layer_from(value: Option<&str>) -> Result<Option<FaultLayer>, InvalidRatio> {
+fn layer_from(
+    value: Option<&str>,
+    sereno_env: Option<&str>,
+) -> Result<Option<FaultLayer>, FaultError> {
+    if value.is_some() && sereno_env == Some("prod") {
+        return Err(FaultError::Prod);
+    }
     value
         .map(|value| {
             value
                 .trim()
                 .parse()
-                .map_err(|_| InvalidRatio)
+                .map_err(|_| FaultError::InvalidRatio)
                 .and_then(FaultLayer::new)
         })
         .transpose()
@@ -151,13 +164,28 @@ mod tests {
 
     #[test]
     fn ratio_comes_from_the_variable_and_only_when_set() {
-        assert!(matches!(layer_from(None), Ok(None)));
+        assert!(matches!(layer_from(None, None), Ok(None)));
         assert!(
-            matches!(layer_from(Some("0.05")), Ok(Some(layer)) if (layer.ratio - 0.05).abs() < f64::EPSILON)
+            matches!(layer_from(Some("0.05"), Some("staging")), Ok(Some(layer)) if (layer.ratio - 0.05).abs() < f64::EPSILON)
         );
         for invalid in ["", "five", "1.5", "NaN"] {
-            assert!(layer_from(Some(invalid)).is_err(), "{invalid:?}");
+            assert!(
+                matches!(
+                    layer_from(Some(invalid), None),
+                    Err(FaultError::InvalidRatio)
+                ),
+                "{invalid:?}"
+            );
         }
+    }
+
+    #[test]
+    fn prod_refuses_faults_but_runs_without_them() {
+        assert!(matches!(
+            layer_from(Some("0.05"), Some("prod")),
+            Err(FaultError::Prod)
+        ));
+        assert!(matches!(layer_from(None, Some("prod")), Ok(None)));
     }
 
     async fn status(layer: FaultLayer) -> StatusCode {

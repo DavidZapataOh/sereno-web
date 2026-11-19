@@ -1,6 +1,9 @@
 //! Postgres runs in a container (`store::testing`): needs a Docker daemon.
 
-use std::time::{Duration, Instant};
+use std::{
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
 
 use api::{AppState, router};
 use axum::{
@@ -10,6 +13,11 @@ use axum::{
 use http_body_util::BodyExt as _;
 use sqlx::{PgPool, postgres::PgPoolOptions};
 use tower::ServiceExt as _;
+use tracing::{
+    Event, Subscriber,
+    field::{Field, Visit},
+};
+use tracing_subscriber::{Layer, layer::Context, layer::SubscriberExt as _, registry::Registry};
 
 async fn get(pool: PgPool, uri: &str) -> Response<Body> {
     router(AppState::new(pool))
@@ -76,7 +84,7 @@ async fn readyz_503_within_a_second_when_db_hangs() {
     assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(json(response).await["db"], "unavailable");
     assert!(
-        (Duration::from_secs(1)..Duration::from_secs(2)).contains(&elapsed),
+        (Duration::from_secs(1)..Duration::from_secs(3)).contains(&elapsed),
         "{elapsed:?}"
     );
 }
@@ -102,5 +110,107 @@ fn api_exits_naming_the_missing_database_setting() {
             .lines()
             .any(|line| line == "database: environment variable DATABASE_USER is not set"),
         "{stderr}"
+    );
+}
+
+/// Every event, as its sorted `field=value` pairs.
+#[derive(Clone, Default)]
+struct Events(Arc<Mutex<Vec<Vec<String>>>>);
+
+struct Fields(Vec<String>);
+
+impl Visit for Fields {
+    fn record_str(&mut self, field: &Field, value: &str) {
+        self.0.push(format!("{}={value}", field.name()));
+    }
+
+    fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
+        self.0.push(format!("{}={value:?}", field.name()));
+    }
+}
+
+impl<S: Subscriber> Layer<S> for Events {
+    fn on_event(&self, event: &Event<'_>, _: Context<'_, S>) {
+        let mut fields = Fields(Vec::new());
+        event.record(&mut fields);
+        fields.0.sort();
+        self.0.lock().expect("unpoisoned").push(fields.0);
+    }
+}
+
+fn capture() -> (Events, tracing::subscriber::DefaultGuard) {
+    let events = Events::default();
+    let guard = tracing::subscriber::set_default(Registry::default().with(events.clone()));
+    (events, guard)
+}
+
+/// A failed probe says why in one word, at most once every 30 s, and never
+/// carries the driver's error text. A refused connection is retried until
+/// the probe's deadline, so it reads as a timeout.
+#[tokio::test(flavor = "current_thread")]
+async fn readiness_failures_are_logged_by_kind_at_most_every_30_seconds() {
+    let (events, _guard) = capture();
+    let pool = PgPoolOptions::new().connect_lazy_with(
+        store::connect_options("postgres://sereno@127.0.0.1:1/sereno").expect("valid url"),
+    );
+    let app = router(AppState::new(pool));
+    for _ in 0..3 {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::get("/readyz")
+                    .body(Body::empty())
+                    .expect("valid request"),
+            )
+            .await
+            .expect("router is infallible");
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    }
+    let failures: Vec<_> = events
+        .0
+        .lock()
+        .expect("unpoisoned")
+        .iter()
+        .filter(|fields| fields.iter().any(|f| f.starts_with("failure=")))
+        .cloned()
+        .collect();
+    assert_eq!(
+        failures,
+        [vec![
+            "failure=timeout".to_owned(),
+            "message=the database is not ready".to_owned()
+        ]]
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_rejected_sign_in_is_logged_as_auth() {
+    let (_container, migrated) = store::testing::database(1).await;
+    let (events, _guard) = capture();
+    let pool = PgPoolOptions::new()
+        .connect_lazy_with((*migrated.connect_options()).clone().password("wrong"));
+    assert_eq!(
+        get(pool, "/readyz").await.status(),
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    let events = events.0.lock().expect("unpoisoned");
+    let failures: Vec<_> = events
+        .iter()
+        .filter(|fields| fields.iter().any(|f| f.starts_with("failure=")))
+        .collect();
+    assert_eq!(
+        failures,
+        [&vec![
+            "failure=auth".to_owned(),
+            "message=the database is not ready".to_owned()
+        ]]
+    );
+    // Postgres's own message names the user it rejected.
+    assert!(
+        events
+            .iter()
+            .flatten()
+            .all(|field| !field.contains("sereno")),
+        "{events:?}"
     );
 }

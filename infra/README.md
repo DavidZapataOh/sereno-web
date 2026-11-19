@@ -91,6 +91,7 @@ Set each secret from a file, never from the command line: `gh secret set NAME < 
   - The repository variable `PROD_ENABLE_APPROVED` must be `true` (`gh variable set PROD_ENABLE_APPROVED --body true`) before the change is merged. The apply job refuses a plan that enables prod without it, and keeps refusing every prod apply while prod is enabled and the variable is not `true`, so deleting it stops prod's applies.
 
   While prod is disabled, CI neither builds nor reads the rotation function's zip; it builds it once `enabled` is `true`.
+- The services' environment, `/etc/sereno/env` on the host, comes from `service_env` plus the database contract the host module adds (`DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_NAME`; the units set `DATABASE_USER`). Services sign in to the database with IAM tokens; never put libpq's `PG*` variables (`PGPASSWORD`, `PGOPTIONS`, `PGSSLCERT`, ...) there, because the database driver reads them as defaults.
 - `staging` is created and destroyed per session. Its Temporal namespace and service accounts live in `envs/staging-temporal`, which no session destroys, so the rotator key loaded by hand stays valid. The namespace and the rotator account carry `prevent_destroy` (in `modules/temporal`, so prod's too): to remove one on purpose, a reviewed change first deletes that `lifecycle` block, then `terraform destroy` runs, and the block comes back in the same change.
 
 First run in a fresh pair of accounts, after `bootstrap`:

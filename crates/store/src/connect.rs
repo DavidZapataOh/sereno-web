@@ -1,6 +1,11 @@
 //! Where a service connects: a URL locally and in tests; on AWS, the RDS
 //! instance from the host's environment contract, signed in with short-lived
 //! IAM tokens over TLS verified against Amazon RDS's certificate authorities.
+//!
+//! The contract is `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_NAME` and
+//! `DATABASE_USER`, nothing else: libpq's `PG*` variables (`PGPASSWORD`,
+//! `PGOPTIONS`, `PGSSLCERT`, ...) must never be set for a service, because
+//! sqlx reads them as defaults for whatever these options leave unset.
 
 use std::{error::Error as StdError, sync::Arc, time::Duration};
 
@@ -12,7 +17,11 @@ use sqlx::{
 use tokio::time::{sleep, timeout};
 
 /// Amazon RDS root CAs (RSA2048, RSA4096, ECC384) of the launch region
-/// (us-east-1) and the recovery region (us-east-2), from
+/// (us-east-1) and the recovery region (us-east-2). sqlx adds them to the
+/// Mozilla roots it always trusts (webpki-roots); it cannot be limited to
+/// them. RDS certificates chain only to these private CAs, which is what
+/// verification matches in practice, but a public CA that wrongly issued a
+/// certificate for the instance's name would be accepted too. From
 /// <https://truststore.pki.rds.amazonaws.com/us-east-1/us-east-1-bundle.pem>
 /// and <https://truststore.pki.rds.amazonaws.com/us-east-2/us-east-2-bundle.pem>,
 /// fetched 2026-11-18.
@@ -55,7 +64,8 @@ pub struct Rds {
 impl Rds {
     /// Options without a password: the IAM token is set, and renewed, by
     /// [`pool_from_env`]. `verify-full` checks the certificate chain against
-    /// the pinned RDS CAs and the certificate's name against `host`.
+    /// the Mozilla roots plus the RDS CAs (see [`RDS_CA`]) and the
+    /// certificate's name against `host`.
     #[must_use]
     pub fn connect_options(&self) -> PgConnectOptions {
         PgConnectOptions::new_without_pgpass()
