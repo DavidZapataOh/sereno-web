@@ -19,6 +19,33 @@ on:
       reason:
         description: "up: why, required when the session passes the 40-hour monthly budget"
         type: string
+  # The drills bring staging up and take it down through this workflow, so the apply role (which trusts it on
+  # main) applies for them and their sessions queue with the manual ones. A called workflow sees its caller's
+  # event: a drill runs by hand (workflow_dispatch), so the jobs below take its calls as manual runs.
+  workflow_call:
+    inputs:
+      action:
+        description: up or down
+        type: string
+        required: true
+      hours:
+        description: "up: hours until the session expires (1-8)"
+        type: number
+        default: 4
+      reason:
+        description: "up: why, required when the session passes the 40-hour monthly budget"
+        type: string
+        default: ""
+    # The repository secrets a manual run reads; `down` needs only the first five.
+    secrets:
+      CLOUDFLARE_API_TOKEN:
+      TEMPORAL_CLOUD_API_KEY:
+      SENTRY_AUTH_TOKEN:
+      VERCEL_API_TOKEN:
+      GRAFANA_SM_ACCESS_TOKEN:
+      GRAFANA_OTLP_TOKEN:
+      GRAFANA_ALERTING_READ_TOKEN:
+      OTLP_BEARER_TOKEN_STAGING:
   schedule:
     - cron: "41 */6 * * *"
 

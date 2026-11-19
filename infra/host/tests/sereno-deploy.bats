@@ -56,8 +56,15 @@ EOF
 echo "sereno-canary $*" >>"$CALLS"
 exit "${CANARY_EXIT:-0}"
 EOF
+  # Runs the command as the transient unit would, with the exit status it gives (MIGRATE_EXIT).
+  cat >"$fakes/systemd-run" <<'EOF'
+#!/bin/sh
+echo "systemd-run $*" >>"$CALLS"
+if { true >&9; } 2>/dev/null; then echo "systemd-run holds the deploy lock" >>"$CALLS"; fi
+exit "${MIGRATE_EXIT:-0}"
+EOF
   ln -s "$BATS_TEST_DIRNAME/../../../scripts/deploy/verify-artifact.sh" "$fakes/sereno-verify-artifact"
-  chmod +x "$fakes/aws" "$fakes/systemctl" "$fakes/flock" "$fakes/sereno-canary"
+  chmod +x "$fakes/aws" "$fakes/systemctl" "$fakes/flock" "$fakes/sereno-canary" "$fakes/systemd-run"
   PATH="$fakes:$PATH"
 }
 
@@ -296,4 +303,47 @@ untouched() {
   [ "$(readlink "$SERENO_ROOT/api/8081")" = v1 ]
   [ "$(grep -c '^systemctl restart sereno-api@8081.service' "$CALLS")" -eq 2 ]
   [ -z "$(find "$SERENO_ROOT/api/v1/api" -newermt 2021-01-01)" ]
+}
+
+@test "migrate runs the installed version's migrations as migrator, with the API units' environment and sandbox" {
+  chmod +x "$SERENO_ROOT/api/v1/api"
+
+  run bash "$script" migrate api v1
+
+  [ "$status" -eq 0 ]
+  grep -qx 'flock -n 9' "$CALLS"
+  grep -qx "systemd-run --quiet --collect --wait --pipe --service-type=exec --property=DynamicUser=yes --property=NoNewPrivileges=yes --property=EnvironmentFile=/etc/sereno/env --setenv=DATABASE_USER=migrator $SERENO_ROOT/api/v1/api migrate" "$CALLS"
+  # The lock stays held while the migrations run.
+  grep -qx 'systemd-run holds the deploy lock' "$CALLS"
+  [ "$(grep -c '^systemctl' "$CALLS")" -eq 0 ]
+  [ "$(grep -c '^aws' "$CALLS")" -eq 0 ]
+}
+
+@test "migrate returns the migrations' exit status" {
+  chmod +x "$SERENO_ROOT/api/v1/api"
+  export MIGRATE_EXIT=3
+
+  run bash "$script" migrate api v1
+
+  [ "$status" -eq 3 ]
+  [ "$(grep -c '^systemd-run --quiet' "$CALLS")" -eq 1 ]
+}
+
+@test "migrate needs an installed API version and waits for no deploy" {
+  chmod +x "$SERENO_ROOT/api/v1/api"
+
+  run bash "$script" migrate api v2
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"api v2 is not installed"* ]]
+  [ "$(grep -c '^systemd-run' "$CALLS")" -eq 0 ]
+
+  for args in "migrate worker v1" "migrate api" "migrate api ../v1" "migrate api 8081" "migrate api v1 extra"; do
+    run bash "$script" $args
+    [ "$status" -eq 2 ] || { echo "accepted $args"; false; }
+  done
+
+  export LOCKED=1
+  run bash "$script" migrate api v1
+  [ "$status" -eq 5 ]
+  [ "$(grep -c '^systemd-run' "$CALLS")" -eq 0 ]
 }

@@ -8,6 +8,9 @@
 #   sereno-deploy canary api <version> <sha256>            installs it and moves the API's traffic to it through
 #                                                          sereno-canary, whose result and exit status it returns
 #   sereno-deploy rollback api                             finishes a canary that was killed (sereno-canary rollback)
+#   sereno-deploy migrate api <version>                    applies an installed API version's schema migrations
+#                                                          (api migrate) as the migrator database user, with the
+#                                                          API units' environment, and returns their exit status
 # Each instance runs /opt/sereno/<service>/<port or slot>/<service>, a link to an installed version, so a reboot
 # starts what was serving. The binary, its signed statement and bundle are downloaded into a private directory,
 # checked there (the SHA-256 given, and sereno-verify-artifact against the environment's public key in SSM
@@ -17,15 +20,31 @@
 # while another deploy runs. Redeploying installed bytes (a rollback) only moves the link and restarts.
 set -euo pipefail
 
-usage() { echo "usage: $(basename "$0") [install | canary] <api|worker> <version> <sha256> | rollback api" >&2; exit 2; }
+usage() { echo "usage: $(basename "$0") [install | canary] <api|worker> <version> <sha256> | rollback api | migrate api <version>" >&2; exit 2; }
 
 mode=deploy
-case "${1:-}" in install | canary | rollback) mode="$1" && shift ;; esac
+case "${1:-}" in install | canary | rollback | migrate) mode="$1" && shift ;; esac
 if [ "$mode" = rollback ]; then
   [ "$*" = api ] || usage
   exec 9>"${SERENO_DEPLOY_LOCK:-/run/sereno-deploy.lock}"
   flock -n 9 || { echo "another deploy is running" >&2; exit 5; }
   exec sereno-canary rollback
+fi
+if [ "$mode" = migrate ]; then
+  [ $# -eq 2 ] && [ "$1" = api ] || usage
+  version="$2"
+  [[ "$version" =~ ^[0-9A-Za-z][0-9A-Za-z._-]*$ ]] || usage
+  [[ "$version" =~ ^(8081|8082)(\.new)?$ ]] && usage
+  binary="${SERENO_ROOT:-/opt/sereno}/api/$version/api"
+  [ -x "$binary" ] || { echo "api $version is not installed" >&2; exit 1; }
+  exec 9>"${SERENO_DEPLOY_LOCK:-/run/sereno-deploy.lock}"
+  flock -n 9 || { echo "another deploy is running" >&2; exit 5; }
+  # A transient unit reads /etc/sereno/env exactly as sereno-api@ does, under its own unprivileged user;
+  # systemd-run --wait returns the command's exit status. The lock stays held until it ends.
+  exec systemd-run --quiet --collect --wait --pipe --service-type=exec \
+    --property=DynamicUser=yes --property=NoNewPrivileges=yes \
+    --property=EnvironmentFile=/etc/sereno/env --setenv=DATABASE_USER=migrator \
+    "$binary" migrate
 fi
 [ $# -eq 3 ] || usage
 service="$1" version="$2" sha256="$3"
