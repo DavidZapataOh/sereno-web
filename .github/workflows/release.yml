@@ -1,0 +1,170 @@
+name: release
+
+# Builds a service for the host (Amazon Linux 2023 on arm64, infra/host/build-release.sh), describes it
+# with an SBOM, signs it keyless with Sigstore and publishes it to the environment's artifacts bucket:
+# releases/<service>/<version>/{<service>,<service>.sha256,<service>.sigstore.json,<service>.spdx.json}.
+# The version is the commit, or drill-<commit> for a build with Cargo features (staging drills only), so a
+# drill build never passes for a release. The deploy workflows call it; run by hand on main it publishes
+# too, and with check_reproducible it builds twice without cache and fails unless the bytes match.
+on:
+  workflow_call:
+    inputs:
+      service:
+        description: api, worker or restore-validator
+        type: string
+        required: true
+      features:
+        description: Cargo features, comma-separated; empty for a release
+        type: string
+        default: ""
+      environment:
+        description: staging or prod
+        type: string
+        required: true
+    outputs:
+      version:
+        description: <commit>, or drill-<commit> when built with features
+        value: ${{ jobs.release.outputs.version }}
+      sha256:
+        description: SHA-256 of the published binary
+        value: ${{ jobs.release.outputs.sha256 }}
+  workflow_dispatch:
+    inputs:
+      service:
+        type: choice
+        options: [api, worker, restore-validator]
+        required: true
+      features:
+        description: Cargo features, comma-separated; empty for a release
+        type: string
+        default: ""
+      environment:
+        type: choice
+        options: [staging, prod]
+        required: true
+      check_reproducible:
+        description: Build twice without cache and compare the bytes
+        type: boolean
+        default: false
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  release:
+    # arm64 like the host, so the image builds natively.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      # Sigstore's keyless certificate and the deploy role both rest on the job's OIDC token.
+      id-token: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      sha256: ${{ steps.build.outputs.sha256 }}
+    env:
+      SERVICE: ${{ inputs.service }}
+      FEATURES: ${{ inputs.features }}
+      ENVIRONMENT: ${{ inputs.environment }}
+      CHECK_REPRODUCIBLE: ${{ inputs.check_reproducible == true }}
+      ACCOUNT: ${{ inputs.environment == 'prod' && vars.AWS_ACCOUNT_ID_PROD || vars.AWS_ACCOUNT_ID_STAGING }}
+    steps:
+      - name: Check the inputs
+        run: |
+          # The deploy role and verify-artifact.sh trust release.yml on main only.
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::Releases are built from main only."; exit 1; }
+          case "$SERVICE" in api | worker | restore-validator) ;; *) echo "::error::Unknown service."; exit 1 ;; esac
+          case "$ENVIRONMENT" in staging | prod) ;; *) echo "::error::environment must be staging or prod."; exit 1 ;; esac
+          [[ "$FEATURES" =~ ^([a-z0-9_-]+(,[a-z0-9_-]+)*)?$ ]] || { echo "::error::features must be comma-separated Cargo feature names."; exit 1; }
+          if [ -n "$FEATURES" ] && [ "$ENVIRONMENT" != staging ]; then
+            echo "::error::Builds with features are drills, published to staging only."
+            exit 1
+          fi
+      - name: Name the version
+        id: version
+        run: echo "version=${FEATURES:+drill-}$GITHUB_SHA" >>"$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=moby/buildkit:v0.34.2@sha256:c5f8862f52499773af85bc07695b2379ef08e8002352b0df2c4864c91d78dabe
+      # Exposes the cache service's URL and token to the buildx CLI that build-release.sh runs:
+      # https://docs.docker.com/build/cache/backends/gha/#authentication
+      - uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
+      # The cache holds the image up to the toolchain (the build layer keeps only the binary); only main
+      # writes it, and check_reproducible builds without it.
+      - name: Build
+        id: build
+        run: |
+          if [ "$CHECK_REPRODUCIBLE" = true ]; then
+            cache=(--no-cache)
+          else
+            cache=(--cache-from "type=gha,scope=al2023-release" --cache-to "type=gha,mode=max,scope=al2023-release,ignore-error=true")
+          fi
+          infra/host/build-release.sh "$SERVICE" "${cache[@]}"
+          echo "sha256=$(cut -d' ' -f1 "dist/$SERVICE.sha256")" >>"$GITHUB_OUTPUT"
+      - name: Check the build is reproducible
+        if: env.CHECK_REPRODUCIBLE == 'true'
+        env:
+          FIRST: ${{ steps.build.outputs.sha256 }}
+        run: |
+          infra/host/build-release.sh "$SERVICE" --no-cache
+          second="$(cut -d' ' -f1 "dist/$SERVICE.sha256")"
+          if [ "$second" != "$FIRST" ]; then
+            echo "::error::Two builds of $GITHUB_SHA without cache differ: $FIRST and $second."
+            exit 1
+          fi
+          echo "Two builds without cache gave the same bytes: $second." >>"$GITHUB_STEP_SUMMARY"
+      # The fault layer exists only in drill builds; the runtime also refuses it outside local and staging.
+      - name: Check a release carries no fault injection
+        if: env.FEATURES == ''
+        run: |
+          if grep -aq FAULT_5XX_RATIO "dist/$SERVICE"; then
+            echo "::error::dist/$SERVICE was built with the fault-injection layer; a release must not carry it."
+            exit 1
+          fi
+      - name: Install cosign and syft
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -sSfL -o "$RUNNER_TEMP/bin/cosign" \
+            https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-arm64
+          echo "ade83b7aac62e131cacfe96d958948b2150cc9efec46a570a2649b8e27dedad2  $RUNNER_TEMP/bin/cosign" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/bin/cosign"
+
+          curl -sSfL -o "$RUNNER_TEMP/syft.tar.gz" \
+            https://github.com/anchore/syft/releases/download/v1.56.0/syft_1.56.0_linux_arm64.tar.gz
+          echo "ace61b9397ae28189c674ae332d67a8074dafd71e87724dfb8b22412d8253bb5  $RUNNER_TEMP/syft.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/syft.tar.gz" -C "$RUNNER_TEMP/bin" syft
+          echo "$RUNNER_TEMP/bin" >>"$GITHUB_PATH"
+      # A stripped binary names no crates, so the SBOM reads Cargo.lock: the whole workspace's dependencies,
+      # a superset of what the service links.
+      - name: Describe the dependencies
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          SYFT_CHECK_FOR_APP_UPDATE: "false"
+        run: syft scan file:Cargo.lock --source-name "$SERVICE" --source-version "$VERSION" -o "spdx-json=dist/$SERVICE.spdx.json"
+      # Keyless: Fulcio certifies the job's OIDC identity (this workflow on main) and Rekor logs the signature.
+      - name: Sign
+        run: |
+          cosign sign-blob --yes --bundle "dist/$SERVICE.sigstore.json" "dist/$SERVICE"
+          scripts/deploy/verify-artifact.sh "dist/$SERVICE" "dist/$SERVICE.sigstore.json"
+      # Credentials only now: nothing in the build runs with access to the account.
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: arn:aws:iam::${{ env.ACCOUNT }}:role/github-deploy
+          aws-region: us-east-1
+      # The binary goes last: a release is listed (infra/scripts/latest-release.sh) once its binary exists,
+      # so its checksum, signature and SBOM are already there.
+      - name: Publish
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          release="s3://sereno-artifacts-$ACCOUNT/releases/$SERVICE/$VERSION"
+          for file in "$SERVICE.sha256" "$SERVICE.sigstore.json" "$SERVICE.spdx.json" "$SERVICE"; do
+            aws s3 cp "dist/$file" "$release/$file" --only-show-errors
+          done
+          echo "Published $SERVICE $VERSION ($(cut -d' ' -f1 "dist/$SERVICE.sha256")) to $ENVIRONMENT." >>"$GITHUB_STEP_SUMMARY"

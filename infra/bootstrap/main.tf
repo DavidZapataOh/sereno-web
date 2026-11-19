@@ -4,6 +4,8 @@ data "aws_iam_session_context" "current" {
   arn = data.aws_caller_identity.current.arn
 }
 
+data "aws_region" "current" {}
+
 locals {
   account_id = data.aws_caller_identity.current.account_id
   member     = var.env != "management"
@@ -19,27 +21,84 @@ locals {
     [".github/workflows/infra.yml@refs/heads/main"],
     var.env == "staging" ? [".github/workflows/staging.yml@refs/heads/main"] : [],
   )
+  # Releases are built and signed by release.yml, which the deploy workflows call; in staging the
+  # drills also deploy.
+  deploy_workflows = concat(
+    [for w in ["release", "deploy-api", "deploy-worker"] : ".github/workflows/${w}.yml@refs/heads/main"],
+    var.env == "staging" ? [for w in ["canary-drill", "migration-drill"] : ".github/workflows/${w}.yml@refs/heads/main"] : [],
+  )
+  artifacts_bucket_arn = "arn:aws:s3:::sereno-artifacts-${local.account_id}"
+  region               = data.aws_region.current.region
+
   ci_roles = local.member ? {
     github-terraform-plan = {
       subjects     = ["pull_request", "ref:refs/heads/main"]
       workflows    = []
       policy_arns  = ["arn:aws:iam::aws:policy/ReadOnlyAccess"]
+      policy       = null
       state_access = "read"
     }
     github-terraform-apply = {
       subjects     = ["ref:refs/heads/main"]
       workflows    = local.apply_workflows
       policy_arns  = ["arn:aws:iam::aws:policy/AdministratorAccess"]
+      policy       = null
       state_access = "write"
+    }
+    # Publishes releases and runs sereno-deploy on the host; never touches the state.
+    github-deploy = {
+      subjects     = ["ref:refs/heads/main"]
+      workflows    = local.deploy_workflows
+      policy_arns  = []
+      state_access = "none"
+      policy = jsonencode({
+        Version = "2012-10-17"
+        Statement = [
+          {
+            Sid      = "PublishReleases"
+            Effect   = "Allow"
+            Action   = "s3:PutObject"
+            Resource = "${local.artifacts_bucket_arn}/releases/*"
+          },
+          # https://docs.aws.amazon.com/systems-manager/latest/userguide/run-command-setting-up.html
+          {
+            Sid       = "RunCommandsOnTheHost"
+            Effect    = "Allow"
+            Action    = "ssm:SendCommand"
+            Resource  = "arn:aws:ec2:${local.region}:${local.account_id}:instance/*"
+            Condition = { StringEquals = { "ssm:resourceTag/component" = "host" } }
+          },
+          {
+            Sid      = "RunShellScripts"
+            Effect   = "Allow"
+            Action   = "ssm:SendCommand"
+            Resource = "arn:aws:ssm:${local.region}::document/AWS-RunShellScript"
+          },
+          {
+            Sid      = "FindTheHost"
+            Effect   = "Allow"
+            Action   = "ssm:GetParameter"
+            Resource = "arn:aws:ssm:${local.region}:${local.account_id}:parameter/sereno/${var.env}/host/instance_id"
+          },
+          # These actions have no resource-level permissions.
+          {
+            Sid      = "FollowCommands"
+            Effect   = "Allow"
+            Action   = ["ssm:GetCommandInvocation", "ssm:DescribeInstanceInformation", "ec2:DescribeInstances"]
+            Resource = "*"
+          },
+        ]
+      })
     }
   } : {}
 
   # Who may touch the state: the founder (OrganizationAccountAccessRole in member accounts, the
-  # applying principal in management) and the CI roles. Names, not role ARNs from module outputs,
-  # so the bucket policy does not depend on the roles it protects.
+  # applying principal in management) and the CI roles that run Terraform. Names, not role ARNs from
+  # module outputs, so the bucket policy does not depend on the roles it protects.
+  founder_role = "arn:aws:iam::${local.account_id}:role/OrganizationAccountAccessRole"
   state_principals = local.member ? concat(
-    ["arn:aws:iam::${local.account_id}:role/OrganizationAccountAccessRole"],
-    [for name in keys(local.ci_roles) : "arn:aws:iam::${local.account_id}:role/${name}"],
+    [local.founder_role],
+    [for name, role in local.ci_roles : "arn:aws:iam::${local.account_id}:role/${name}" if role.state_access != "none"],
   ) : [data.aws_iam_session_context.current.issuer_arn]
 
   # tfstate: Terraform state of every root in the account. artifacts: releases and, in staging,
@@ -138,6 +197,18 @@ resource "aws_s3_bucket_policy" "this" {
         Resource  = ["arn:aws:s3:::${local.bucket_names[each.key]}", "arn:aws:s3:::${local.bucket_names[each.key]}/*"]
         Condition = {
           ArnNotEquals = { "aws:PrincipalArn" = local.state_principals }
+        }
+      }] : [],
+      # A release is what the hosts run: only the deploy role writes one, and the founder by hand. The
+      # hosts read releases and, in staging, back up Caddy's certificates outside releases/.
+      each.key == "artifacts" ? [{
+        Sid       = "OnlyDeployWritesReleases"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = ["s3:PutObject*", "s3:DeleteObject*"]
+        Resource  = "arn:aws:s3:::${local.bucket_names[each.key]}/releases/*"
+        Condition = {
+          ArnNotEquals = { "aws:PrincipalArn" = [local.founder_role, "arn:aws:iam::${local.account_id}:role/github-deploy"] }
         }
       }] : [],
     )

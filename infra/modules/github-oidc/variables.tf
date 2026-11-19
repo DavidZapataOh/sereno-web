@@ -10,11 +10,12 @@ variable "repository" {
 }
 
 variable "roles" {
-  description = "CI roles by name: OIDC subjects after repo:<repository>: (exact, no wildcards), optional workflows (path@ref inside the repository, matched against job_workflow_ref), managed policies, and state access (read: read the state and write only lock files; write: read and write the state)."
+  description = "CI roles by name: OIDC subjects after repo:<repository>: (exact, no wildcards), optional workflows (path@ref inside the repository, matched against job_workflow_ref), managed policies, an optional inline policy (JSON), and state access (none; read: read the state and write only lock files; write: read and write the state)."
   type = map(object({
     subjects     = list(string)
     workflows    = optional(list(string), [])
     policy_arns  = list(string)
+    policy       = optional(string)
     state_access = string
   }))
 
@@ -34,8 +35,8 @@ variable "roles" {
   }
 
   validation {
-    condition     = alltrue([for role in values(var.roles) : contains(["read", "write"], role.state_access)])
-    error_message = "state_access must be read or write."
+    condition     = alltrue([for role in values(var.roles) : contains(["none", "read", "write"], role.state_access)])
+    error_message = "state_access must be none, read or write."
   }
 }
 

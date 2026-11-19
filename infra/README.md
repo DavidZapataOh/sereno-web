@@ -19,10 +19,10 @@ Terraform for Sereno's AWS accounts. Region `us-east-1`; Terraform `1.17.1`.
 
 `bootstrap` creates, per account:
 
-- `sereno-tfstate-<account_id>`: Terraform state of every root in the account. Versioned, SSE-S3, TLS only, public access blocked, and denied to every principal except the founder (`OrganizationAccountAccessRole` in member accounts, the applying user in management) and the two CI roles. Locking uses the S3 lock file (`use_lockfile`), so there is no lock table.
+- `sereno-tfstate-<account_id>`: Terraform state of every root in the account. Versioned, SSE-S3, TLS only, public access blocked, and denied to every principal except the founder (`OrganizationAccountAccessRole` in member accounts, the applying user in management) and the two Terraform roles. Locking uses the S3 lock file (`use_lockfile`), so there is no lock table.
 - In staging and prod only:
-  - GitHub's OIDC provider and two roles. `github-terraform-plan` (`ReadOnlyAccess`; reads the state and writes only `*.tflock`; denied Caddy's certificates under `caddy/`, DynamoDB items, log contents, RDS log files, Run Command output and EC2 consoles, listed below) trusts pull requests and `main`. `github-terraform-apply` (`AdministratorAccess`; reads and writes the state) trusts only `.github/workflows/infra.yml` running on `main` (`sub` and `job_workflow_ref`), and in staging also `.github/workflows/staging.yml` on `main`, which brings sessions up and down.
-  - `sereno-artifacts-<account_id>`: releases (`releases/`) and staging's Caddy certificates (`caddy/`). Same hardening as the state bucket; it outlives staging sessions.
+  - GitHub's OIDC provider and three roles. `github-terraform-plan` (`ReadOnlyAccess`; reads the state and writes only `*.tflock`; denied Caddy's certificates under `caddy/`, DynamoDB items, log contents, RDS log files, Run Command output and EC2 consoles, listed below) trusts pull requests and `main`. `github-terraform-apply` (`AdministratorAccess`; reads and writes the state) trusts only `.github/workflows/infra.yml` running on `main` (`sub` and `job_workflow_ref`), and in staging also `.github/workflows/staging.yml` on `main`, which brings sessions up and down. `github-deploy` (no state access) publishes releases (`s3:PutObject` under `releases/`) and runs commands on the host (`ssm:SendCommand` with `AWS-RunShellScript` on instances tagged `component=host`, and reading their results); it trusts `release.yml`, `deploy-api.yml` and `deploy-worker.yml` on `main`, and in staging also the drills `canary-drill.yml` and `migration-drill.yml`.
+  - `sereno-artifacts-<account_id>`: releases (`releases/`) and staging's Caddy certificates (`caddy/`). Same hardening as the state bucket; it outlives staging sessions. Only `github-deploy` and the founder may write or delete under `releases/`; the hosts only read it.
   - The empty secret `sereno/<stack>/temporal/rotator-api-key` (see below).
 
 The repository uses immutable OIDC subject claims, so the roles trust `repo:DavidZapataOh@37819456/sereno-web@1460251128:…`, not `repo:DavidZapataOh/sereno-web:…` (`gh api repos/DavidZapataOh/sereno-web/actions/oidc/customization/sub`). The OIDC roles must exist before any KMS key is created: key policies name them.
@@ -151,7 +151,13 @@ infra/scripts/staging-hours.sh "$ledger" "$(date -u +%Y-%m)"
 rm "$ledger"
 ```
 
-The latest API release is the newest `s3://sereno-artifacts-<account_id>/releases/api/<version>/api`, with its SHA-256 in `api.sha256` beside it (the two files `infra/host/build-release.sh api` writes). Caddy's certificates live under `caddy/` in the same bucket; a new staging host restores them before Caddy starts, so sessions do not ask Let's Encrypt again.
+The latest API release is the newest `s3://sereno-artifacts-<account_id>/releases/api/<commit>/api`, with its SHA-256 in `api.sha256` beside it (`infra/scripts/latest-release.sh`); drill builds, under `releases/api/drill-<commit>/`, never count.
+
+Releases come from `.github/workflows/release.yml` on `main`, which the deploy workflows call (or run it by hand with a service and an environment). It builds `<service>` with `infra/host/build-release.sh`, fails if a release carries the fault-injection layer, writes an SPDX SBOM from `Cargo.lock` (every crate of the workspace, a superset of what the service links), signs the binary keyless with Sigstore (`cosign sign-blob`; the certificate names `release.yml` on `main`, and the signature is in the public Rekor log) and uploads `<service>.sha256`, `<service>.sigstore.json`, `<service>.spdx.json` and, last, `<service>` to `releases/<service>/<version>/`. The version is the commit, or `drill-<commit>` for a staging-only drill build with Cargo features. With `check_reproducible` it builds twice without cache and fails unless both give the same bytes. To check a release before using it:
+
+```sh
+scripts/deploy/verify-artifact.sh api api.sigstore.json   # 0 signed by release.yml on main, 1 not, 2 missing file
+``` Caddy's certificates live under `caddy/` in the same bucket; a new staging host restores them before Caddy starts, so sessions do not ask Let's Encrypt again.
 
 `guard-destructive.sh` (a plan file, or `-` for stdin) exits 1 and lists the addresses when the plan deletes or replaces a database, KMS key or replica, DynamoDB table, S3 bucket, Elastic IP, Secrets Manager secret, Sentry project, or Temporal namespace or service account; it also fails on input that is not a plan. Run it before every prod apply and stop when it fails: changing such a resource on purpose is a reviewed migration, not a routine apply.
 

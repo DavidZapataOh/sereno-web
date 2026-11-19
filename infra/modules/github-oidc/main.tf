@@ -64,8 +64,16 @@ resource "aws_iam_role_policy_attachment" "this" {
   policy_arn = each.value.policy_arn
 }
 
+resource "aws_iam_role_policy" "inline" {
+  for_each = { for name, role in var.roles : name => role.policy if role.policy != null }
+
+  name   = "permissions"
+  role   = aws_iam_role.this[each.key].id
+  policy = each.value
+}
+
 resource "aws_iam_role_policy" "state" {
-  for_each = var.roles
+  for_each = { for name, role in var.roles : name => role if role.state_access != "none" }
 
   name = "terraform-state-${each.value.state_access}"
   role = aws_iam_role.this[each.key].id

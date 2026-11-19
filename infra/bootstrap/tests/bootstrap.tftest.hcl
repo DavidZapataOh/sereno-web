@@ -15,6 +15,12 @@ mock_provider "aws" {
     }
   }
 
+  mock_data "aws_region" {
+    defaults = {
+      region = "us-east-1"
+    }
+  }
+
   mock_resource "aws_iam_openid_connect_provider" {
     defaults = {
       arn = "arn:aws:iam::111111111111:oidc-provider/token.actions.githubusercontent.com"
@@ -130,8 +136,8 @@ run "prod_apply_only_from_main" {
   }
 
   assert {
-    condition     = toset(keys(module.github_oidc[0].role_arns)) == toset(["github-terraform-plan", "github-terraform-apply"])
-    error_message = "Each member account has exactly the plan and apply roles."
+    condition     = toset(keys(module.github_oidc[0].role_arns)) == toset(["github-terraform-plan", "github-terraform-apply", "github-deploy"])
+    error_message = "Each member account has exactly the plan, apply and deploy roles."
   }
 }
 
@@ -154,6 +160,135 @@ run "staging_apply_role_also_trusts_the_staging_workflow" {
       "DavidZapataOh/sereno-web/.github/workflows/staging.yml@refs/heads/main",
     ])
     error_message = "The staging apply role trusts the infra and staging workflows on main, and no other."
+  }
+}
+
+run "prod_deploy_role_only_from_release_and_deploy_workflows" {
+  command = plan
+
+  variables {
+    env = "prod"
+  }
+
+  assert {
+    condition     = module.github_oidc[0].role_subjects["github-deploy"] == ["repo:DavidZapataOh@37819456/sereno-web@1460251128:ref:refs/heads/main"]
+    error_message = "The deploy role trusts only workflows on main."
+  }
+
+  assert {
+    condition = toset(module.github_oidc[0].role_workflows["github-deploy"]) == toset([
+      "DavidZapataOh/sereno-web/.github/workflows/release.yml@refs/heads/main",
+      "DavidZapataOh/sereno-web/.github/workflows/deploy-api.yml@refs/heads/main",
+      "DavidZapataOh/sereno-web/.github/workflows/deploy-worker.yml@refs/heads/main",
+    ])
+    error_message = "In prod the deploy role trusts the release and deploy workflows on main, and no drill."
+  }
+
+  assert {
+    condition     = !contains(keys(module.github_oidc[0].role_state_access), "github-deploy")
+    error_message = "The deploy role has no access to the Terraform state."
+  }
+}
+
+run "deploy_role_publishes_releases_and_runs_commands_on_the_host" {
+  command = plan
+
+  variables {
+    env = "prod"
+  }
+
+  assert {
+    condition = toset(flatten([
+      for s in jsondecode(module.github_oidc[0].role_policies["github-deploy"]).Statement : s.Action
+      ])) == toset([
+      "s3:PutObject", "ssm:SendCommand", "ssm:GetParameter",
+      "ssm:GetCommandInvocation", "ssm:DescribeInstanceInformation", "ec2:DescribeInstances",
+    ]) && alltrue([for s in jsondecode(module.github_oidc[0].role_policies["github-deploy"]).Statement : s.Effect == "Allow"])
+    error_message = "The deploy role may publish releases, run commands and follow them, and nothing else."
+  }
+
+  assert {
+    condition = alltrue([
+      for s in jsondecode(module.github_oidc[0].role_policies["github-deploy"]).Statement :
+      s.Resource == "arn:aws:s3:::sereno-artifacts-111111111111/releases/*" if s.Action == "s3:PutObject"
+    ])
+    error_message = "The deploy role writes only under releases/ in the artifacts bucket."
+  }
+
+  assert {
+    condition = [
+      for s in jsondecode(module.github_oidc[0].role_policies["github-deploy"]).Statement :
+      jsonencode([s.Resource, try(s.Condition, null)]) if s.Action == "ssm:SendCommand"
+      ] == [
+      jsonencode(["arn:aws:ec2:us-east-1:111111111111:instance/*", { StringEquals = { "ssm:resourceTag/component" = "host" } }]),
+      jsonencode(["arn:aws:ssm:us-east-1::document/AWS-RunShellScript", null]),
+    ]
+    error_message = "The deploy role runs only AWS-RunShellScript, and only on instances tagged component=host."
+  }
+
+  assert {
+    condition = alltrue([
+      for s in jsondecode(module.github_oidc[0].role_policies["github-deploy"]).Statement :
+      s.Resource == "arn:aws:ssm:us-east-1:111111111111:parameter/sereno/prod/host/instance_id" if s.Action == "ssm:GetParameter"
+    ])
+    error_message = "The deploy role reads only its environment's host id parameter."
+  }
+}
+
+run "staging_deploy_role_also_trusts_the_drills" {
+  command = plan
+
+  variables {
+    env = "staging"
+  }
+
+  assert {
+    condition = toset(module.github_oidc[0].role_workflows["github-deploy"]) == toset([
+      "DavidZapataOh/sereno-web/.github/workflows/release.yml@refs/heads/main",
+      "DavidZapataOh/sereno-web/.github/workflows/deploy-api.yml@refs/heads/main",
+      "DavidZapataOh/sereno-web/.github/workflows/deploy-worker.yml@refs/heads/main",
+      "DavidZapataOh/sereno-web/.github/workflows/canary-drill.yml@refs/heads/main",
+      "DavidZapataOh/sereno-web/.github/workflows/migration-drill.yml@refs/heads/main",
+    ])
+    error_message = "In staging the deploy role also trusts the drill workflows on main."
+  }
+
+  assert {
+    condition = anytrue([
+      for s in jsondecode(module.github_oidc[0].role_policies["github-deploy"]).Statement :
+      s.Resource == "arn:aws:ssm:us-east-1:111111111111:parameter/sereno/staging/host/instance_id"
+    ])
+    error_message = "In staging the deploy role reads staging's host id parameter."
+  }
+}
+
+run "only_the_deploy_role_and_the_founder_write_releases" {
+  command = plan
+
+  variables {
+    env = "staging"
+  }
+
+  assert {
+    condition = anytrue([
+      for s in jsondecode(aws_s3_bucket_policy.this["artifacts"].policy).Statement :
+      s.Effect == "Deny" && s.Principal == "*"
+      && toset(s.Action) == toset(["s3:PutObject*", "s3:DeleteObject*"])
+      && s.Resource == "arn:aws:s3:::sereno-artifacts-111111111111/releases/*"
+      && toset(try(s.Condition.ArnNotEquals["aws:PrincipalArn"], [])) == toset([
+        "arn:aws:iam::111111111111:role/OrganizationAccountAccessRole",
+        "arn:aws:iam::111111111111:role/github-deploy",
+      ])
+    ])
+    error_message = "Only the deploy role and the founder's access role may write or delete releases; the host only reads them."
+  }
+
+  assert {
+    condition = alltrue([
+      for s in jsondecode(aws_s3_bucket_policy.this["artifacts"].policy).Statement :
+      !can(regex("/caddy/", jsonencode(s.Resource)))
+    ])
+    error_message = "The bucket policy leaves caddy/ to the host's own permissions (certificate backups)."
   }
 }
 

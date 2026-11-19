@@ -32,12 +32,16 @@ COPY crates crates
 COPY services services
 
 ARG PACKAGE
+# Cargo features of the package, comma-separated; empty for a release.
+ARG FEATURES=""
 ENV SOURCE_DATE_EPOCH=0 \
   CARGO_PROFILE_RELEASE_STRIP=symbols \
   RUSTFLAGS="--remap-path-prefix=/build=. --remap-path-prefix=/usr/local/cargo=/cargo"
+# Only the executable stays in the layer, so an exported build cache holds the toolchain, not target/.
 RUN test -n "${PACKAGE}" \
-  && cargo build --locked --release -p "${PACKAGE}" \
-  && install -D -m 0755 "target/release/${PACKAGE}" /out/bin
+  && cargo build --locked --release -p "${PACKAGE}" ${FEATURES:+--features "${FEATURES}"} \
+  && install -D -m 0755 "target/release/${PACKAGE}" /out/bin \
+  && rm -rf target "${CARGO_HOME}/registry" "${CARGO_HOME}/git"
 
 # A Lambda custom runtime runs the executable named bootstrap at the root of the zip.
 # https://docs.aws.amazon.com/lambda/latest/dg/rust-package.html

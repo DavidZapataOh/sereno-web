@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - infra/**
+      - scripts/**
       - services/secret-rotation/**
       - docs/adr/**
       - .github/workflows/infra.yml
@@ -11,6 +12,7 @@ on:
     branches: [main]
     paths:
       - infra/**
+      - scripts/**
       - services/secret-rotation/**
       - docs/adr/**
       - .github/workflows/infra.yml
@@ -78,6 +80,7 @@ jobs:
               - infra/scripts/**
               - infra/host/**
               - infra/modules/host/variables.tf
+              - scripts/**
             adr:
               - .github/workflows/infra.yml
               - docs/adr/**
@@ -186,6 +189,13 @@ jobs:
           tar -xzf "$RUNNER_TEMP/bats.tar.gz" -C "$RUNNER_TEMP"
           "$RUNNER_TEMP/bats-core-1.14.0/install.sh" "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/bin" >>"$GITHUB_PATH"
+      # verify-artifact.sh's tests run the real cosign against a real Sigstore bundle.
+      - name: Install cosign
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/bin/cosign" \
+            https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-arm64
+          echo "ade83b7aac62e131cacfe96d958948b2150cc9efec46a570a2649b8e27dedad2  $RUNNER_TEMP/bin/cosign" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/bin/cosign"
       - name: Script tests
         run: |
           failed=0
@@ -196,7 +206,7 @@ jobs:
           done
           exit "$failed"
       - run: bash infra/host/tests/validate.sh
-      - run: bats infra/host/tests
+      - run: bats infra/host/tests scripts/deploy/test
 
   adr:
     needs: changes

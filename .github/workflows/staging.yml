@@ -176,21 +176,15 @@ jobs:
             echo "::warning::GRAFANA_OTLP_TOKEN or OTLP_BEARER_TOKEN_STAGING is not set: staging exports no telemetry this session."
           fi
           openssl rand -base64 32 | tr -d '\n' | put telemetry/user-hash-key
-      # The latest release is the newest releases/api/<version>/api, next to its api.sha256 (build-release.sh).
+      # The latest release is the newest releases/api/<commit>/api; drill builds never count.
       - name: Deploy the latest API release
         id: deploy
         env:
           HOST: ${{ steps.host.outputs.id }}
         run: |
-          key="$(aws s3api list-objects-v2 --bucket "$ARTIFACTS_BUCKET" --prefix releases/api/ \
-            --query "sort_by(Contents[?ends_with(Key, '/api')] || \`[]\`, &LastModified)[-1].Key" --output text)"
-          if ! [[ "$key" =~ ^releases/api/([0-9A-Za-z][0-9A-Za-z._-]*)/api$ ]]; then
-            echo "::error::No API release under s3://$ARTIFACTS_BUCKET/releases/api/ (found: $key)."
-            exit 1
-          fi
-          version="${BASH_REMATCH[1]}"
-          sha256="$(aws s3 cp "s3://$ARTIFACTS_BUCKET/releases/api/$version/api.sha256" - | cut -d' ' -f1)"
-          [[ "$sha256" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::releases/api/$version/api.sha256 holds no SHA-256."; exit 1; }
+          release="$(infra/scripts/latest-release.sh "$ARTIFACTS_BUCKET" api)" ||
+            { echo "::error::No API release under s3://$ARTIFACTS_BUCKET/releases/api/."; exit 1; }
+          read -r version sha256 <<<"$release"
           echo "version=$version" >>"$GITHUB_OUTPUT"
           # cloud-init installs sereno-deploy and Caddy; its exit status is left to the deploy and health check.
           infra/scripts/ssm-run.sh "$HOST" 1200 "cloud-init status --wait >/dev/null || true; sereno-deploy api $version $sha256"
