@@ -17,6 +17,7 @@ setup() {
   export SERENO_ROOT="$BATS_TEST_TMPDIR/opt"
   export ARTIFACTS_BUCKET="sereno-artifacts-111111111111" SERENO_ENV=staging
   export CADDY_WEIGHTS="$BATS_TEST_TMPDIR/weights.env" SERENO_DEPLOY_LOCK="$BATS_TEST_TMPDIR/deploy.lock"
+  export CANARY_STATE="$BATS_TEST_TMPDIR/canary.state"
   export CALLS="$BATS_TEST_TMPDIR/calls" RELEASES="$BATS_TEST_TMPDIR/releases"
 
   mkdir -p "$fakes" "$SERENO_ROOT/api/v1"
@@ -147,7 +148,7 @@ untouched() {
   [ "$status" -eq 0 ]
   [ "$(readlink "$SERENO_ROOT/api/8082")" = v2 ]
   grep -qx 'systemctl restart sereno-api@8082.service' "$CALLS"
-  ! grep -q 'sereno-api@8081' "$CALLS"
+  [ "$(grep -c 'sereno-api@8081' "$CALLS")" -eq 0 ]
 }
 
 @test "a direct deploy refuses while traffic is split" {
@@ -196,7 +197,7 @@ untouched() {
   run bash "$script" canary api v2 "$(release_sha256)"
 
   [ "$status" -eq 3 ]
-  ! grep -q '^sereno-canary' "$CALLS"
+  [ "$(grep -c '^sereno-canary' "$CALLS")" -eq 0 ]
 }
 
 @test "canary is for the API only" {
@@ -213,6 +214,37 @@ untouched() {
 
   [ "$status" -eq 5 ]
   [ "$(grep -vc '^flock' "$CALLS")" -eq 0 ]
+}
+
+@test "a direct API deploy refuses while an interrupted canary is left" {
+  echo "8081 8082" >"$CANARY_STATE"
+
+  run bash "$script" api v2 "$(release_sha256)"
+
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"sereno-deploy rollback api"* ]]
+  [ "$(grep -c '^systemctl' "$CALLS")" -eq 0 ]
+  [ "$(readlink "$SERENO_ROOT/api/8081")" = v1 ]
+}
+
+@test "rollback hands an interrupted canary to sereno-canary rollback, under the deploy lock" {
+  run bash "$script" rollback api
+
+  [ "$status" -eq 0 ]
+  [ "$(paste -sd' ' "$CALLS")" = "flock -n 9 sereno-canary rollback" ]
+}
+
+@test "rollback waits for no deploy and takes only the API" {
+  run bash "$script" rollback worker
+  [ "$status" -eq 2 ]
+  run bash "$script" rollback
+  [ "$status" -eq 2 ]
+  [ ! -s "$CALLS" ]
+
+  export LOCKED=1
+  run bash "$script" rollback api
+  [ "$status" -eq 5 ]
+  [ "$(grep -c '^sereno-canary' "$CALLS")" -eq 0 ]
 }
 
 @test "an unsafe version is rejected before anything is downloaded" {

@@ -616,6 +616,7 @@ run "deploy_tooling" {
       "path: /usr/local/bin/sereno-verify-artifact",
       "path: /usr/local/share/sereno/jq/canary-verdict.jq",
       "path: /usr/local/share/sereno/jq/idle-port.jq",
+      "path: /usr/local/share/sereno/jq/api-weights.jq",
       "path: /usr/local/share/sereno/jq/grafana-alerts-ok.jq",
     ] : strcontains(local.user_data, line)])
     error_message = "cloud-init installs sereno-deploy, the canary, the release verifier and the canary's jq filters."

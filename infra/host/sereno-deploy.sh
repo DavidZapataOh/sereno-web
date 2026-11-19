@@ -7,6 +7,7 @@
 #   sereno-deploy install <api|worker> <version> <sha256>  installs it only
 #   sereno-deploy canary api <version> <sha256>            installs it and moves the API's traffic to it through
 #                                                          sereno-canary, whose result and exit status it returns
+#   sereno-deploy rollback api                             finishes a canary that was killed (sereno-canary rollback)
 # Each instance runs /opt/sereno/<service>/<port or slot>/<service>, a link to an installed version, so a reboot
 # starts what was serving. The binary, its signed statement and bundle are downloaded into a private directory,
 # checked there (the SHA-256 given, and sereno-verify-artifact against the environment's public key in SSM
@@ -16,10 +17,16 @@
 # while another deploy runs. Redeploying installed bytes (a rollback) only moves the link and restarts.
 set -euo pipefail
 
-usage() { echo "usage: $(basename "$0") [install | canary] <api|worker> <version> <sha256>" >&2; exit 2; }
+usage() { echo "usage: $(basename "$0") [install | canary] <api|worker> <version> <sha256> | rollback api" >&2; exit 2; }
 
 mode=deploy
-case "${1:-}" in install | canary) mode="$1" && shift ;; esac
+case "${1:-}" in install | canary | rollback) mode="$1" && shift ;; esac
+if [ "$mode" = rollback ]; then
+  [ "$*" = api ] || usage
+  exec 9>"${SERENO_DEPLOY_LOCK:-/run/sereno-deploy.lock}"
+  flock -n 9 || { echo "another deploy is running" >&2; exit 5; }
+  exec sereno-canary rollback
+fi
 [ $# -eq 3 ] || usage
 service="$1" version="$2" sha256="$3"
 case "$service" in api | worker) ;; *) usage ;; esac
@@ -43,6 +50,10 @@ flock -n 9 || { echo "another deploy is running" >&2; exit 5; }
 # The instance a direct deploy restarts: the API port serving all traffic, or worker slot a.
 if [ "$mode" = deploy ]; then
   if [ "$service" = api ]; then
+    if [ -e "${CANARY_STATE:-/var/lib/sereno/canary.state}" ]; then
+      echo "an interrupted canary is left; run sereno-deploy rollback api first" >&2
+      exit 1
+    fi
     case "$(grep -E '^W808[12]=' "${CADDY_WEIGHTS:-/etc/caddy/weights.env}" | sort | paste -sd' ' -)" in
       "W8081=100 W8082=0") instance=8081 ;;
       "W8081=0 W8082=100") instance=8082 ;;

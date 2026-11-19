@@ -101,6 +101,7 @@ locals {
         "/etc/caddy/weights.env"                          = "W8081=100\nW8082=0\n"
         "/usr/local/share/sereno/jq/canary-verdict.jq"    = file("${local.host_files}/jq/canary-verdict.jq")
         "/usr/local/share/sereno/jq/idle-port.jq"         = file("${local.host_files}/jq/idle-port.jq")
+        "/usr/local/share/sereno/jq/api-weights.jq"       = file("${local.host_files}/jq/api-weights.jq")
         "/usr/local/share/sereno/jq/grafana-alerts-ok.jq" = file("${local.deploy_files}/jq/grafana-alerts-ok.jq")
       },
       var.stop_at_expiry ? {

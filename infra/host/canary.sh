@@ -1,25 +1,45 @@
 #!/usr/bin/env bash
 # sereno-canary <version>: moves the API's traffic to an installed release through a canary on the idle port.
-#   1. Refuses, changing nothing, unless the Collector runs (otherwise the rules see no data), the Grafana
-#      gate passes, and Caddy's live config and /etc/caddy/weights.env agree on which port is idle.
+#   1. Refuses, changing nothing, while an interrupted canary is left (see rollback below), unless the
+#      Collector runs (otherwise the rules see no data) and the Grafana gate passes, and unless Caddy's live
+#      config and /etc/caddy/weights.env agree on which port is idle.
 #   2. Points /opt/sereno/api/<idle port> at the release, starts sereno-api@<idle port> and waits up to
 #      120 s for its /readyz.
-#   3. Weights 90/10 for 10 minutes, then 0/100 for 15, each written to weights.env and applied with
+#   3. Weights 90/10 for 10 minutes, then 0/100 for 15. Each is written to weights.env, applied with
 #      `systemctl reload caddy`, a graceful config change that keeps open connections
-#      (https://caddyserver.com/docs/command-line#caddy-reload). Every minute the gate is checked again and,
-#      from a phase's third minute, canary-verdict.jq judges the phase's traffic in the access log. Any
-#      failure rolls back at once: the old instance, still running, takes all traffic and the new one stops.
+#      (https://caddyserver.com/docs/command-line#caddy-reload), and read back from Caddy's live config.
+#      Every minute the new instance must be active and answer /readyz, and the gate must pass; from a phase's
+#      third minute canary-verdict.jq judges the phase's traffic in the access log. A 5xx Caddy logs without
+#      an upstream (no instance could take the request) counts against the new release. Any failure rolls
+#      back at once: the old instance, still running, takes all traffic and the new one stops. The full phase
+#      also rolls back when it ends with too little traffic to judge while the canary phase had enough.
 #   4. Stops the old instance.
-# Prints {"status": "PROMOTED"|"ROLLED_BACK", "started_at", "finished_at", "rollback_seconds", "verdicts"} on
-# stdout; rollback_seconds runs from the new release's first traffic to its last (0 if it never had any).
-# Exits 0 only when promoted; 1 otherwise, also when it refuses to start (then it prints no result).
+# Prints {"status", "started_at", "finished_at", "rollback_seconds", "verdicts"} on stdout. status is PROMOTED,
+# ROLLED_BACK or ROLLBACK_FAILED (Caddy would not take traffic back: the new instance is left running and the
+# host needs a person). rollback_seconds runs from the first reload that gave the new release traffic to the
+# moment Caddy's live config shows none for it (0 if it never had any). Exits 0 only when promoted; 1
+# otherwise, also when it refuses to start (then it prints no result).
 # The gate (grafana-alerts-ok.jq) needs unverified-figures and api-down Normal in this environment; Grafana
 # unreachable counts as failing. Its read token comes from grafana/tokens (alerting_read_token) and reaches
 # curl on stdin, never in argv.
+#
+# sereno-canary rollback: finishes an interrupted canary. SSM Run Command ends a command at its
+# executionTimeout, or on cancel, with SIGKILL to the whole process group (amazon-ssm-agent,
+# agent/executers/executers_unix.go, killProcess), which no trap can catch. So the canary keeps its ports in
+# /var/lib/sereno/canary.state while the new instance may hold traffic, and this mode, run by the pipeline
+# when the canary gave no result, puts all traffic back on the old instance, checks it in Caddy's live config
+# and stops the new one. Without the file it does nothing. The canary needs up to 27 minutes plus 2 for
+# readiness: give its Run Command an executionTimeout of at least 35 minutes.
 set -euo pipefail
 
-[ $# -eq 1 ] || { echo "usage: $(basename "$0") <version>" >&2; exit 2; }
+usage() { echo "usage: $(basename "$0") <version> | rollback" >&2; exit 2; }
+[ $# -eq 1 ] || usage
 version="$1"
+if [ "$version" != rollback ]; then
+  [[ "$version" =~ ^[0-9A-Za-z][0-9A-Za-z._-]*$ ]] || usage
+  # Port links share the directory with the versions.
+  [[ "$version" =~ ^(8081|8082)(\.new)?$ ]] && usage
+fi
 
 if [ -z "${GRAFANA_URL:-}" ]; then
   set -a
@@ -32,12 +52,67 @@ weights_file="${CADDY_WEIGHTS:-/etc/caddy/weights.env}"
 access_log="${CADDY_ACCESS_LOG:-/var/log/caddy/access.log}"
 admin_socket="${CADDY_ADMIN_SOCKET:-/run/caddy/admin.sock}"
 jq_dir="${SERENO_JQ_DIR:-/usr/local/share/sereno/jq}"
+state_file="${CANARY_STATE:-/var/lib/sereno/canary.state}"
 gate_rules='["unverified-figures","api-down"]'
+min_requests=20
 
 log() { echo "sereno-canary: $*" >&2; }
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+# Sleeps with the deploy lock (fd 9) closed, so no child outlives the canary holding it.
+pause() { sleep "$1" 9>&-; }
+
+# The API's weights Caddy runs, read from its live config.
+live_weights() {
+  curl -fsS --max-time 10 --unix-socket "$admin_socket" http://localhost/config/ |
+    jq -c -L "$jq_dir" 'include "api-weights"; api_weights'
+}
+
+# set_weights <weight of the old port> <weight of the new port>: writes weights.env in one rename, reloads
+# Caddy and fails unless Caddy's live config then runs those weights; three attempts, two seconds apart.
+set_weights() {
+  local w8081="$1" w8082="$2" attempt
+  if [ "$new" = 8081 ]; then w8081="$2" w8082="$1"; fi
+  printf 'W8081=%s\nW8082=%s\n' "$w8081" "$w8082" >"$weights_file.new"
+  mv "$weights_file.new" "$weights_file"
+  for attempt in 1 2 3; do
+    if systemctl reload caddy.service && [ "$(live_weights)" = "{\"8081\":$w8081,\"8082\":$w8082}" ]; then
+      return 0
+    fi
+    log "Caddy does not run W8081=$w8081 W8082=$w8082 (attempt $attempt of 3)"
+    [ "$attempt" -eq 3 ] || pause 2
+  done
+  return 1
+}
+
+# Takes all traffic back to the old instance and stops the new one; fails, leaving the new one running, when
+# Caddy's live config still sends it traffic.
+roll_back() {
+  if ! set_weights 100 0; then
+    log "ROLLBACK FAILED: Caddy still sends traffic to $new, so sereno-api@$new keeps running; repair Caddy, then run sereno-deploy rollback api"
+    return 1
+  fi
+  [ -z "${shifted_at:-}" ] || rollback_seconds=$(($(date +%s) - shifted_at))
+  systemctl disable --now "sereno-api@$new.service" || log "sereno-api@$new.service did not stop"
+  rm -f "$state_file"
+}
+
+if [ "$version" = rollback ]; then
+  if [ ! -e "$state_file" ]; then
+    log "no interrupted canary"
+    exit 0
+  fi
+  read -r old new <"$state_file"
+  [[ "$old $new" =~ ^(8081\ 8082|8082\ 8081)$ ]] || { log "$state_file is not two API ports"; exit 1; }
+  roll_back || exit 1
+  log "all traffic is back on $old; sereno-api@$new is stopped"
+  exit 0
+fi
 
 [ -x "$root/$version/api" ] || { log "api $version is not installed"; exit 1; }
+if [ -e "$state_file" ]; then
+  log "not starting: an interrupted canary left $state_file; run sereno-deploy rollback api first"
+  exit 1
+fi
 
 started_at="$(now)"
 state=idle
@@ -61,19 +136,24 @@ alerts_ok() {
   fi
 }
 
-# weights <weight of the old port> <weight of the new port>: writes weights.env in one rename and reloads Caddy.
-weights() {
-  local w8081="$1" w8082="$2"
-  if [ "$new" = 8081 ]; then w8081="$2" w8082="$1"; fi
-  printf 'W8081=%s\nW8082=%s\n' "$w8081" "$w8082" >"$weights_file.new"
-  mv "$weights_file.new" "$weights_file"
-  systemctl reload caddy.service
+# Sets reason and fails unless the new instance runs and answers /readyz itself: at weight 0 Caddy skips an
+# unhealthy upstream, so the access log alone could miss it.
+new_instance_ok() {
+  if ! systemctl is-active --quiet "sereno-api@$new.service"; then
+    reason="sereno-api@$new is not running"
+    return 1
+  fi
+  if ! curl -fs -o /dev/null --max-time 5 --retry 2 --retry-delay 1 --retry-all-errors "http://127.0.0.1:$new/readyz"; then
+    reason="sereno-api@$new does not answer /readyz"
+    return 1
+  fi
 }
 
 # Appends the complete access log lines written since the last read, reduced to what the verdict reads: the
 # old release's only during the canary phase (its baseline), the new release's into the current phase's file.
-# Caddy rolls the log at 100 MiB, so a log shorter than what was read is a new one, read from its start; the
-# lines of the minute it rolled in are lost.
+# A 5xx without an upstream is the new release's. A text/event-stream response lasts as long as its stream,
+# so it is marked to stay out of the latency. Caddy rolls the log at 100 MiB, so a log shorter than what was
+# read is a new one, read from its start; the lines of the minute it rolled in are lost.
 collect() {
   local size partial
   if [ "$(($(wc -c <"$access_log")))" -lt "$log_read" ]; then
@@ -88,7 +168,14 @@ collect() {
   fi
   [ "$size" -gt "$partial" ] || return 0
   head -c $((size - partial)) "$work/chunk" |
-    jq -cR 'fromjson? | objects | select(.upstream != null) | {upstream, status, duration}' >"$work/lines"
+    jq -cR --arg new "127.0.0.1:$new" 'fromjson? | objects | select(.status | type == "number")
+      | {
+          upstream: (if (.upstream // "") != "" then .upstream elif .status >= 500 then $new else null end),
+          status,
+          duration,
+          stream: ((.resp_headers["Content-Type"][0]? // "") | startswith("text/event-stream"))
+        }
+      | select(.upstream != null)' >"$work/lines"
   if [ "$phase" = canary ]; then
     grep -F "\"upstream\":\"127.0.0.1:$old\"" "$work/lines" >>"$work/old" || true
   fi
@@ -100,11 +187,11 @@ collect() {
 observe() {
   local minute entry verdict
   for minute in $(seq "$2"); do
-    sleep 60 &
+    pause 60 &
     wait "$!"
     collect
     entry="$(jq -nc --arg phase "$1" --argjson minute "$minute" --arg at "$(now)" '{phase: $phase, minute: $minute, at: $at}')"
-    if ! alerts_ok; then
+    if ! new_instance_ok || ! alerts_ok; then
       jq -c --arg reason "$reason" '. + {alerts_ok: false, reason: $reason}' <<<"$entry" >>"$work/verdicts"
       log "minute $minute of the $1 phase: $reason"
       return 1
@@ -112,7 +199,8 @@ observe() {
     entry="$(jq -c '. + {alerts_ok: true}' <<<"$entry")"
     # The decision needs at least three minutes of traffic.
     if [ "$minute" -ge 3 ]; then
-      verdict="$(cat "$work/old" "$work/new" | jq -sc --arg new "127.0.0.1:$new" --arg old "127.0.0.1:$old" -f "$jq_dir/canary-verdict.jq")"
+      verdict="$(cat "$work/old" "$work/new" | jq -sc --arg new "127.0.0.1:$new" --arg old "127.0.0.1:$old" \
+        --argjson min_requests "$min_requests" -f "$jq_dir/canary-verdict.jq")"
       entry="$(jq -c --argjson verdict "$verdict" '. + $verdict' <<<"$entry")"
     fi
     echo "$entry" >>"$work/verdicts"
@@ -129,20 +217,19 @@ result() {
     '{status: $status, started_at: $started_at, finished_at: $finished_at, rollback_seconds: $rollback_seconds, verdicts: $verdicts}'
 }
 
-# Every exit after the new instance started, whether a failed check, an error or a terminating signal (an SSM
-# command timeout; bash runs the EXIT trap for those too), rolls back unless the release was promoted.
+# Every exit after the new instance started, whether a failed check, an error or a catchable signal, rolls
+# back unless the release was promoted. SIGKILL is left to sereno-canary rollback.
 on_exit() {
   local status=$?
   set +e
-  if [ "$state" = started ] || [ "$state" = shifted ]; then
-    if [ "$state" = shifted ]; then
-      weights 100 0 || log "Caddy did not reload; its health checks stop sending traffic to the stopped instance"
-      rollback_seconds=$(($(date +%s) - shifted_at))
-    else
-      rollback_seconds=0
-    fi
-    systemctl disable --now "sereno-api@$new.service"
+  if [ "$state" = started ]; then
+    rollback_seconds=0
+    systemctl disable --now "sereno-api@$new.service" || log "sereno-api@$new.service did not stop"
+    rm -f "$state_file"
     result ROLLED_BACK
+    status=1
+  elif [ "$state" = shifted ]; then
+    if roll_back; then result ROLLED_BACK; else result ROLLBACK_FAILED; fi
     status=1
   fi
   rm -rf "$work"
@@ -164,6 +251,10 @@ expected="$(printf 'W8081=%s W8082=%s' $((new == 8081 ? 0 : 100)) $((new == 8081
 [ "$(grep -E '^W808[12]=' "$weights_file" | sort | paste -sd' ' -)" = "$expected" ] ||
   { log "not starting: $weights_file is not $expected, as Caddy runs"; exit 1; }
 
+# Written before the new instance can hold traffic, removed only once it holds none or the old one is
+# no longer needed: while it exists, the old instance runs.
+mkdir -p "$(dirname "$state_file")"
+echo "$old $new" >"$state_file"
 # rename(2) replaces the link in one step.
 ln -sfn "$version" "$root/$new.new"
 python3 -c 'import os, sys; os.replace(sys.argv[1], sys.argv[2])' "$root/$new.new" "$root/$new"
@@ -173,12 +264,12 @@ systemctl restart "sereno-api@$new.service"
 
 deadline=$((SECONDS + 120))
 for attempt in $(seq 60); do
-  curl -fsS -o /dev/null --max-time 2 "http://127.0.0.1:$new/readyz" && break
+  curl -fs -o /dev/null --max-time 2 "http://127.0.0.1:$new/readyz" && break
   if [ "$attempt" -eq 60 ] || [ "$SECONDS" -ge "$deadline" ]; then
     log "api $version on $new did not answer /readyz within 120 s"
     exit 1
   fi
-  sleep 2
+  pause 2
 done
 
 log_read=$(($(wc -c <"$access_log")))
@@ -187,16 +278,26 @@ log_read=$(($(wc -c <"$access_log")))
 phase=canary
 shifted_at="$(date +%s)"
 state=shifted
-weights 90 10
+set_weights 90 10 || { log "Caddy did not take the canary's weights"; exit 1; }
 observe canary 10
 
 collect
 phase=full
 : >"$work/new"
-weights 0 100
+set_weights 0 100 || { log "Caddy did not take the full weights"; exit 1; }
 observe full 15
 
+# Little traffic is no reason to wait, but traffic that stopped reaching the new release is.
+if [ "$(jq -r '.verdict // ""' <<<"$(tail -n 1 "$work/verdicts")")" = INSUFFICIENT_TRAFFIC ] &&
+  [ "$(wc -l <"$work/old")" -ge "$min_requests" ]; then
+  reason="the new release served fewer than $min_requests requests in 15 minutes at 100 %, after the old one served $(($(wc -l <"$work/old"))) in the canary phase"
+  jq -nc --arg at "$(now)" --arg reason "$reason" '{phase: "full", at: $at, verdict: "ROLLBACK", reason: $reason}' >>"$work/verdicts"
+  log "$reason"
+  exit 1
+fi
+
 state=promoted
+rm -f "$state_file"
 # The release serves either way; an old instance left running only holds memory until the next deploy.
 systemctl disable --now "sereno-api@$old.service" || log "sereno-api@$old.service did not stop"
 result PROMOTED

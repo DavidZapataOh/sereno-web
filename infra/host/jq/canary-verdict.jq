@@ -1,5 +1,7 @@
 # The canary's verdict over Caddy's access log, read with -s: JSON entries that each carry the upstream that
-# served the request (log_append upstream), its status and its duration in seconds.
+# served the request (log_append upstream), its status and its duration in seconds. An entry with
+# "stream": true (a text/event-stream response, which lasts as long as its stream) counts for the error rate
+# but not for the latency.
 # Arguments: new and old, the upstreams' host:port; optional min_requests (20) and p99_floor_ms (50).
 # ROLLBACK when more than 1 % of the new release's requests got a 5xx, or its p99 exceeds twice the old
 # release's and the floor; INSUFFICIENT_TRAFFIC when it served fewer than min_requests and no 5xx (one 5xx
@@ -14,7 +16,7 @@ def stats($upstream):
   | {
       requests: $requests,
       error_rate: (if $requests == 0 then null else ([$served[] | select(.status >= 500)] | length) / $requests end),
-      p99_ms: ([$served[] | .duration * 1000] | p99)
+      p99_ms: ([$served[] | select(.stream != true) | .duration * 1000] | p99)
     };
 
 ($ARGS.named.min_requests // 20 | tonumber) as $min_requests

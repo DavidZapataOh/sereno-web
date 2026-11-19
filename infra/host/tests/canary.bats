@@ -78,6 +78,18 @@ verdict() {
   [[ "$output" == *'"verdict":"PROMOTE"'* ]]
 }
 
+# A text/event-stream response lasts as long as its stream: errors count, latency does not.
+@test "verdict: streams stay out of the latency" {
+  grep '"upstream":"127.0.0.1:8082"' "$fixtures/access-healthy.log" | head -5 |
+    jq -c '.duration = 600 | .resp_headers["Content-Type"] = ["text/event-stream"] | .stream = true' >"$BATS_TEST_TMPDIR/streams.log"
+  cat "$fixtures/access-healthy.log" "$BATS_TEST_TMPDIR/streams.log" >"$BATS_TEST_TMPDIR/with-streams.log"
+
+  run verdict "$BATS_TEST_TMPDIR/with-streams.log"
+
+  [[ "$output" == *'"verdict":"PROMOTE"'* ]]
+  jq -e '.new.requests == 45 and .new.p99_ms < 50' <<<"$output"
+}
+
 @test "verdict: no line for the old upstream leaves only the floor" {
   grep -v '"upstream":"127.0.0.1:8081"' "$fixtures/access-healthy.log" >"$BATS_TEST_TMPDIR/new-only.log"
 
@@ -119,7 +131,7 @@ gate() {
   [ "$status" -eq 0 ]
 }
 
-@test "grafana: firing or nodata blocks" {
+@test "grafana: a firing rule blocks" {
   run gate --arg env prod "$rules/rules-firing.json"
   [ "$status" -ne 0 ]
   [[ "$output" == *'api-down'*'firing'* ]]
@@ -172,6 +184,7 @@ host() {
   fakes="$BATS_TEST_TMPDIR/bin"
   export SERENO_ROOT="$BATS_TEST_TMPDIR/opt" STATE="$BATS_TEST_TMPDIR/state" CALLS="$BATS_TEST_TMPDIR/calls"
   export CADDY_WEIGHTS="$STATE/weights.env" CADDY_ACCESS_LOG="$STATE/access.log" CADDY_ADMIN_SOCKET="$STATE/admin.sock"
+  export CANARY_STATE="$STATE/lib/canary.state"
   export SERENO_JQ_DIR="$BATS_TEST_TMPDIR/jq" SERENO_ENV=prod GRAFANA_URL=https://example.grafana.net
   export GRAFANA_TOKENS_SECRET_ID=arn:aws:secretsmanager:us-east-1:111111111111:secret:sereno/prod/grafana/tokens-AbCdEf
   export CONFIG_FIXTURE="$fixtures/config-8081-live.json" RULES="$rules/rules-normal.json" TRAFFIC="$fixtures/access-healthy.log"
@@ -185,17 +198,26 @@ host() {
   : >"$CALLS" && : >"$CADDY_ACCESS_LOG" && echo 0 >"$STATE/minute"
   reload_caddy
 
-  # Reload: Caddy's live config takes the weights in weights.env.
+  # Reload: Caddy's live config takes the weights in weights.env, noted in $STATE/applied, except for the
+  # reloads numbered in $RELOAD_FAIL (which fail) and $RELOAD_NOOP (which succeed without applying them).
+  # The new instance stops being active from minute $NEW_DOWN_AT.
   cat >"$fakes/systemctl" <<'EOF'
 #!/usr/bin/env bash
 echo "systemctl $*" >>"$CALLS"
+minute="$(cat "$STATE/minute")"
 case "$*" in
   "is-active --quiet otelcol.service") [ -z "${OTELCOL_DOWN:-}" ] ;;
-  "reload caddy.service") . "$CADDY_WEIGHTS" && jq --argjson w "[$W8081, $W8082]" \
-    '(.. | objects | select(.policy? == "weighted_round_robin") | .weights) = $w' "$CONFIG_FIXTURE" >"$STATE/config.json" ;;
+  "is-active --quiet sereno-api@"*) [ -z "${NEW_DOWN_AT:-}" ] || [ "$minute" -lt "$NEW_DOWN_AT" ] ;;
+  "reload caddy.service")
+    reload=$(($(cat "$STATE/reloads" 2>/dev/null || echo 0) + 1)) && echo "$reload" >"$STATE/reloads"
+    case " ${RELOAD_FAIL:-} " in *" $reload "*) exit 1 ;; esac
+    case " ${RELOAD_NOOP:-} " in *" $reload "*) exit 0 ;; esac
+    . "$CADDY_WEIGHTS" && echo "$W8081/$W8082" >>"$STATE/applied" && jq --argjson w "[$W8081, $W8082]" \
+      '(.. | objects | select(.policy? == "weighted_round_robin") | .weights) = $w' "$CONFIG_FIXTURE" >"$STATE/config.json" ;;
 esac
 EOF
-  # The admin socket serves the live config, /readyz answers unless READY_FAIL, and Grafana serves $RULES
+  # The admin socket serves the live config, /readyz answers unless READY_FAIL (or from minute
+  # $READY_FAIL_AT), and Grafana serves $RULES
   # ($RULES_LATER from minute $RULES_AT; unreachable from minute $GRAFANA_DOWN_AT), only with the read token as
   # a header from stdin.
   cat >"$fakes/curl" <<'EOF'
@@ -203,7 +225,8 @@ EOF
 echo "curl $*" >>"$CALLS"
 case "$*" in
   *"--unix-socket $CADDY_ADMIN_SOCKET http://localhost/config/"*) cat "$STATE/config.json" ;;
-  *"http://127.0.0.1:"*"/readyz"*) [ -z "${READY_FAIL:-}" ] ;;
+  *"http://127.0.0.1:"*"/readyz"*)
+    [ -z "${READY_FAIL:-}" ] && { [ -z "${READY_FAIL_AT:-}" ] || [ "$(cat "$STATE/minute")" -lt "$READY_FAIL_AT" ]; } ;;
   *"-K - $GRAFANA_URL/api/prometheus/grafana/api/v1/rules"*)
     grep -qx 'header = "Authorization: Bearer glsa_readtoken0123456789abcdef"' || exit 22
     minute="$(cat "$STATE/minute")"
@@ -219,9 +242,11 @@ echo "aws $*" >>"$CALLS"
 echo '{"api_token":"glc_writetoken0123456789abcdef","alerting_read_token":"glsa_readtoken0123456789abcdef"}'
 EOF
   # A minute of traffic: $TRAFFIC (or $TRAFFIC_LATER from minute $TRAFFIC_AT) appended to the access log.
+  # The deploy lock (fd 9) must not reach it.
   cat >"$fakes/sleep" <<'EOF'
 #!/usr/bin/env bash
 echo "sleep $*" >>"$CALLS"
+if { true >&9; } 2>/dev/null; then echo "sleep $* holds fd 9" >>"$CALLS"; fi
 [ "$1" = 60 ] || exit 0
 minute=$(($(cat "$STATE/minute") + 1)) && echo "$minute" >"$STATE/minute"
 # Caddy rolls the log at minute $ROLL_AT: the minute's lines start a new file.
@@ -237,8 +262,13 @@ reload_caddy() {
     '(.. | objects | select(.policy? == "weighted_round_robin") | .weights) = $w' "$CONFIG_FIXTURE" >"$STATE/config.json"
 }
 
+# Runs the canary as sereno-deploy does: with the deploy lock open on fd 9.
 canary() {
-  run bash "$root/infra/host/canary.sh" v2
+  run bash -c 'exec 9>"$STATE/deploy.lock" && exec bash "$1" "${2:-v2}"' _ "$root/infra/host/canary.sh" "$@"
+}
+
+calls() {
+  grep -Ec "$1" "$CALLS" || true
 }
 
 weights() {
@@ -270,18 +300,18 @@ weights() {
   grep -qx 'systemctl disable --now sereno-api@8081.service' "$CALLS"
   [ "$(grep -c '^systemctl reload caddy.service' "$CALLS")" -eq 2 ]
   # The read token travels on stdin, never in argv.
-  ! grep -q readtoken "$CALLS"
+  [ "$(calls readtoken)" -eq 0 ]
+  [ "$(calls 'holds fd 9')" -eq 0 ]
+  [ ! -e "$CANARY_STATE" ]
 }
 
 @test "canary: 90/10 during the canary, then 0/100" {
   host
-  # The weights the canary wrote, as each reload saw them.
-  sed -i.bak 's#^  "reload caddy.service") #  "reload caddy.service") cat "$CADDY_WEIGHTS" >>"$STATE/reloads"; #' "$BATS_TEST_TMPDIR/bin/systemctl"
 
   canary
 
   [ "$status" -eq 0 ]
-  [ "$(paste -sd' ' "$STATE/reloads")" = "W8081=90 W8082=10 W8081=0 W8082=100" ]
+  [ "$(paste -sd' ' "$STATE/applied")" = "90/10 0/100" ]
 }
 
 @test "canary: the new release runs on the idle port, whichever it is" {
@@ -307,7 +337,7 @@ weights() {
   jq -e '.verdicts | length == 3 and .[-1].verdict == "ROLLBACK" and .[-1].phase == "canary"' <<<"$json"
   [ "$(weights)" = "100/0" ]
   grep -qx 'systemctl disable --now sereno-api@8082.service' "$CALLS"
-  ! grep -q 'sereno-api@8081' "$CALLS"
+  [ "$(calls 'sereno-api@8081')" -eq 0 ]
   [ "$(grep -c '^systemctl reload caddy.service' "$CALLS")" -eq 2 ]
 }
 
@@ -344,7 +374,7 @@ weights() {
   json="$(tail -1 <<<"$output")"
   jq -e '.status == "ROLLED_BACK" and .verdicts[-1].phase == "full" and .verdicts[-1].verdict == "ROLLBACK"' <<<"$json"
   [ "$(weights)" = "100/0" ]
-  ! grep -q 'sereno-api@8081' "$CALLS"
+  [ "$(calls 'sereno-api@8081')" -eq 0 ]
   grep -qx 'systemctl disable --now sereno-api@8082.service' "$CALLS"
 }
 
@@ -362,16 +392,17 @@ weights() {
 
 @test "canary: little traffic goes on to the full phase and is promoted after its observation" {
   host
-  export TRAFFIC="$fixtures/access-sparse.log"
-  # Three minutes of this traffic already hold 30 requests for the new release: only the first minute has any.
-  export TRAFFIC_AT=2 TRAFFIC_LATER=/dev/null
+  # One request for each release a minute: under 20 for either in any phase.
+  { grep -m1 '"upstream":"127.0.0.1:8081"' "$fixtures/access-sparse.log"
+    grep -m1 '"upstream":"127.0.0.1:8082"' "$fixtures/access-sparse.log"; } >"$BATS_TEST_TMPDIR/quiet.log"
+  export TRAFFIC="$BATS_TEST_TMPDIR/quiet.log"
 
   canary
 
   [ "$status" -eq 0 ]
   json="$(tail -1 <<<"$output")"
   jq -e '.status == "PROMOTED"' <<<"$json"
-  jq -e '[.verdicts[] | select(.phase == "canary" and .verdict != null) | .verdict] | all(. == "INSUFFICIENT_TRAFFIC")' <<<"$json"
+  jq -e '[.verdicts[] | .verdict // empty] | length == 21 and all(. == "INSUFFICIENT_TRAFFIC")' <<<"$json"
   [ "$(weights)" = "0/100" ]
 }
 
@@ -395,7 +426,7 @@ weights() {
   json="$(tail -1 <<<"$output")"
   jq -e '.status == "ROLLED_BACK" and .rollback_seconds == 0 and .verdicts == []' <<<"$json"
   [ "$(weights)" = "100/0" ]
-  ! grep -q '^systemctl reload caddy' "$CALLS"
+  [ "$(calls '^systemctl reload caddy')" -eq 0 ]
   grep -qx 'systemctl disable --now sereno-api@8082.service' "$CALLS"
   # 120 s at most: 60 attempts two seconds apart.
   [ "$(grep -c '/readyz' "$CALLS")" -eq 60 ]
@@ -410,7 +441,7 @@ weights() {
 
   [ "$status" -eq 1 ]
   [[ "$output" == *api-down* ]]
-  ! grep -Eq '^systemctl (enable|restart|reload|disable)' "$CALLS"
+  [ "$(calls '^systemctl (enable|restart|reload|disable)')" -eq 0 ]
   [ ! -e "$SERENO_ROOT/api/8082" ]
 }
 
@@ -421,7 +452,7 @@ weights() {
   canary
 
   [ "$status" -eq 1 ]
-  ! grep -Eq '^systemctl (enable|restart|reload|disable)' "$CALLS"
+  [ "$(calls '^systemctl (enable|restart|reload|disable)')" -eq 0 ]
 }
 
 @test "canary: refuses to start when weights.env disagrees with Caddy's live config" {
@@ -431,7 +462,7 @@ weights() {
   canary
 
   [ "$status" -eq 1 ]
-  ! grep -Eq '^systemctl (enable|restart|reload|disable)' "$CALLS"
+  [ "$(calls '^systemctl (enable|restart|reload|disable)')" -eq 0 ]
 }
 
 @test "canary: refuses to start while traffic is split" {
@@ -441,7 +472,7 @@ weights() {
   canary
 
   [ "$status" -eq 1 ]
-  ! grep -Eq '^systemctl (enable|restart|reload|disable)' "$CALLS"
+  [ "$(calls '^systemctl (enable|restart|reload|disable)')" -eq 0 ]
 }
 
 @test "canary: refuses to start without the Grafana read token" {
@@ -452,7 +483,7 @@ weights() {
 
   [ "$status" -eq 1 ]
   [[ "$output" == *alerting_read_token* ]]
-  ! grep -Eq '^systemctl (enable|restart|reload|disable)' "$CALLS"
+  [ "$(calls '^systemctl (enable|restart|reload|disable)')" -eq 0 ]
 }
 
 @test "canary: Grafana unreachable mid-canary fails closed" {
@@ -479,4 +510,172 @@ EOF
   jq -e '.status == "ROLLED_BACK"' <<<"$(tail -1 <<<"$output")"
   [ "$(weights)" = "100/0" ]
   grep -qx 'systemctl disable --now sereno-api@8082.service' "$CALLS"
+}
+
+# --- canary.sh: what the access log cannot show ---
+
+# Lines as Caddy logs a request no upstream could take: no upstream, 503.
+upstreamless() {
+  grep '"upstream":"127.0.0.1:8082"' "$fixtures/access-healthy.log" |
+    jq -c 'del(.upstream) | .status = 503' >"$BATS_TEST_TMPDIR/no-upstream.log"
+  echo "$BATS_TEST_TMPDIR/no-upstream.log"
+}
+
+@test "canary: 503s without an upstream in the full phase roll back" {
+  host
+  export TRAFFIC_AT=11 TRAFFIC_LATER="$(upstreamless)"
+
+  canary
+
+  [ "$status" -eq 1 ]
+  json="$(tail -1 <<<"$output")"
+  jq -e '.status == "ROLLED_BACK" and .verdicts[-1].phase == "full" and .verdicts[-1].verdict == "ROLLBACK"' <<<"$json"
+  jq -e '.verdicts[-1].new.error_rate == 1' <<<"$json"
+  [ "$(weights)" = "100/0" ]
+}
+
+@test "canary: 503s without an upstream in the canary phase count against the new release" {
+  host
+  cat "$fixtures/access-healthy.log" "$(upstreamless)" >"$BATS_TEST_TMPDIR/mixed.log"
+  export TRAFFIC="$BATS_TEST_TMPDIR/mixed.log"
+
+  canary
+
+  [ "$status" -eq 1 ]
+  jq -e '.status == "ROLLED_BACK" and .verdicts[-1].phase == "canary" and .verdicts[-1].new.requests == 240' <<<"$(tail -1 <<<"$output")"
+}
+
+@test "canary: a new instance that stops running rolls back" {
+  host
+  export NEW_DOWN_AT=4
+
+  canary
+
+  [ "$status" -eq 1 ]
+  json="$(tail -1 <<<"$output")"
+  jq -e '.status == "ROLLED_BACK" and (.verdicts | length) == 4 and (.verdicts[-1].reason | test("not running"))' <<<"$json"
+}
+
+@test "canary: a new instance whose /readyz fails in the full phase rolls back" {
+  host
+  export READY_FAIL_AT=12
+
+  canary
+
+  [ "$status" -eq 1 ]
+  json="$(tail -1 <<<"$output")"
+  jq -e '.status == "ROLLED_BACK" and .verdicts[-1].phase == "full" and (.verdicts[-1].reason | test("readyz"))' <<<"$json"
+  [ "$(weights)" = "100/0" ]
+}
+
+@test "canary: traffic that stops reaching the new release in the full phase is not promoted" {
+  host
+  export TRAFFIC_AT=11 TRAFFIC_LATER=/dev/null
+
+  canary
+
+  [ "$status" -eq 1 ]
+  json="$(tail -1 <<<"$output")"
+  jq -e '.status == "ROLLED_BACK" and .verdicts[-1].verdict == "ROLLBACK" and (.verdicts[-1].reason | test("fewer than 20"))' <<<"$json"
+  [ "$(weights)" = "100/0" ]
+  [ "$(calls 'sereno-api@8081')" -eq 0 ]
+}
+
+# --- canary.sh: Caddy's reloads ---
+
+@test "canary: a rollback reload that fails is retried" {
+  host
+  export TRAFFIC="$fixtures/access-5xx.log" RELOAD_FAIL=2
+
+  canary
+
+  [ "$status" -eq 1 ]
+  jq -e '.status == "ROLLED_BACK"' <<<"$(tail -1 <<<"$output")"
+  [ "$(calls '^systemctl reload caddy')" -eq 3 ]
+  [ "$(calls '^systemctl disable --now sereno-api@8082.service$')" -eq 1 ]
+}
+
+@test "canary: when Caddy will not take traffic back, the new instance keeps running" {
+  host
+  export TRAFFIC="$fixtures/access-5xx.log" RELOAD_FAIL="2 3 4"
+
+  canary
+
+  [ "$status" -eq 1 ]
+  jq -e '.status == "ROLLBACK_FAILED" and .rollback_seconds == null' <<<"$(tail -1 <<<"$output")"
+  [[ "$output" == *"ROLLBACK FAILED"* ]]
+  [ "$(calls 'disable --now sereno-api@8082')" -eq 0 ]
+  [ "$(cat "$CANARY_STATE")" = "8081 8082" ]
+}
+
+@test "canary: weights Caddy accepts but does not run count as a failed shift" {
+  host
+  export RELOAD_NOOP="1 2 3"
+
+  canary
+
+  [ "$status" -eq 1 ]
+  jq -e '.status == "ROLLED_BACK" and .verdicts == []' <<<"$(tail -1 <<<"$output")"
+  [ "$(weights)" = "100/0" ]
+  [ "$(calls '^systemctl disable --now sereno-api@8082.service$')" -eq 1 ]
+  [ ! -e "$CANARY_STATE" ]
+}
+
+# --- canary.sh: a canary killed with SIGKILL ---
+
+@test "canary: refuses to start while an interrupted canary is left" {
+  host
+  mkdir -p "$(dirname "$CANARY_STATE")" && echo "8081 8082" >"$CANARY_STATE"
+
+  canary
+
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"sereno-deploy rollback api"* ]]
+  [ "$(calls '^(systemctl|aws|curl)')" -eq 0 ]
+}
+
+@test "rollback: puts all traffic back on the old instance and stops the new one" {
+  host
+  printf 'W8081=90\nW8082=10\n' >"$CADDY_WEIGHTS" && reload_caddy
+  mkdir -p "$(dirname "$CANARY_STATE")" && echo "8081 8082" >"$CANARY_STATE"
+
+  canary rollback
+
+  [ "$status" -eq 0 ]
+  [ "$(weights)" = "100/0" ]
+  [ "$(jq -c '.. | objects | select(.policy? == "weighted_round_robin") | .weights' "$STATE/config.json")" = "[100,0]" ]
+  [ "$(calls '^systemctl disable --now sereno-api@8082.service$')" -eq 1 ]
+  [ "$(calls 'sereno-api@8081')" -eq 0 ]
+  [ ! -e "$CANARY_STATE" ]
+}
+
+@test "rollback: without an interrupted canary it changes nothing" {
+  host
+
+  canary rollback
+
+  [ "$status" -eq 0 ]
+  [ ! -s "$CALLS" ]
+}
+
+@test "rollback: fails, leaving the new instance, while Caddy will not reload" {
+  host
+  printf 'W8081=90\nW8082=10\n' >"$CADDY_WEIGHTS" && reload_caddy
+  mkdir -p "$(dirname "$CANARY_STATE")" && echo "8081 8082" >"$CANARY_STATE"
+  export RELOAD_FAIL="1 2 3"
+
+  canary rollback
+
+  [ "$status" -eq 1 ]
+  [ "$(calls 'disable --now')" -eq 0 ]
+  [ -e "$CANARY_STATE" ]
+}
+
+@test "canary: refuses a version that is not a name or names a port link" {
+  host
+  for version in ../v2 8082 8081.new; do
+    canary "$version"
+    [ "$status" -eq 2 ] || { echo "accepted $version"; false; }
+  done
+  [ ! -s "$CALLS" ]
 }
