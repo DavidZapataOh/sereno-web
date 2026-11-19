@@ -22,8 +22,8 @@ pub const RATIO_VAR: &str = "FAULT_5XX_RATIO";
 pub enum FaultError {
     #[error("{RATIO_VAR} must be a number from 0 to 1")]
     InvalidRatio,
-    #[error("{RATIO_VAR} is refused when SERENO_ENV=prod")]
-    Prod,
+    #[error("{RATIO_VAR} is allowed only when SERENO_ENV is local or staging")]
+    NotADrillEnvironment,
 }
 
 #[derive(Clone, Debug)]
@@ -65,9 +65,9 @@ impl FaultLayer {
 /// # Errors
 ///
 /// Rejects a value that is not a number from 0 to 1, so a drill never runs
-/// with a ratio it did not ask for, and any ratio when `SERENO_ENV` is
-/// `prod`, so a drill build that reaches production still serves normally
-/// or not at all.
+/// with a ratio it did not ask for, and any ratio unless `SERENO_ENV` is
+/// exactly `local` or `staging`, so a drill build that reaches production
+/// (or runs without its environment) serves normally or not at all.
 pub fn layer_from_env() -> Result<Option<FaultLayer>, FaultError> {
     let sereno_env = env::var("SERENO_ENV").ok();
     match env::var(RATIO_VAR) {
@@ -81,10 +81,7 @@ fn layer_from(
     value: Option<&str>,
     sereno_env: Option<&str>,
 ) -> Result<Option<FaultLayer>, FaultError> {
-    if value.is_some() && sereno_env == Some("prod") {
-        return Err(FaultError::Prod);
-    }
-    value
+    let layer = value
         .map(|value| {
             value
                 .trim()
@@ -92,7 +89,12 @@ fn layer_from(
                 .map_err(|_| FaultError::InvalidRatio)
                 .and_then(FaultLayer::new)
         })
-        .transpose()
+        .transpose()?;
+    // Fails closed: production, a variant of its name, or no value at all.
+    if layer.is_some() && !matches!(sereno_env, Some("local" | "staging")) {
+        return Err(FaultError::NotADrillEnvironment);
+    }
+    Ok(layer)
 }
 
 impl<S> Layer<S> for FaultLayer {
@@ -180,12 +182,25 @@ mod tests {
     }
 
     #[test]
-    fn prod_refuses_faults_but_runs_without_them() {
-        assert!(matches!(
-            layer_from(Some("0.05"), Some("prod")),
-            Err(FaultError::Prod)
-        ));
+    fn faults_run_only_in_local_or_staging() {
+        for env in ["local", "staging"] {
+            assert!(
+                matches!(layer_from(Some("0.05"), Some(env)), Ok(Some(_))),
+                "{env}"
+            );
+        }
+        for env in [Some("prod"), Some("Prod"), Some("prod "), Some(""), None] {
+            assert!(
+                matches!(
+                    layer_from(Some("0.05"), env),
+                    Err(FaultError::NotADrillEnvironment)
+                ),
+                "{env:?}"
+            );
+        }
+        // Without a ratio nothing is injected, so any environment runs.
         assert!(matches!(layer_from(None, Some("prod")), Ok(None)));
+        assert!(matches!(layer_from(None, None), Ok(None)));
     }
 
     async fn status(layer: FaultLayer) -> StatusCode {

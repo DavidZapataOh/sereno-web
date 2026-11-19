@@ -14,7 +14,7 @@ fn api(ratio: &str) -> Command {
     command
         .env("FAULT_5XX_RATIO", ratio)
         .env("DATABASE_URL", "postgres://sereno@127.0.0.1:1/sereno")
-        .env_remove("SERENO_ENV")
+        .env("SERENO_ENV", "staging")
         .env_remove("TELEMETRY_USER_HASH_KEY_SECRET_ID");
     command
 }
@@ -99,17 +99,22 @@ fn an_invalid_ratio_stops_the_api() {
     );
 }
 
-/// Even a drill build never injects faults into production.
+/// Even a drill build injects faults only where `SERENO_ENV` says local or
+/// staging, exactly: production, a misspelling of it, or no value refuses.
 #[test]
-fn fault_injection_is_refused_in_prod() {
-    let mut command = api("0.05");
-    command.env("SERENO_ENV", "prod");
-    let (success, stderr) = exit_of(command);
-    assert!(!success);
-    assert!(
-        stderr
-            .lines()
-            .any(|line| line == "FAULT_5XX_RATIO is refused when SERENO_ENV=prod"),
-        "{stderr}"
-    );
+fn fault_injection_is_refused_outside_local_and_staging() {
+    for env in [Some("prod"), Some("Prod"), Some("prod "), None] {
+        let mut command = api("0.05");
+        match env {
+            Some(env) => command.env("SERENO_ENV", env),
+            None => command.env_remove("SERENO_ENV"),
+        };
+        let (success, stderr) = exit_of(command);
+        assert!(!success, "{env:?}");
+        assert!(
+            stderr.lines().any(|line| line
+                == "FAULT_5XX_RATIO is allowed only when SERENO_ENV is local or staging"),
+            "{env:?}: {stderr}"
+        );
+    }
 }
