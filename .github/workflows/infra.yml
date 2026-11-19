@@ -8,6 +8,9 @@ on:
       - services/secret-rotation/**
       - docs/adr/**
       - .github/workflows/infra.yml
+      # scripts/deploy/test runs these workflows' jobs; checked on pull requests, they need no apply.
+      - .github/workflows/deploy-prod.yml
+      - .github/workflows/canary-drill.yml
   push:
     branches: [main]
     paths:
@@ -81,6 +84,8 @@ jobs:
               - infra/host/**
               - infra/modules/host/variables.tf
               - scripts/**
+              - .github/workflows/deploy-prod.yml
+              - .github/workflows/canary-drill.yml
             adr:
               - .github/workflows/infra.yml
               - docs/adr/**

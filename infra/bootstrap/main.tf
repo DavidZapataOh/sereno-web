@@ -27,6 +27,10 @@ locals {
     [for w in ["release", "deploy-prod"] : ".github/workflows/${w}.yml@refs/heads/main"],
     var.env == "staging" ? [for w in ["canary-drill", "migration-drill"] : ".github/workflows/${w}.yml@refs/heads/main"] : [],
   )
+  # Prod's deploy records the commit of each service's last promoted release here (deploy-prod.yml), and
+  # ships the next commits by comparing with it. The deploy role writes it, not the host: the host's role is
+  # also what its internet-facing services run with, and a forged value would stop deploys.
+  deployed_parameters          = var.env == "prod" ? { for service in ["api"] : service => "/sereno/prod/deployed/${service}" } : {}
   artifacts_bucket_arn         = "arn:aws:s3:::sereno-artifacts-${local.account_id}"
   release_public_key_parameter = "/sereno/${var.env}/release-signing/public-key"
   region                       = data.aws_region.current.region
@@ -54,7 +58,7 @@ locals {
       state_access = "none"
       policy = jsonencode({
         Version = "2012-10-17"
-        Statement = [
+        Statement = concat([
           {
             Sid      = "PublishReleases"
             Effect   = "Allow"
@@ -91,7 +95,14 @@ locals {
             Action   = ["ssm:GetCommandInvocation", "ssm:DescribeInstanceInformation", "ec2:DescribeInstances"]
             Resource = "*"
           },
-        ]
+          ], length(local.deployed_parameters) == 0 ? [] : [
+          {
+            Sid      = "RecordDeployedCommits"
+            Effect   = "Allow"
+            Action   = ["ssm:GetParameter", "ssm:PutParameter"]
+            Resource = [for name in values(local.deployed_parameters) : "arn:aws:ssm:${local.region}:${local.account_id}:parameter${name}"]
+          },
+        ])
       })
     }
   } : {}
@@ -345,6 +356,21 @@ resource "aws_ssm_parameter" "release_signing_public_key" {
   description = "Public key that verifies the ${var.env} releases"
   type        = "String"
   value       = data.aws_kms_public_key.release_signing[0].public_key_pem
+}
+
+# Terraform creates it; the deploy writes its value, which Terraform then leaves alone.
+resource "aws_ssm_parameter" "deployed" {
+  #checkov:skip=CKV2_AWS_34:A commit hash, not a secret
+  for_each = local.member ? local.deployed_parameters : {}
+
+  name        = each.value
+  description = "Commit of the last ${each.key} release promoted in ${var.env}; none before the first"
+  type        = "String"
+  value       = "none"
+
+  lifecycle {
+    ignore_changes = [value]
+  }
 }
 
 module "github_oidc" {

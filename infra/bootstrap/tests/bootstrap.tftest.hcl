@@ -207,10 +207,25 @@ run "deploy_role_publishes_releases_and_runs_commands_on_the_host" {
     condition = toset(flatten([
       for s in jsondecode(module.github_oidc[0].role_policies["github-deploy"]).Statement : s.Action
       ])) == toset([
-      "s3:PutObject", "ssm:SendCommand", "ssm:GetParameter",
+      "s3:PutObject", "ssm:SendCommand", "ssm:GetParameter", "ssm:PutParameter",
       "ssm:GetCommandInvocation", "ssm:DescribeInstanceInformation", "ec2:DescribeInstances",
     ]) && alltrue([for s in jsondecode(module.github_oidc[0].role_policies["github-deploy"]).Statement : s.Effect == "Allow"])
-    error_message = "The deploy role may publish releases, run commands and follow them, and nothing else."
+    error_message = "The deploy role may publish releases, run commands and follow them, record deployed commits, and nothing else."
+  }
+
+  assert {
+    condition = [
+      for s in jsondecode(module.github_oidc[0].role_policies["github-deploy"]).Statement :
+      jsonencode([s.Action, s.Resource]) if contains(flatten([s.Action]), "ssm:PutParameter")
+      ] == [
+      jsonencode([["ssm:GetParameter", "ssm:PutParameter"], ["arn:aws:ssm:us-east-1:111111111111:parameter/sereno/prod/deployed/api"]]),
+    ]
+    error_message = "The deploy role reads and writes only prod's deployed-commit parameters."
+  }
+
+  assert {
+    condition     = aws_ssm_parameter.deployed["api"].name == "/sereno/prod/deployed/api" && aws_ssm_parameter.deployed["api"].value == "none" && aws_ssm_parameter.deployed["api"].type == "String"
+    error_message = "Prod has a deployed-commit parameter per service, none until the first promoted release."
   }
 
   assert {
@@ -334,6 +349,13 @@ run "staging_deploy_role_also_trusts_the_drills" {
       contains(flatten([s.Resource]), "arn:aws:ssm:us-east-1:111111111111:parameter/sereno/staging/host/instance_id")
     ])
     error_message = "In staging the deploy role reads staging's host id parameter."
+  }
+
+  assert {
+    condition = length(aws_ssm_parameter.deployed) == 0 && !anytrue([
+      for s in jsondecode(module.github_oidc[0].role_policies["github-deploy"]).Statement : contains(flatten([s.Action]), "ssm:PutParameter")
+    ])
+    error_message = "Staging deploys nothing it records: no deployed-commit parameter and no ssm:PutParameter."
   }
 }
 

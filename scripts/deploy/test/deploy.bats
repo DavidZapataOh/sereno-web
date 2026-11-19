@@ -279,7 +279,7 @@ EOF
 
 # --- changed-services.sh ---
 
-# A repository whose first commit holds a file in each service's inputs.
+# A repository whose first commit holds a file in each service's inputs; $base is that commit.
 repo() {
   git init -q "$BATS_TEST_TMPDIR/repo"
   cd "$BATS_TEST_TMPDIR/repo"
@@ -290,17 +290,21 @@ repo() {
   base="$(git rev-parse HEAD)"
 }
 
-# change <path>: commits a change to <path>; prints nothing.
+# change <path>: commits a change to <path>.
 change() {
   mkdir -p "$(dirname "$1")" && echo "$RANDOM" >>"$1" && git add -A && git commit -qm "change $1"
 }
 
-@test "changes: a service whose inputs changed since the last deployed commit is deployed" {
+changes() {
+  run --separate-stderr "$deploy/changed-services.sh" "$@"
+}
+
+@test "changes: a service whose inputs changed since its deployed commit ships" {
   repo
   for path in services/api/main.rs crates/store/lib.rs Cargo.lock Cargo.toml rust-toolchain.toml infra/build/al2023.Dockerfile infra/host/build-release.sh; do
     git reset -q --hard "$base"
     change "$path"
-    run "$deploy/changed-services.sh" "$base" HEAD
+    changes HEAD "api=$base"
     [ "$output" = "api=true" ] || { echo "$path: $output"; false; }
   done
 }
@@ -310,30 +314,79 @@ change() {
   change docs/a.md
   change infra/host/Caddyfile
 
-  run "$deploy/changed-services.sh" "$base" HEAD
+  changes HEAD "api=$base"
 
   [ "$status" -eq 0 ]
   [ "$output" = "api=false" ]
+  [[ "$stderr" == *"api: nothing to ship since $base"* ]]
 }
 
-@test "changes: everything since the last deploy counts, also pushes whose own run was replaced" {
+@test "changes: first run, nothing deployed yet: the service ships" {
+  repo
+  change docs/a.md
+
+  changes HEAD api=none
+
+  [ "$output" = "api=true" ]
+  [[ "$stderr" == *"api: never deployed"* ]]
+}
+
+# The deployed commit moves only when a release is promoted: a run that skipped the service, or failed,
+# leaves it, so the next run still sees every change since.
+@test "changes: after a skipped or failed run, the next one still ships what that run did not" {
   repo
   change services/api/main.rs
   change docs/a.md
 
-  run "$deploy/changed-services.sh" "$base" HEAD
+  changes HEAD "api=$base"
 
   [ "$output" = "api=true" ]
 }
 
-@test "changes: without a deployed commit in the history, every service is deployed" {
+@test "changes: a promoted release whose comment failed is not shipped again" {
   repo
+  change services/api/main.rs
+  promoted="$(git rev-parse HEAD)"
   change docs/a.md
 
-  run "$deploy/changed-services.sh" "" HEAD
-  [ "$output" = "api=true" ]
-  run "$deploy/changed-services.sh" 0123456789abcdef0123456789abcdef01234567 HEAD
-  [ "$output" = "api=true" ]
+  changes HEAD "api=$promoted"
+
+  [ "$output" = "api=false" ]
+}
+
+@test "changes: a re-run of a run older than the deployed commit ships nothing and says so" {
+  repo
+  change services/api/main.rs
+  old="$(git rev-parse HEAD)"
+  change services/api/main.rs
+  deployed="$(git rev-parse HEAD)"
+
+  changes "$old" "api=$deployed"
+
+  [ "$status" -eq 0 ]
+  [ "$output" = "api=false" ]
+  [[ "$stderr" == *"api: not shipped: $old does not descend from the deployed $deployed"* ]]
+
+  # A deployed commit this history does not have is no ancestor either.
+  changes HEAD api=0123456789abcdef0123456789abcdef01234567
+  [ "$output" = "api=false" ]
+}
+
+@test "changes: the same commit again ships nothing" {
+  repo
+
+  changes HEAD "api=$base"
+
+  [ "$output" = "api=false" ]
+}
+
+@test "changes: every service needs its deployed commit, and nothing else is accepted" {
+  repo
+
+  for args in "HEAD" "HEAD api=" "HEAD api=main" "HEAD api=none worker=none" "HEAD web=none"; do
+    run "$deploy/changed-services.sh" $args
+    [ "$status" -eq 2 ] || { echo "accepted $args"; false; }
+  done
 }
 
 @test "changes: the workflow triggers on exactly the services' inputs" {
@@ -342,6 +395,50 @@ change() {
   inputs="$(SERVICE_INPUTS=1 "$deploy/changed-services.sh" | sort -u)"
   [ -n "$triggers" ]
   [ "$triggers" = "$inputs" ]
+}
+
+# --- deployed-commit.sh ---
+
+@test "deployed commit: get prints the parameter's commit, none while there is none" {
+  fake_host prod
+  export FAKE_DEPLOYED=0123456789abcdef0123456789abcdef01234567
+  run --separate-stderr "$deploy/deployed-commit.sh" get prod api
+  [ "$status" -eq 0 ]
+  [ "$output" = "$FAKE_DEPLOYED" ]
+  grep -qx 'aws ssm get-parameter --name /sereno/prod/deployed/api --query Parameter.Value --output text' "$CALLS"
+
+  export FAKE_DEPLOYED=none
+  run --separate-stderr "$deploy/deployed-commit.sh" get prod api
+  [ "$output" = none ]
+
+  export FAKE_DEPLOYED=missing
+  run --separate-stderr "$deploy/deployed-commit.sh" get prod api
+  [ "$status" -eq 0 ]
+  [ "$output" = none ]
+}
+
+@test "deployed commit: a value that is no commit fails" {
+  fake_host prod
+  export FAKE_DEPLOYED='main; rm -rf /'
+  run --separate-stderr "$deploy/deployed-commit.sh" get prod api
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+}
+
+@test "deployed commit: set writes the commit over the parameter" {
+  fake_host prod
+  run "$deploy/deployed-commit.sh" set prod api 0123456789abcdef0123456789abcdef01234567
+  [ "$status" -eq 0 ]
+  grep -qx 'aws ssm put-parameter --name /sereno/prod/deployed/api --value 0123456789abcdef0123456789abcdef01234567 --type String --overwrite' "$CALLS"
+}
+
+@test "deployed commit: refuses bad arguments" {
+  fake_host prod
+  for args in "get prod" "get dev api" "get prod web" "set prod api" "set prod api abc" "put prod api 0123456789abcdef0123456789abcdef01234567"; do
+    run "$deploy/deployed-commit.sh" $args
+    [ "$status" -eq 2 ] || { echo "accepted $args"; false; }
+  done
+  [ ! -s "$CALLS" ]
 }
 
 # --- deploy-outcome.sh ---
@@ -355,7 +452,7 @@ outcome() {
 
 ok_until() {
   local stage outcomes=() failed="$1"
-  for stage in release gate install migrate canary; do
+  for stage in checkout release credentials gate install migrate canary record; do
     if [ "$stage" = "$failed" ]; then outcomes+=("$stage=failure"); failed=past
     elif [ "$failed" = past ]; then outcomes+=("$stage=skipped")
     else outcomes+=("$stage=success"); fi
@@ -371,7 +468,7 @@ ok_until() {
 }
 
 @test "outcome: the first stage that did not succeed is the failed one" {
-  for stage in release gate install migrate; do
+  for stage in checkout release credentials gate install migrate; do
     run outcome "" $(ok_until "$stage") rollback=skipped
     jq -e --arg stage "$stage" '.failed_stage == $stage and .status == null and .needs_person == false' <<<"$output" ||
       { echo "$stage: $output"; false; }
@@ -407,6 +504,12 @@ ok_until() {
 
   run outcome 'cut {"sta' $(ok_until canary) rollback=cancelled
   jq -e '.needs_person == true' <<<"$output"
+}
+
+@test "outcome: a promoted release whose commit was not recorded failed at record" {
+  run outcome "$(jq -c . "$fixtures/canary-promoted.json")" $(ok_until record) rollback=skipped
+
+  jq -e '.failed_stage == "record" and .status == "PROMOTED" and .needs_person == false' <<<"$output"
 }
 
 @test "outcome: refuses unknown stages or outcomes" {

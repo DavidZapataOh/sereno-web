@@ -165,6 +165,7 @@ echo "oha $*" >>"$CALLS"
 trap 'echo "oha stopped" >>"$CALLS"; exit 143' TERM
 # At most 20 s, so a drill that never stops it fails instead of hanging.
 for _ in $(seq 200); do sleep 0.1; done
+echo "oha finished" >>"$CALLS"
 EOF
   chmod +x "$FAKE_RUN" "$fakes/oha"
 }
@@ -181,7 +182,8 @@ EOF
   [ "$(sed -n 2p "$COMMANDS")" = "sereno-deploy canary api $version $sha256" ]
   [ "$(tail -1 "$COMMANDS")" = "rm -f /etc/sereno/drill.env" ]
   grep -qx "oha -z 20m -q 50 --no-tui https://api.staging.sereno.finance/readyz" "$CALLS"
-  grep -qx 'oha stopped' "$CALLS"
+  # Stopped, not run out (a TERM before its trap is set leaves no line either).
+  [ "$(grep -c 'oha finished' "$CALLS")" -eq 0 ]
 }
 
 @test "drill script: the faulty release promoted fails the drill" {
@@ -193,7 +195,8 @@ EOF
   [ "$status" -eq 1 ]
   jq -e '.passed == false and .status == "PROMOTED"' <<<"$output"
   [ "$(tail -1 "$COMMANDS")" = "rm -f /etc/sereno/drill.env" ]
-  grep -qx 'oha stopped' "$CALLS"
+  # Stopped, not run out (a TERM before its trap is set leaves no line either).
+  [ "$(grep -c 'oha finished' "$CALLS")" -eq 0 ]
 }
 
 @test "drill script: faults that cannot be switched on stop the drill before any canary" {

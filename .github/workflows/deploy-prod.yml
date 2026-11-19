@@ -1,13 +1,16 @@
 name: deploy-prod
 
 # Ships to prod what changed on main, one service after the other in a single run: the API now; the
-# worker's jobs go after the API's, in this same run. For each service whose inputs changed since the last
-# successful run (scripts/deploy/changed-services.sh), release.yml builds, signs and publishes it; the
-# Grafana gate must pass; the host installs it (verifying its signature against the prod release key before
-# anything changes) and applies its migrations as the migrator user; then the host's canary puts it in
-# service and promotes it or rolls it back on its own. Anything but PROMOTED fails the run; a canary cut
-# short is finished with sereno-deploy rollback api. The merged pull request gets the outcome, naming the
-# stage that failed, and an issue opens when traffic may be left on a release nobody vouches for.
+# worker's jobs go after the API's, in this same run. Each service is compared with its deployed commit, the
+# one its last promoted release was built from (SSM /sereno/prod/deployed/<service>), and ships when its
+# inputs changed since (scripts/deploy/changed-services.sh); a re-run of a run older than that commit ships
+# nothing. For a service that ships, release.yml builds, signs and publishes it; the Grafana gate must pass;
+# the host installs it (verifying its signature against the prod release key before anything changes) and
+# applies its migrations as the migrator user; then the host's canary puts it in service and promotes it or
+# rolls it back on its own. Anything but PROMOTED fails the run; a canary cut short is finished with
+# sereno-deploy rollback api; only a promoted release becomes the deployed commit. The merged pull request
+# gets the outcome, naming the stage that failed, and an issue opens when traffic may be left on a release
+# nobody vouches for.
 # Runs only while prod is enabled (repository variable PROD_ENABLE_APPROVED, infra/README.md).
 on:
   push:
@@ -24,7 +27,7 @@ on:
 
 # One deploy at a time in prod: the host has memory for one overlap. Never cancelled, so a canary is never
 # cut short by a newer push. GitHub keeps one pending run per group and replaces it with a newer one; since
-# each run diffs from the last successful deploy, the newer run ships the replaced one's changes too.
+# each service is compared with its deployed commit, the newer run ships the replaced one's changes too.
 concurrency:
   group: deploy-prod
   cancel-in-progress: false
@@ -42,8 +45,8 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-      # Finds the commit of the last successful run.
-      actions: read
+      # Reads the deployed commits with github-deploy.
+      id-token: write
     outputs:
       api: ${{ steps.changes.outputs.api }}
     steps:
@@ -51,15 +54,17 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Find what changed since the last deploy
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID_PROD }}:role/github-deploy
+          aws-region: us-east-1
+      - name: Find what to ship
         id: changes
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          base="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow deploy-prod.yml --branch main --event push \
-            --status success --limit 1 --json headSha --jq '.[0].headSha // empty')"
-          echo "Last successful deploy: ${base:-none}"
-          scripts/deploy/changed-services.sh "$base" "$GITHUB_SHA" | tee -a "$GITHUB_OUTPUT"
+          api="$(scripts/deploy/deployed-commit.sh get prod api)"
+          scripts/deploy/changed-services.sh "$GITHUB_SHA" "api=$api" 2>"$RUNNER_TEMP/why" >>"$GITHUB_OUTPUT"
+          cat "$RUNNER_TEMP/why"
+          sed 's/^/- /' "$RUNNER_TEMP/why" >>"$GITHUB_STEP_SUMMARY"
 
   release-api:
     needs: changes
@@ -93,19 +98,22 @@ jobs:
       VERSION: ${{ needs.release-api.outputs.version }}
       SHA256: ${{ needs.release-api.outputs.sha256 }}
     steps:
-      - name: Check the release
-        id: release
-        env:
-          RELEASE: ${{ needs.release-api.result }}
-        run: '[ "$RELEASE" = success ] || { echo "::error::api was not released ($RELEASE)."; exit 1; }'
+      # First, so the summary and the comment have their scripts whatever fails after.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
         with:
           persist-credentials: false
           sparse-checkout: |
             scripts/deploy
             infra/scripts
+      - name: Check the release
+        id: release
+        env:
+          RELEASE: ${{ needs.release-api.result }}
+        run: '[ "$RELEASE" = success ] || { echo "::error::api was not released ($RELEASE)."; exit 1; }'
       # The deploy role trusts this workflow on main only.
       - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        id: credentials
         with:
           role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID_PROD }}:role/github-deploy
           aws-region: us-east-1
@@ -148,20 +156,28 @@ jobs:
             exit 0
           fi
           infra/scripts/ssm-run.sh "$(scripts/deploy/host-id.sh prod)" 600 "sereno-deploy rollback api"
+      # Only a promoted release becomes the deployed commit the next runs compare with.
+      - name: Record the deployed commit
+        id: record
+        run: scripts/deploy/deployed-commit.sh set prod api "$VERSION"
       - name: Sum up
         id: outcome
-        if: always()
+        if: always() && steps.checkout.outcome == 'success'
         env:
+          CHECKOUT: ${{ steps.checkout.outcome }}
           RELEASE: ${{ steps.release.outcome }}
+          CREDENTIALS: ${{ steps.credentials.outcome }}
           GATE: ${{ steps.gate.outcome }}
           INSTALL: ${{ steps.install.outcome }}
           MIGRATE: ${{ steps.migrate.outcome }}
           CANARY: ${{ steps.canary.outcome }}
+          RECORD: ${{ steps.record.outcome }}
           ROLLBACK: ${{ steps.rollback.outcome }}
         run: |
           touch "$RUNNER_TEMP/canary.json"
-          scripts/deploy/deploy-outcome.sh "$RUNNER_TEMP/canary.json" release="$RELEASE" gate="$GATE" install="$INSTALL" \
-            migrate="$MIGRATE" canary="$CANARY" rollback="$ROLLBACK" >"$RUNNER_TEMP/outcome.json"
+          scripts/deploy/deploy-outcome.sh "$RUNNER_TEMP/canary.json" checkout="$CHECKOUT" release="$RELEASE" \
+            credentials="$CREDENTIALS" gate="$GATE" install="$INSTALL" migrate="$MIGRATE" canary="$CANARY" \
+            record="$RECORD" rollback="$ROLLBACK" >"$RUNNER_TEMP/outcome.json"
           jq -r '"needs_person=\(.needs_person)", "status=\(.status // "")", "failed_stage=\(.failed_stage // "")"' \
             "$RUNNER_TEMP/outcome.json" >>"$GITHUB_OUTPUT"
       - name: Comment on the pull request

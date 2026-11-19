@@ -1,0 +1,192 @@
+#!/usr/bin/env bats
+# deploy-prod.yml's jobs run as a runner would (run-job.rb): steps in order in an empty workspace that only
+# its checkout fills, against the fake host (fake-host.bash) and a fake gh. Also the limits and permissions
+# the workflow promises, read from the YAML.
+
+bats_require_minimum_version 1.5.0
+
+setup() {
+  load fake-host
+  fake_host prod
+  root="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
+  workflow="$root/.github/workflows/deploy-prod.yml"
+  fixtures="$BATS_TEST_DIRNAME/fixtures"
+  export RUNNER_TEMP="$BATS_TEST_TMPDIR/runner" GITHUB_STEP_SUMMARY="$BATS_TEST_TMPDIR/summary"
+  export GITHUB_SHA=0123456789abcdef0123456789abcdef01234567 GITHUB_REPOSITORY=DavidZapataOh/sereno-web
+  export CANARY_RESULT="$fixtures/canary-promoted.json" FAKE_PR=42
+  workspace="$BATS_TEST_TMPDIR/workspace"
+  mkdir -p "$RUNNER_TEMP" "$workspace"
+  : >"$GITHUB_STEP_SUMMARY"
+
+  # The host: the canary answers $CANARY_RESULT (exit 1 unless PROMOTED); a rollback exits $ROLLBACK_EXIT;
+  # anything else succeeds.
+  cat >"$FAKE_RUN" <<'EOF'
+#!/usr/bin/env bash
+case "$1" in
+  "sereno-deploy canary api "*)
+    code=1
+    [ "$(jq -r .status "$CANARY_RESULT" 2>/dev/null)" != PROMOTED ] || code=0
+    fake-invocation "$code" "$CANARY_RESULT" ;;
+  "sereno-deploy rollback api") fake-invocation "${ROLLBACK_EXIT:-0}" ;;
+  *) fake-invocation 0 ;;
+esac
+EOF
+  # GitHub: the commit's merged pull request is $FAKE_PR; a comment fails with COMMENT_FAILS.
+  cat >"$fakes/gh" <<'EOF'
+#!/usr/bin/env bash
+printf 'gh %s\n' "$*" >>"$CALLS"
+case "$1 $2" in
+  "api repos/DavidZapataOh/sereno-web/commits/0123456789abcdef0123456789abcdef01234567/pulls") echo "$FAKE_PR" ;;
+  "pr comment") [ -z "${COMMENT_FAILS:-}" ] || exit 1; cp "${@: -1}" "$BATS_TEST_TMPDIR/comment.md" ;;
+  "issue create") printf '%s\n' "$@" >"$BATS_TEST_TMPDIR/issue" ;;
+  *) exit 1 ;;
+esac
+EOF
+  chmod +x "$FAKE_RUN" "$fakes/gh"
+}
+
+# context <release result> [fake json]: the job's context, as GitHub would fill it.
+context() {
+  jq -n --arg result "$1" --argjson fake "${2:-{\}}" --arg sha "$GITHUB_SHA" '{
+    needs: {"release-api": {result: $result, outputs: (if $result == "success" then {version: $sha, sha256: ("a" * 64)} else {} end)}},
+    vars: {AWS_ACCOUNT_ID_PROD: "111111111111", GRAFANA_URL: "https://example.grafana.net"},
+    secrets: {GRAFANA_ALERTING_READ_TOKEN: "glsa_readtoken0123456789abcdef"},
+    github: {token: "ghs_test", server_url: "https://github.com", repository: "DavidZapataOh/sereno-web", run_id: "7"},
+    fake: $fake
+  }' >"$BATS_TEST_TMPDIR/context.json"
+}
+
+# Grafana: the rules all pass.
+grafana_ok() {
+  cat >"$fakes/curl" <<EOF
+#!/usr/bin/env bash
+cat "$fixtures/rules-normal.json"
+EOF
+  chmod +x "$fakes/curl"
+}
+
+# job <name>: runs it; $output is the step outcomes, as JSON.
+job() {
+  run --separate-stderr ruby "$BATS_TEST_DIRNAME/run-job.rb" "$workflow" "$1" "$BATS_TEST_TMPDIR/context.json" "$workspace"
+  echo "$stderr" >"$BATS_TEST_TMPDIR/log"
+  [ "$status" -eq 0 ] || { cat "$BATS_TEST_TMPDIR/log"; false; }
+}
+
+outcome() { jq -r --arg step "$1" '.[$step]' <<<"$output"; }
+
+@test "api: a promoted release is recorded as deployed and commented" {
+  context success
+  grafana_ok
+
+  job api
+
+  [ "$(outcome canary)" = success ] && [ "$(outcome record)" = success ]
+  grep -qx "aws ssm put-parameter --name /sereno/prod/deployed/api --value $GITHUB_SHA --type String --overwrite" "$CALLS"
+  grep -qF "Deploy of api \`$GITHUB_SHA\` to prod: **PROMOTED**" "$BATS_TEST_TMPDIR/comment.md"
+}
+
+@test "api: a failed release, in a workspace only the checkout fills, still comments the stage" {
+  context failure
+  [ -z "$(ls -A "$workspace")" ]
+
+  job api
+
+  [ "$(outcome checkout)" = success ] && [ "$(outcome release)" = failure ] && [ "$(outcome credentials)" = skipped ]
+  [ "$(outcome outcome)" = success ] && [ "$(outcome 'Comment on the pull request')" = success ]
+  grep -qF "Deploy of api \`$GITHUB_SHA\` to prod failed at **release** ([run](https://github.com/DavidZapataOh/sereno-web/actions/runs/7))." "$BATS_TEST_TMPDIR/comment.md"
+  [ "$(grep -c 'put-parameter' "$CALLS")" -eq 0 ]
+}
+
+@test "api: credentials that cannot be assumed are named" {
+  context success '{"credentials": "failure"}'
+
+  job api
+
+  grep -qF 'to prod failed at **credentials**' "$BATS_TEST_TMPDIR/comment.md"
+}
+
+@test "api: a rolled-back canary is not recorded and needs no one" {
+  context success
+  grafana_ok
+  export CANARY_RESULT="$fixtures/canary-rolled-back.json"
+
+  job api
+
+  [ "$(outcome canary)" = failure ] && [ "$(outcome record)" = skipped ] && [ "$(outcome rollback)" = success ]
+  [ "$(grep -c 'put-parameter' "$CALLS")" -eq 0 ]
+  # The canary rolled back itself; the rollback step sends nothing.
+  [ "$(grep -c 'sereno-deploy rollback api' "$COMMANDS")" -eq 0 ]
+  grep -qF 'failed at **canary** (canary: ROLLED_BACK)' "$BATS_TEST_TMPDIR/comment.md"
+  jq -e '.needs_person == false' "$RUNNER_TEMP/outcome.json"
+}
+
+@test "api: a promoted release whose comment fails stays recorded" {
+  context success
+  grafana_ok
+  export COMMENT_FAILS=1
+
+  job api
+
+  [ "$(outcome record)" = success ] && [ "$(outcome 'Comment on the pull request')" = failure ]
+  grep -qx "aws ssm put-parameter --name /sereno/prod/deployed/api --value $GITHUB_SHA --type String --overwrite" "$CALLS"
+}
+
+@test "api: no result and a rollback that fails needs a person" {
+  context success
+  grafana_ok
+  printf 'cut short' >"$BATS_TEST_TMPDIR/cut.out"
+  export CANARY_RESULT="$BATS_TEST_TMPDIR/cut.out" ROLLBACK_EXIT=1
+
+  job api
+
+  jq -e '.status == "NO_RESULT" and .needs_person == true and .failed_stage == "canary"' "$RUNNER_TEMP/outcome.json"
+  grep -qF 'an issue is open for it' "$BATS_TEST_TMPDIR/comment.md"
+}
+
+@test "changes: ships what changed since the deployed commit, skips a stale re-run, and says why" {
+  git -C "$workspace" init -q && git -C "$workspace" config user.email t@example.com && git -C "$workspace" config user.name t
+  mkdir -p "$workspace/docs" && touch "$workspace/docs/a" && git -C "$workspace" add -A && git -C "$workspace" commit -qm a
+  export FAKE_DEPLOYED="$(git -C "$workspace" rev-parse HEAD)"
+  mkdir -p "$workspace/services/api" && touch "$workspace/services/api/x"
+  git -C "$workspace" add services && git -C "$workspace" commit -qm b
+  export GITHUB_SHA="$(git -C "$workspace" rev-parse HEAD)"
+  context success
+
+  job changes
+  [ "$(outcome changes)" = success ]
+  grep -qF "api: changed since the deployed $FAKE_DEPLOYED; shipping" "$GITHUB_STEP_SUMMARY"
+
+  # The same run again, after its release was promoted: nothing to ship.
+  export FAKE_DEPLOYED="$GITHUB_SHA" GITHUB_SHA="$FAKE_DEPLOYED"
+  job changes
+  grep -qF "api: not shipped: $GITHUB_SHA does not descend from the deployed $FAKE_DEPLOYED" "$GITHUB_STEP_SUMMARY"
+}
+
+@test "alert: the issue names the status, the commit and the run, nothing else" {
+  jq -n '{needs: {api: {outputs: {status: "ROLLBACK_FAILED"}}}, github: {token: "ghs_test", server_url: "https://github.com", repository: "DavidZapataOh/sereno-web", run_id: "7"}}' \
+    >"$BATS_TEST_TMPDIR/context.json"
+
+  job alert-api
+
+  grep -qx 'Prod API deploy of 0123456 needs a person' "$BATS_TEST_TMPDIR/issue"
+  grep -qF "ended ROLLBACK_FAILED and was not rolled back" "$BATS_TEST_TMPDIR/issue"
+  grep -qF "Run: https://github.com/DavidZapataOh/sereno-web/actions/runs/7" "$BATS_TEST_TMPDIR/issue"
+}
+
+yaml() { ruby -ryaml -e "w = YAML.load_file(ARGV[0]); puts($1)" "${2:-$workflow}"; }
+
+@test "workflow: checkout first, the canary 50 minutes or more, and a job limit over every step's" {
+  [ "$(yaml 'w["jobs"]["api"]["steps"][0]["uses"].split("@").first')" = actions/checkout ]
+  [ "$(yaml 'w["jobs"]["api"]["steps"].find { |s| s["id"] == "canary" }["timeout-minutes"]')" -ge 50 ]
+  steps="$(yaml 'w["jobs"]["api"]["steps"].sum { |s| s["timeout-minutes"] || 0 }')"
+  [ "$(yaml 'w["jobs"]["api"]["timeout-minutes"]')" -ge $((steps + 5)) ]
+}
+
+@test "workflow: only alert-api may open issues" {
+  [ "$(yaml 'w["jobs"].select { |_, j| (j["permissions"] || {}).key?("issues") }.keys.join(",")')" = alert-api ]
+  [ "$(yaml 'w["jobs"]["alert-api"]["permissions"].keys.join(",")')" = issues ]
+}
+
+@test "drill: staging comes up only once the drill build exists" {
+  [ "$(yaml 'Array(w["jobs"]["up"]["needs"]).join(",")' "$root/.github/workflows/canary-drill.yml")" = release ]
+}

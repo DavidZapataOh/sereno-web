@@ -1,7 +1,8 @@
-# A fake `aws`, first on PATH, that plays one environment's host for the deploy scripts: SSM Parameter Store
-# holds its instance id, EC2 says it runs, its agent is online, and Run Command hands each command to the
-# test's $FAKE_RUN, which prints the GetCommandInvocation response the command gets (fake-invocation builds
-# one). Every call is logged to $CALLS and every command sent to $COMMANDS, one per line.
+# A fake `aws`, first on PATH, that plays one environment's host for the deploy scripts. SSM Parameter Store
+# holds its instance id and the API's deployed commit ($FAKE_DEPLOYED: a commit, none, or missing); EC2 says
+# it runs and its agent is online; Run Command hands each command to the test's $FAKE_RUN, which prints the
+# GetCommandInvocation response the command gets (fake-invocation builds one). Every call is logged to
+# $CALLS and every command sent to $COMMANDS, one per line.
 
 fake_host() {
   fakes="$BATS_TEST_TMPDIR/bin"
@@ -16,6 +17,14 @@ printf 'aws %s\n' "$*" >>"$CALLS"
 arg() { local name="$1"; shift; while [ $# -gt 0 ]; do [ "$1" = "$name" ] && { echo "$2"; return; }; shift; done; }
 case "$1 $2" in
   "ssm get-parameter")
+    if [ "$(arg --name "$@")" = "/sereno/$FAKE_ENV/deployed/api" ]; then
+      if [ "${FAKE_DEPLOYED:-none}" = missing ]; then
+        echo "An error occurred (ParameterNotFound) when calling the GetParameter operation: " >&2
+        exit 254
+      fi
+      echo "${FAKE_DEPLOYED:-none}"
+      exit 0
+    fi
     [ "$(arg --name "$@")" = "/sereno/$FAKE_ENV/host/instance_id" ] || exit 1
     if [ -n "${FAKE_NO_HOST:-}" ]; then
       echo "An error occurred (ParameterNotFound) when calling the GetParameter operation: " >&2
@@ -23,6 +32,7 @@ case "$1 $2" in
     fi
     [ -z "${FAKE_STDERR:-}" ] || echo "$FAKE_STDERR" >&2
     echo "${FAKE_INSTANCE_ID:-i-0123456789abcdef0}" ;;
+  "ssm put-parameter") ;;
   "ec2 describe-instances") echo "${FAKE_INSTANCE_STATE:-running}" ;;
   "ssm describe-instance-information") echo Online ;;
   "ssm send-command")
