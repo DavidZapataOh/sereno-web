@@ -1,37 +1,74 @@
 #!/usr/bin/env bash
-# Installs a release from the artifacts bucket and restarts its service.
-# Usage: sereno-deploy <service> <version> <sha256>
-# Exits 2 on bad arguments, 3 when the download does not match the SHA-256 and 4 when the version
-# is already installed with other bytes; in all three cases nothing on the host changes.
-# Redeploying installed bytes (a rollback) only moves current and restarts.
+# Installs a release from the artifacts bucket and puts it in service.
+# Usage:
+#   sereno-deploy <api|worker> <version> <sha256>          installs it and restarts the serving instance on it:
+#                                                          the API's port with weight 100 in /etc/caddy/weights.env,
+#                                                          the worker's slot a
+#   sereno-deploy install <api|worker> <version> <sha256>  installs it only
+#   sereno-deploy canary api <version> <sha256>            installs it and moves the API's traffic to it through
+#                                                          sereno-canary, whose result and exit status it returns
+# Each instance runs /opt/sereno/<service>/<port or slot>/<service>, a link to an installed version, so a reboot
+# starts what was serving. The binary, its signed statement and bundle are downloaded into a private directory,
+# checked there (the SHA-256 given, and sereno-verify-artifact against the environment's public key in SSM
+# /sereno/<env>/release-signing/public-key) and installed from it to /opt/sereno/<service>/<version>/.
+# Exits 2 on bad arguments, 3 when the download does not have the SHA-256 or does not verify, 4 when the
+# version is already installed with other bytes (in these three cases nothing on the host changes) and 5
+# while another deploy runs. Redeploying installed bytes (a rollback) only moves the link and restarts.
 set -euo pipefail
 
-usage() { echo "usage: $(basename "$0") <api|worker> <version> <sha256>" >&2; exit 2; }
+usage() { echo "usage: $(basename "$0") [install | canary] <api|worker> <version> <sha256>" >&2; exit 2; }
 
+mode=deploy
+case "${1:-}" in install | canary) mode="$1" && shift ;; esac
 [ $# -eq 3 ] || usage
 service="$1" version="$2" sha256="$3"
-case "$service" in
-  api) unit="sereno-api@8081.service" ;;
-  worker) unit="sereno-worker@a.service" ;;
-  *) usage ;;
-esac
+case "$service" in api | worker) ;; *) usage ;; esac
+[ "$mode" != canary ] || [ "$service" = api ] || usage
 [[ "$version" =~ ^[0-9A-Za-z][0-9A-Za-z._-]*$ ]] || usage
-case "$version" in current | current.new) usage ;; esac
+# Port and slot links share the directory with the versions.
+[[ "$version" =~ ^(8081|8082|a|b)(\.new)?$ ]] && usage
 [[ "$sha256" =~ ^[0-9a-f]{64}$ ]] || usage
 
 if [ -z "${ARTIFACTS_BUCKET:-}" ]; then
+  set -a
   # shellcheck source=/dev/null
   . /etc/sereno/deploy.env
+  set +a
 fi
 root="${SERENO_ROOT:-/opt/sereno}/$service"
 
+exec 9>"${SERENO_DEPLOY_LOCK:-/run/sereno-deploy.lock}"
+flock -n 9 || { echo "another deploy is running" >&2; exit 5; }
+
+# The instance a direct deploy restarts: the API port serving all traffic, or worker slot a.
+if [ "$mode" = deploy ]; then
+  if [ "$service" = api ]; then
+    case "$(grep -E '^W808[12]=' "${CADDY_WEIGHTS:-/etc/caddy/weights.env}" | sort | paste -sd' ' -)" in
+      "W8081=100 W8082=0") instance=8081 ;;
+      "W8081=0 W8082=100") instance=8082 ;;
+      *) echo "traffic is split between the API ports: a canary is running or was interrupted" >&2; exit 1 ;;
+    esac
+    unit="sereno-api@$instance.service"
+  else
+    instance=a unit="sereno-worker@a.service"
+  fi
+fi
+
 download="$(mktemp -d)"
 trap 'rm -rf "$download"' EXIT
-aws s3 cp "s3://$ARTIFACTS_BUCKET/releases/$service/$version/$service" "$download/$service" --only-show-errors
+for file in "$service" "$service.release" "$service.sigstore.json"; do
+  aws s3 cp "s3://$ARTIFACTS_BUCKET/releases/$service/$version/$file" "$download/$file" --only-show-errors
+done
+aws ssm get-parameter --name "/sereno/$SERENO_ENV/release-signing/public-key" --query Parameter.Value --output text \
+  >"$download/release-signing.pem"
 
 actual="$(sha256sum "$download/$service" | cut -d' ' -f1)"
 if [ "$actual" != "$sha256" ]; then
   echo "checksum mismatch for $service $version: got $actual, want $sha256" >&2
+  exit 3
+fi
+if ! sereno-verify-artifact "$service" "$version" "$download" "$download/release-signing.pem"; then
+  echo "$service $version is not a release signed for $SERENO_ENV" >&2
   exit 3
 fi
 
@@ -45,10 +82,21 @@ else
   mkdir -p "$root/$version"
   install -m 0755 "$download/$service" "$installed"
 fi
+rm -rf "$download"
+trap - EXIT
 
-# rename(2) replaces the link in one step, so the unit never sees a missing current.
-ln -sfn "$version" "$root/current.new"
-python3 -c 'import os, sys; os.replace(sys.argv[1], sys.argv[2])' "$root/current.new" "$root/current"
-
-systemctl restart "$unit"
-echo "$service $version is current"
+case "$mode" in
+  install)
+    echo "$service $version is installed"
+    ;;
+  canary)
+    exec sereno-canary "$version"
+    ;;
+  deploy)
+    # rename(2) replaces the link in one step, so the unit never sees a missing binary.
+    ln -sfn "$version" "$root/$instance.new"
+    python3 -c 'import os, sys; os.replace(sys.argv[1], sys.argv[2])' "$root/$instance.new" "$root/$instance"
+    systemctl restart "$unit"
+    echo "$service $version serves on $instance"
+    ;;
+esac

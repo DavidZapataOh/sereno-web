@@ -123,6 +123,16 @@ variable "grafana_instance_id" {
   }
 }
 
+variable "grafana_url" {
+  description = "URL of the Grafana Cloud stack, whose alert rules the API canary reads before and while it moves traffic."
+  type        = string
+
+  validation {
+    condition     = can(regex("^https://[a-z0-9-]+\\.grafana\\.net$", var.grafana_url))
+    error_message = "grafana_url must be the stack's https://<stack>.grafana.net URL."
+  }
+}
+
 variable "acme_email" {
   description = "Account email Let's Encrypt writes to about the host's certificates."
   type        = string

@@ -39,6 +39,11 @@ variable "grafana_instance_id" {
   type        = string
 }
 
+variable "grafana_url" {
+  description = "URL of the Grafana Cloud stack, whose alert rules the host's API canary reads."
+  type        = string
+}
+
 locals {
   env        = "staging"
   account_id = data.aws_caller_identity.current.account_id
@@ -145,6 +150,7 @@ module "platform" {
   }
   grafana_otlp_endpoint       = var.grafana_otlp_endpoint
   grafana_instance_id         = var.grafana_instance_id
+  grafana_url                 = var.grafana_url
   rotation_lambda_zip         = "${path.root}/../../../target/lambda/secret-rotation/bootstrap.zip"
   artifacts_bucket_name       = data.terraform_remote_state.bootstrap.outputs.artifacts_bucket_name
   temporal_rotator_secret_arn = data.terraform_remote_state.bootstrap.outputs.temporal_rotator_secret_arn

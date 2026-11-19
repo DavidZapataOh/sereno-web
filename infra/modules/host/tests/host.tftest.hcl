@@ -76,6 +76,7 @@ variables {
   }
   grafana_otlp_endpoint = "https://otlp-gateway-prod-us-east-6.grafana.net/otlp"
   grafana_instance_id   = "1928803"
+  grafana_url           = "https://shorthaddock1971.grafana.net"
   hostnames             = ["api.staging.sereno.finance", "auth.staging.sereno.finance", "mcp.staging.sereno.finance", "otel.staging.sereno.finance"]
   service_env = {
     TEMPORAL_API_KEY_SECRET_ID   = "sereno/staging/temporal/api-key"
@@ -603,4 +604,57 @@ run "user_data_hash_is_visible" {
     condition     = aws_instance.host.tags["user-data-sha256"] == sha256(local.user_data)
     error_message = "The host carries the SHA-256 of its uncompressed cloud-init, so a plan shows when it changes."
   }
+}
+
+run "deploy_tooling" {
+  command = plan
+
+  assert {
+    condition = alltrue([for line in [
+      "path: /usr/local/bin/sereno-deploy",
+      "path: /usr/local/bin/sereno-canary",
+      "path: /usr/local/bin/sereno-verify-artifact",
+      "path: /usr/local/share/sereno/jq/canary-verdict.jq",
+      "path: /usr/local/share/sereno/jq/idle-port.jq",
+      "path: /usr/local/share/sereno/jq/grafana-alerts-ok.jq",
+    ] : strcontains(local.user_data, line)])
+    error_message = "cloud-init installs sereno-deploy, the canary, the release verifier and the canary's jq filters."
+  }
+
+  assert {
+    condition     = strcontains(local.user_data, "packages:\n  - aws-nitro-enclaves-cli\n  # The deploy filters (sereno-canary).\n  - jq\n")
+    error_message = "The host installs jq from the AL2023 repository for the canary's filters."
+  }
+
+  assert {
+    condition     = strcontains(regex("(?s)path: /etc/caddy/weights.env\n(.*?)\n  - path:", local.user_data)[0], "content: |\n      W8081=100\n      W8082=0")
+    error_message = "The first boot writes weights.env with all traffic on 8081."
+  }
+
+  assert {
+    condition     = strcontains(regex("(?s)path: /etc/systemd/system/caddy.service\n(.*?)\n  - path:", local.user_data)[0], "EnvironmentFile=/etc/caddy/weights.env\n")
+    error_message = "Caddy loads the API's weights from weights.env at every start and reload."
+  }
+
+  assert {
+    condition = regex("(?s)path: /etc/sereno/deploy.env\n(.*?)\n  - path:", local.user_data)[0] == join("\n", [
+      "    permissions: \"0600\"",
+      "    content: |",
+      "      ARTIFACTS_BUCKET=sereno-artifacts-111111111111",
+      "      GRAFANA_TOKENS_SECRET_ID=${var.secret_arns["grafana/tokens"]}",
+      "      GRAFANA_URL=https://shorthaddock1971.grafana.net",
+      "      SERENO_ENV=staging",
+    ])
+    error_message = "deploy.env names the artifacts bucket, the environment whose release key verifies, and the Grafana stack and token secret the canary reads; never a token."
+  }
+}
+
+run "grafana_url_is_a_stack_url" {
+  command = plan
+
+  variables {
+    grafana_url = "http://shorthaddock1971.grafana.net/"
+  }
+
+  expect_failures = [var.grafana_url]
 }

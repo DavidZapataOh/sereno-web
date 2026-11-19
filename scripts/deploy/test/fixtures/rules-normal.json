@@ -1,0 +1,174 @@
+{
+  "status": "success",
+  "data": {
+    "groups": [
+      {
+        "name": "slo-extra",
+        "file": "Sereno staging",
+        "folderUid": "sereno-staging",
+        "rules": [
+          {
+            "state": "inactive",
+            "name": "unverified-figures",
+            "query": "",
+            "duration": 0,
+            "labels": {
+              "sereno_env": "staging",
+              "severity": "page"
+            },
+            "health": "ok",
+            "isPaused": false,
+            "type": "alerting",
+            "lastEvaluation": "2026-11-18T14:01:00Z",
+            "evaluationTime": 0.012,
+            "alerts": [],
+            "totals": {},
+            "totalsFiltered": {}
+          },
+          {
+            "state": "inactive",
+            "name": "api-down",
+            "query": "",
+            "duration": 0,
+            "labels": {
+              "sereno_env": "staging",
+              "severity": "page"
+            },
+            "health": "ok",
+            "isPaused": false,
+            "type": "alerting",
+            "lastEvaluation": "2026-11-18T14:01:00Z",
+            "evaluationTime": 0.012,
+            "alerts": [],
+            "totals": {},
+            "totalsFiltered": {}
+          },
+          {
+            "state": "inactive",
+            "name": "worker-activity-failure-rate",
+            "query": "",
+            "duration": 0,
+            "labels": {
+              "sereno_env": "staging",
+              "severity": "notify"
+            },
+            "health": "ok",
+            "isPaused": false,
+            "type": "alerting",
+            "lastEvaluation": "2026-11-18T14:01:00Z",
+            "evaluationTime": 0.012,
+            "alerts": [],
+            "totals": {},
+            "totalsFiltered": {}
+          },
+          {
+            "state": "inactive",
+            "name": "first-number-p50",
+            "query": "",
+            "duration": 0,
+            "labels": {
+              "sereno_env": "staging",
+              "severity": "notify"
+            },
+            "health": "ok",
+            "isPaused": false,
+            "type": "alerting",
+            "lastEvaluation": "2026-11-18T14:01:00Z",
+            "evaluationTime": 0.012,
+            "alerts": [],
+            "totals": {},
+            "totalsFiltered": {}
+          }
+        ],
+        "totals": {},
+        "interval": 60,
+        "lastEvaluation": "2026-11-18T14:01:00Z",
+        "evaluationTime": 0.05
+      },
+      {
+        "name": "slo-extra",
+        "file": "Sereno prod",
+        "folderUid": "sereno-prod",
+        "rules": [
+          {
+            "state": "inactive",
+            "name": "unverified-figures",
+            "query": "",
+            "duration": 0,
+            "labels": {
+              "sereno_env": "prod",
+              "severity": "page"
+            },
+            "health": "ok",
+            "isPaused": false,
+            "type": "alerting",
+            "lastEvaluation": "2026-11-18T14:01:00Z",
+            "evaluationTime": 0.012,
+            "alerts": [],
+            "totals": {},
+            "totalsFiltered": {}
+          },
+          {
+            "state": "inactive",
+            "name": "api-down",
+            "query": "",
+            "duration": 0,
+            "labels": {
+              "sereno_env": "prod",
+              "severity": "page"
+            },
+            "health": "ok",
+            "isPaused": false,
+            "type": "alerting",
+            "lastEvaluation": "2026-11-18T14:01:00Z",
+            "evaluationTime": 0.012,
+            "alerts": [],
+            "totals": {},
+            "totalsFiltered": {}
+          },
+          {
+            "state": "inactive",
+            "name": "worker-activity-failure-rate",
+            "query": "",
+            "duration": 0,
+            "labels": {
+              "sereno_env": "prod",
+              "severity": "notify"
+            },
+            "health": "ok",
+            "isPaused": false,
+            "type": "alerting",
+            "lastEvaluation": "2026-11-18T14:01:00Z",
+            "evaluationTime": 0.012,
+            "alerts": [],
+            "totals": {},
+            "totalsFiltered": {}
+          },
+          {
+            "state": "inactive",
+            "name": "first-number-p50",
+            "query": "",
+            "duration": 0,
+            "labels": {
+              "sereno_env": "prod",
+              "severity": "notify"
+            },
+            "health": "ok",
+            "isPaused": false,
+            "type": "alerting",
+            "lastEvaluation": "2026-11-18T14:01:00Z",
+            "evaluationTime": 0.012,
+            "alerts": [],
+            "totals": {},
+            "totalsFiltered": {}
+          }
+        ],
+        "totals": {},
+        "interval": 60,
+        "lastEvaluation": "2026-11-18T14:01:00Z",
+        "evaluationTime": 0.05
+      }
+    ],
+    "totals": {}
+  }
+}

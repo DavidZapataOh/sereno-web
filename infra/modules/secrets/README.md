@@ -10,7 +10,7 @@ No value ever passes through Terraform: the module creates empty secrets, and th
 | `temporal/codec-key` | operator | host |
 | `whatsapp/system-user-token` | operator | host |
 | `whatsapp/app-secret` | operator | host |
-| `grafana/tokens` | operator (a staging session: `up`) | host: the Collector |
+| `grafana/tokens` | operator (a staging session: `up`) | host: the Collector, the API canary |
 | `telemetry/keys` | operator (a staging session: `up`) | host: the Collector |
 | `telemetry/user-hash-key` | operator (a staging session: `up`) | host: the API and the worker |
 
@@ -31,7 +31,7 @@ The `expires-at` tag is written outside Terraform, so the roots list it in the A
 
 The telemetry secrets hold:
 
-- `grafana/tokens`: `{"api_token": "<token>"}`, a Grafana Cloud access policy token with the `metrics:write`, `logs:write` and `traces:write` scopes. The OTLP endpoint and the instance id are not secrets; they reach the Collector from Terraform (`grafana_otlp_endpoint`, `grafana_instance_id`).
+- `grafana/tokens`: `{"api_token": "<token>", "alerting_read_token": "<token>"}`. `api_token` is a Grafana Cloud access policy token with the `metrics:write`, `logs:write` and `traces:write` scopes, which the Collector exports with. `alerting_read_token` is a token of a Grafana service account allowed only to read alert rules (role Viewer, or a custom role with `alert.rules:read`), with which `sereno-canary` reads the rules' state (`/api/prometheus/grafana/api/v1/rules`) before and during an API canary; without it a canary refuses to start. The OTLP endpoint, the instance id and the stack's URL are not secrets; they reach the host from Terraform (`grafana_otlp_endpoint`, `grafana_instance_id`, `grafana_url`).
 - `telemetry/keys`: `{"otlp_bearer_token": "<token>"}`, `openssl rand -hex 32`. The web sends it with its traces, so the same value is the Vercel project's sensitive `OTEL_EXPORTER_OTLP_HEADERS` (`Authorization=Bearer <token>`), set with the Vercel CLI, never through Terraform. Only the Collector reads this secret.
 - `telemetry/user-hash-key`: 32 random bytes in standard base64 (`openssl rand -base64 32`), the HMAC key of `sereno.user_hash`. The API and the worker read it at start and every hour; the Collector never does.
 

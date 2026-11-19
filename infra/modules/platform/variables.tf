@@ -114,6 +114,11 @@ variable "grafana_instance_id" {
   type        = string
 }
 
+variable "grafana_url" {
+  description = "URL of the Grafana Cloud stack, whose alert rules the host's API canary reads; not a secret."
+  type        = string
+}
+
 variable "rotation_lambda_zip" {
   description = "Path to the secret-rotation bootstrap.zip built by infra/scripts/build-lambda.sh."
   type        = string

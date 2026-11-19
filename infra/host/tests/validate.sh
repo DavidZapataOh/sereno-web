@@ -16,9 +16,16 @@ grep -q disable_http_challenge "$host/Caddyfile"
 # The admin socket's directory is Caddy's alone.
 grep -qx 'RuntimeDirectory=caddy' "$host/caddy.service"
 grep -qx 'RuntimeDirectoryMode=0700' "$host/caddy.service"
+# The API's weights come from weights.env, which systemd reads again for every start and reload.
+grep -qx 'EnvironmentFile=/etc/caddy/weights.env' "$host/caddy.service"
+grep -qx 'ExecReload=/usr/bin/caddy reload --config /etc/caddy/Caddyfile --force' "$host/caddy.service"
 
+# caddy <weight of 8081> <weight of 8082> <command>: runs Caddy with the weights weights.env would hold.
 caddy() {
+  local w8081="$1" w8082="$2"
+  shift 2
   docker run --rm --platform linux/arm64 \
+    -e W8081="$w8081" -e W8082="$w8082" \
     -e ACME_EMAIL=accounts@sereno.finance \
     -e API_DOMAIN=api.staging.sereno.finance \
     -e AUTH_DOMAIN=auth.staging.sereno.finance \
@@ -30,17 +37,27 @@ caddy() {
 
 # validate adapts and provisions every module, so a weight of zero or an unknown directive fails
 # here; a deprecation warning fails too, before the next release turns it into an error.
-log="$(caddy validate 2>&1)" || { echo "$log" >&2; exit 1; }
-if grep '"level":"warn"' <<<"$log" >&2; then exit 1; fi
+# Every weight a deploy writes: one port serving, the canary's split, and the other port serving.
+for weights in "100 0" "90 10" "0 100"; do
+  # shellcheck disable=SC2086
+  log="$(caddy $weights validate 2>&1)" || { echo "$log" >&2; exit 1; }
+  if grep '"level":"warn"' <<<"$log" >&2; then exit 1; fi
+done
 
-# The canary relies on these loading as written: all traffic on 8081, none on 8082, only to an
-# instance whose /readyz answers 200, and the chosen upstream in every access log entry.
-adapted="$(caddy adapt 2>/dev/null)"
-jq -e '[.. | objects | select(.handler? == "reverse_proxy" and any(.upstreams[]; .dial == "127.0.0.1:8081"))]
-  | length == 1
-  and .[0].load_balancing.selection_policy == {policy: "weighted_round_robin", weights: [100, 0]}
-  and ([.[0].upstreams[].dial] == ["127.0.0.1:8081", "127.0.0.1:8082"])
-  and .[0].health_checks.active.uri == "/readyz"' <<<"$adapted" >/dev/null
+# The canary relies on these loading as written: the weights of weights.env and no other, traffic only to
+# an instance whose /readyz answers 200, and the chosen upstream in every access log entry.
+for weights in "100 0" "0 100"; do
+  # shellcheck disable=SC2086
+  jq -e --argjson weights "[${weights/ /,}]" '[.. | objects | select(.handler? == "reverse_proxy" and any(.upstreams[]; .dial == "127.0.0.1:8081"))]
+    | length == 1
+    and .[0].load_balancing.selection_policy == {policy: "weighted_round_robin", weights: $weights}
+    and ([.[0].upstreams[].dial] == ["127.0.0.1:8081", "127.0.0.1:8082"])
+    and .[0].health_checks.active.uri == "/readyz"' <<<"$(caddy $weights adapt 2>/dev/null)" >/dev/null
+done
+adapted="$(caddy 100 0 adapt 2>/dev/null)"
+# The canary finds the idle port in the live config, which has the same shape as adapt's output.
+[ "$(jq -r -f "$host/jq/idle-port.jq" <<<"$adapted")" = 8082 ]
+[ "$(jq -r -f "$host/jq/idle-port.jq" <<<"$(caddy 0 100 adapt 2>/dev/null)")" = 8081 ]
 # The web's traces: only POST /v1/traces reaches the Collector's OTLP/HTTP receiver, which checks the
 # bearer token; anything else on the otel host answers 404 without leaving Caddy.
 otel="$(jq -c '[.apps.http.servers[].routes[] | select(any(.match[]?.host[]?; . == "otel.staging.sereno.finance"))]' <<<"$adapted")"
@@ -83,6 +100,13 @@ grep -qx 'Requires=otelcol-secrets.service' "$host/otelcol.service"
 grep -qx 'EnvironmentFile=/run/otelcol/env' "$host/otelcol.service"
 # A rollback drill sets FAULT_5XX_RATIO in this optional file; release builds ignore the variable.
 grep -qx 'EnvironmentFile=-/etc/sereno/drill.env' "$host/sereno-api@.service"
+# Each instance runs the version its own link names, so a reboot starts what was serving.
+grep -qx 'ExecStart=/opt/sereno/api/%i/api' "$host/sereno-api@.service"
+grep -qx 'ExecStart=/opt/sereno/worker/%i/worker' "$host/sereno-worker@.service"
+# The worst overlap, two API instances and two workers during deploys beside the Collector (320M) and
+# Caddy, stays within the about 2.9 GiB the enclave's 4 GiB leaves the m7g.large.
+grep -qx 'MemoryMax=512M' "$host/sereno-api@.service"
+grep -qx 'MemoryMax=640M' "$host/sereno-worker@.service"
 if grep -q '^IPAddressDeny' "$host/otelcol-secrets.service"; then echo "otelcol-secrets.service must reach instance metadata" >&2; exit 1; fi
 grep -qx 'Before=otelcol.service' "$host/otelcol-secrets.service"
 grep -qx 'RuntimeDirectory=otelcol' "$host/otelcol-secrets.service"
@@ -95,7 +119,7 @@ docker run --rm --platform linux/arm64 -v "$PWD/$host:/host:ro" "$al2023" bash -
   install -m 0644 /host/caddy.service /host/sereno-api@.service /host/sereno-worker@.service \
     /host/sereno-expiry.service /host/sereno-expiry.timer /host/otelcol.service /host/otelcol-secrets.service \
     /etc/systemd/system/
-  for bin in /usr/bin/caddy /opt/sereno/api/current/api /opt/sereno/worker/current/worker /usr/local/bin/sereno-expiry \
+  for bin in /usr/bin/caddy /opt/sereno/api/8081/api /opt/sereno/worker/a/worker /usr/local/bin/sereno-expiry \
     /usr/bin/otelcol-contrib /usr/local/bin/otelcol-secrets; do
     install -D -m 0755 /dev/null "$bin"
   done

@@ -174,6 +174,7 @@ module "host" {
   secret_arns           = module.secrets[0].secret_arns
   grafana_otlp_endpoint = var.grafana_otlp_endpoint
   grafana_instance_id   = var.grafana_instance_id
+  grafana_url           = var.grafana_url
   hostnames             = module.dns[0].hostnames
 }
 

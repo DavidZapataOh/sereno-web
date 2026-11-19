@@ -45,6 +45,7 @@ variables {
   rotation_lambda_zip         = "tests/platform.tftest.hcl"
   grafana_otlp_endpoint       = "https://otlp-gateway-prod-us-east-6.grafana.net/otlp"
   grafana_instance_id         = "1928803"
+  grafana_url                 = "https://shorthaddock1971.grafana.net"
   artifacts_bucket_name       = "sereno-artifacts-111111111111"
   temporal_rotator_secret_arn = "arn:aws:secretsmanager:us-east-1:111111111111:secret:sereno/prod/temporal/rotator-api-key-AbCdEf"
 }

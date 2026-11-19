@@ -7,7 +7,8 @@
 # service and version, and its SHA-256 is the binary's. So a release copied under another service or
 # version, or a drill build under its commit, is refused.
 # The public key, from SSM /sereno/<env>/release-signing/public-key, is the trust root: whoever can write
-# that parameter decides what the hosts accept. Needs only python3 and openssl, as on the hosts.
+# that parameter decides what the hosts accept. The statement is read once, into a private copy that both
+# checks use, and its bytes are never printed. Needs only python3, openssl and cmp, as on the hosts.
 # Exits 0 when the release verifies, 1 when it does not and 2 on bad arguments or a missing file.
 # Usage: verify-artifact.sh <service> <version> <dir> <public-key.pem>
 set -euo pipefail
@@ -23,8 +24,12 @@ for path in "$binary" "$statement" "$bundle" "$key"; do
   [ -f "$path" ] || { echo "no such file: $path" >&2; exit 2; }
 done
 
-signature="$(mktemp)"
-trap 'rm -f "$signature"' EXIT
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+signature="$work/signature"
+# A statement is one short line; more bytes than this can only fail the comparison below.
+head -c 1024 "$statement" >"$work/statement"
+statement="$work/statement"
 
 # https://github.com/sigstore/protobuf-specs (Bundle v0.3: messageSignature.signature, base64 DER).
 if ! python3 - "$bundle" >"$signature" 2>/dev/null <<'PY'; then
@@ -41,7 +46,7 @@ PY
 fi
 
 if ! openssl dgst -sha256 -verify "$key" -signature "$signature" "$statement" >/dev/null 2>&1; then
-  echo "$statement is not signed by the key in $key" >&2
+  echo "the statement of $service $version is not signed by the key in $key" >&2
   exit 1
 fi
 
@@ -57,6 +62,6 @@ print(digest.hexdigest())
 PY
 )"
 if ! printf '%s %s %s\n' "$service" "$version" "$sha256" | cmp -s - "$statement"; then
-  echo "the signed statement ($(head -c 200 "$statement")) is not $service $version with SHA-256 $sha256" >&2
+  echo "the signed statement is not $service $version with SHA-256 $sha256" >&2
   exit 1
 fi

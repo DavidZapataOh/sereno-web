@@ -25,6 +25,15 @@ locals {
   })
   caddy_env = merge(local.domains, { ACME_EMAIL = var.acme_email })
 
+  # Read by sereno-deploy and sereno-canary: where releases come from, whose key signs them and the Grafana
+  # rules a canary watches, with the secret that holds the read token (alerting_read_token).
+  deploy_env = {
+    ARTIFACTS_BUCKET         = var.artifacts_bucket_name
+    SERENO_ENV               = var.env
+    GRAFANA_URL              = var.grafana_url
+    GRAFANA_TOKENS_SECRET_ID = var.secret_arns["grafana/tokens"]
+  }
+
   # Not secrets: the Collector's credentials are read at start by otelcol-secrets.
   collector_config = "${path.module}/../../collector/collector.yaml"
   collector_env = {
@@ -61,7 +70,8 @@ locals {
     },
   ]
 
-  host_files = "${path.module}/../../host"
+  host_files   = "${path.module}/../../host"
+  deploy_files = "${path.module}/../../../scripts/deploy"
   user_data = templatefile("${path.module}/cloud-init.yaml.tftpl", {
     enclave_cpu_count  = var.enclave_cpu_count
     enclave_memory_mib = var.enclave_memory_mib
@@ -74,6 +84,7 @@ locals {
     collector_env      = local.collector_env
     service_env        = local.service_env
     caddy_env          = local.caddy_env
+    deploy_env         = local.deploy_env
     artifacts_bucket   = var.artifacts_bucket_name
     restore_caddy      = local.staging
     stop_at_expiry     = var.stop_at_expiry
@@ -86,6 +97,11 @@ locals {
         "/etc/systemd/system/sereno-worker@.service"  = file("${local.host_files}/sereno-worker@.service")
         "/etc/systemd/system/otelcol.service"         = file("${local.host_files}/otelcol.service")
         "/etc/systemd/system/otelcol-secrets.service" = file("${local.host_files}/otelcol-secrets.service")
+        # Only at the first boot: afterwards every deploy owns the weights, and a restart keeps them.
+        "/etc/caddy/weights.env"                          = "W8081=100\nW8082=0\n"
+        "/usr/local/share/sereno/jq/canary-verdict.jq"    = file("${local.host_files}/jq/canary-verdict.jq")
+        "/usr/local/share/sereno/jq/idle-port.jq"         = file("${local.host_files}/jq/idle-port.jq")
+        "/usr/local/share/sereno/jq/grafana-alerts-ok.jq" = file("${local.deploy_files}/jq/grafana-alerts-ok.jq")
       },
       var.stop_at_expiry ? {
         "/etc/systemd/system/sereno-expiry.service" = file("${local.host_files}/sereno-expiry.service")
@@ -94,8 +110,10 @@ locals {
     )
     scripts = merge(
       {
-        "/usr/local/bin/sereno-deploy"   = file("${local.host_files}/sereno-deploy.sh")
-        "/usr/local/bin/otelcol-secrets" = file("${local.host_files}/otelcol-secrets.sh")
+        "/usr/local/bin/sereno-deploy"          = file("${local.host_files}/sereno-deploy.sh")
+        "/usr/local/bin/sereno-canary"          = file("${local.host_files}/canary.sh")
+        "/usr/local/bin/sereno-verify-artifact" = file("${local.deploy_files}/verify-artifact.sh")
+        "/usr/local/bin/otelcol-secrets"        = file("${local.host_files}/otelcol-secrets.sh")
       },
       local.staging ? { "/usr/local/bin/sereno-tls-backup" = file("${local.host_files}/sereno-tls-backup.sh") } : {},
       var.stop_at_expiry ? { "/usr/local/bin/sereno-expiry" = file("${local.host_files}/sereno-expiry.sh") } : {},

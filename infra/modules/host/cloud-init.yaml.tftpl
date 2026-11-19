@@ -19,6 +19,8 @@ bootcmd:
 
 packages:
   - aws-nitro-enclaves-cli
+  # The deploy filters (sereno-canary).
+  - jq
 
 write_files:
   # Deferred until after the package install, which ships its own allocator.yaml.
@@ -49,7 +51,9 @@ write_files:
   - path: /etc/sereno/deploy.env
     permissions: "0600"
     content: |
-      ARTIFACTS_BUCKET=${artifacts_bucket}
+%{ for key, value in deploy_env ~}
+      ${key}=${value}
+%{ endfor ~}
 %{ for path, content in files ~}
   - path: ${path}
     permissions: "0644"

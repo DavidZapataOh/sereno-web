@@ -172,14 +172,18 @@ jobs:
       # Session secrets are created empty by the apply. Values go to the CLI on stdin, never in argv. The
       # bearer token must equal the Vercel preview's OTEL_EXPORTER_OTLP_HEADERS, so it comes from a
       # repository secret; the user hash key is new each session, since staging's hashes need not outlive it.
+      # The canary's Grafana read token rides in grafana/tokens too; without it a canary refuses to start.
       - name: Load the session's telemetry secrets
         env:
           GRAFANA_OTLP_TOKEN: ${{ secrets.GRAFANA_OTLP_TOKEN }}
+          GRAFANA_ALERTING_READ_TOKEN: ${{ secrets.GRAFANA_ALERTING_READ_TOKEN }}
           OTLP_BEARER_TOKEN: ${{ secrets.OTLP_BEARER_TOKEN_STAGING }}
         run: |
           put() { aws secretsmanager put-secret-value --secret-id "sereno/staging/$1" --secret-string file:///dev/stdin >/dev/null; }
           if [ -n "$GRAFANA_OTLP_TOKEN" ] && [ -n "$OTLP_BEARER_TOKEN" ]; then
-            jq -Rn '{api_token: input}' <<<"$GRAFANA_OTLP_TOKEN" | put grafana/tokens
+            printf '%s\n%s\n' "$GRAFANA_OTLP_TOKEN" "$GRAFANA_ALERTING_READ_TOKEN" |
+              jq -Rn 'input as $export | input as $read | {api_token: $export} + if $read == "" then {} else {alerting_read_token: $read} end' |
+              put grafana/tokens
             jq -Rn '{otlp_bearer_token: input}' <<<"$OTLP_BEARER_TOKEN" | put telemetry/keys
           else
             echo "::warning::GRAFANA_OTLP_TOKEN or OTLP_BEARER_TOKEN_STAGING is not set: staging exports no telemetry this session."

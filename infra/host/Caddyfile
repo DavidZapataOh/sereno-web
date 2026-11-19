@@ -1,4 +1,5 @@
-# Static: every value comes from /etc/caddy/env (https://caddyserver.com/docs/caddyfile/concepts#environment-variables).
+# Static: every value comes from /etc/caddy/env, and the API's weights from /etc/caddy/weights.env
+# (https://caddyserver.com/docs/caddyfile/concepts#environment-variables).
 {
 	email {$ACME_EMAIL}
 	# Only Caddy can open /run/caddy (RuntimeDirectoryMode=0700), so no other local process can change
@@ -19,10 +20,11 @@
 {$API_DOMAIN}, {$AUTH_DOMAIN}, {$MCP_DOMAIN} {
 	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
 
-	# All traffic goes to 8081; a deploy shifts weight to the release on 8082. An instance gets
-	# traffic only while its /readyz answers 200.
+	# The weights come from /etc/caddy/weights.env, which caddy.service loads for every start and reload:
+	# one instance serves (100), the other is idle (0) until a canary moves traffic to it. An instance
+	# gets traffic only while its /readyz answers 200.
 	reverse_proxy 127.0.0.1:8081 127.0.0.1:8082 {
-		lb_policy weighted_round_robin 100 0
+		lb_policy weighted_round_robin {$W8081} {$W8082}
 		health_uri /readyz
 		health_interval 5s
 	}

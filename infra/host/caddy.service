@@ -14,6 +14,9 @@ Group=caddy
 RuntimeDirectory=caddy
 RuntimeDirectoryMode=0700
 EnvironmentFile=/etc/caddy/env
+# The API's upstream weights. systemd reads it again for ExecReload, so a canary rewrites it and reloads;
+# a restart then keeps the weights of the last deploy.
+EnvironmentFile=/etc/caddy/weights.env
 ExecStart=/usr/bin/caddy run --environ --config /etc/caddy/Caddyfile
 ExecReload=/usr/bin/caddy reload --config /etc/caddy/Caddyfile --force
 TimeoutStopSec=5s

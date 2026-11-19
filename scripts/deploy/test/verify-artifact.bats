@@ -138,3 +138,19 @@ setup() {
   run "$script" api "$a" "$work"
   [ "$status" -eq 2 ]
 }
+
+@test "never prints the bytes of a statement it could not verify" {
+  printf 'api %s %s\n\033]0;forged\007\n' "$a" "$(shasum -a 256 "$work/api" | cut -d' ' -f1)" >"$work/api.release"
+
+  run "$script" api "$a" "$work" "$KEYS/release.pub"
+
+  [ "$status" -eq 1 ]
+  [[ "$output" != *forged* ]]
+}
+
+@test "never prints the bytes of a signed statement that names another release" {
+  run "$script" api "$b" "$work" "$KEYS/release.pub"
+
+  [ "$status" -eq 1 ]
+  [[ "$output" != *"$a"* ]]
+}
