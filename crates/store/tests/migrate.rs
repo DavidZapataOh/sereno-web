@@ -260,6 +260,68 @@ async fn bootstrapped() -> (Container, PgPool, PgConnectOptions) {
 }
 
 #[tokio::test]
+async fn autovacuum_does_not_hold_a_leftover_index_back() {
+    let (_container, admin, migrator) = bootstrapped().await;
+    // Autovacuum looks for work every second instead of every minute.
+    for statement in [
+        "ALTER SYSTEM SET autovacuum_naptime = '1s'",
+        "SELECT pg_reload_conf()",
+    ] {
+        sqlx::query(statement)
+            .execute(&admin)
+            .await
+            .expect("configure autovacuum");
+    }
+    let as_migrator = PgPool::connect_with(migrator.clone())
+        .await
+        .expect("connect as migrator");
+    // Vacuumed at the slowest cost settings, so the worker holds its lock for a while.
+    sqlx::raw_sql(
+        "CREATE TABLE churn (id int, email text) WITH (autovacuum_vacuum_threshold = 0, \
+         autovacuum_vacuum_scale_factor = 0, autovacuum_vacuum_cost_delay = 100, \
+         autovacuum_vacuum_cost_limit = 1); \
+         INSERT INTO churn SELECT id, 'ana@example.com' FROM generate_series(1, 20000) AS id;",
+    )
+    .execute(&as_migrator)
+    .await
+    .expect("table");
+    sqlx::raw_sql("CREATE UNIQUE INDEX CONCURRENTLY churn_email_key ON churn (email)")
+        .execute(&as_migrator)
+        .await
+        .expect_err("duplicates leave an invalid index");
+    sqlx::query("DELETE FROM churn")
+        .execute(&as_migrator)
+        .await
+        .expect("dead rows for autovacuum");
+    as_migrator.close().await;
+
+    tokio::time::timeout(Duration::from_secs(60), async {
+        loop {
+            let vacuuming: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid \
+                 WHERE a.backend_type = 'autovacuum worker' AND l.relation = 'churn'::regclass \
+                 AND l.mode = 'ShareUpdateExclusiveLock')",
+            )
+            .fetch_one(&admin)
+            .await
+            .expect("activity");
+            if vacuuming {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .expect("autovacuum takes the table");
+
+    // The drop waits on the worker, which autovacuum cancels for it.
+    migrate::run_migrations(migrator)
+        .await
+        .expect("the run drops the leftover");
+    assert_eq!(index_valid(&admin, "churn_email_key").await, None);
+}
+
+#[tokio::test]
 async fn bootstrap_lets_a_non_superuser_migrator_apply_every_migration() {
     let (_container, admin, migrator) = bootstrapped().await;
 
@@ -270,6 +332,15 @@ async fn bootstrap_lets_a_non_superuser_migrator_apply_every_migration() {
     .await
     .expect("migrator");
     assert_eq!(flags, (false, false, false, false));
+    let reads_activity: bool =
+        sqlx::query_scalar("SELECT pg_has_role('migrator', 'pg_read_all_stats', 'MEMBER')")
+            .fetch_one(&admin)
+            .await
+            .expect("membership");
+    assert!(
+        reads_activity,
+        "migrator tells autovacuum from index builds"
+    );
 
     migrate::run_migrations(migrator.clone())
         .await

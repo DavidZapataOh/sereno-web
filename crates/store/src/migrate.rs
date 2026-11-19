@@ -35,7 +35,11 @@ ORDER BY i.indexrelid";
 /// or awaits a `ShareUpdateExclusiveLock` on its table. Every concurrent index
 /// build holds that lock until it ends, so an index whose build is still
 /// running (outside the migrations, which this session has locked out) is
-/// left alone. `pg_locks` is readable by every role.
+/// left alone. Autovacuum takes the same lock but gives it up to the drop
+/// (autovacuum cancels a worker that blocks a lock request), so its workers
+/// do not count. `pg_locks` is readable by every role; `backend_type` only
+/// with `pg_read_all_stats` (granted by the database bootstrap), and without
+/// it every holder counts.
 const DROP_IF_LEFTOVER: &str = "\
 SELECT format('DROP INDEX CONCURRENTLY IF EXISTS %I.%I', n.nspname, c.relname)
 FROM pg_index i
@@ -45,11 +49,13 @@ WHERE i.indexrelid = $1::bigint::oid
   AND NOT i.indisvalid
   AND NOT EXISTS (
     SELECT FROM pg_locks l
+    LEFT JOIN pg_stat_activity a ON a.pid = l.pid
     WHERE l.locktype = 'relation'
       AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
       AND l.relation = i.indrelid
       AND l.mode = 'ShareUpdateExclusiveLock'
       AND l.pid <> pg_backend_pid()
+      AND a.backend_type IS DISTINCT FROM 'autovacuum worker'
   )";
 
 #[derive(Debug, thiserror::Error)]
@@ -105,8 +111,9 @@ pub async fn apply(migrator: &Migrator, options: PgConnectOptions) -> Result<(),
         // Advisory locks nest within a session: the migrator takes the same
         // lock again and releases it once, so this one still holds.
         // `run_direct` is what `run` calls; `run` with a borrowed connection
-        // fails a higher-ranked lifetime check once the future is spawned,
-        // which sqlx keeps `run_direct` public for.
+        // fails a higher-ranked lifetime check once the future is spawned.
+        // It is `#[doc(hidden)]` in sqlx 0.9.0, not a documented API: check
+        // it again on any sqlx upgrade.
         migrator.run_direct(None, &mut *conn, false).await?;
         conn.unlock().await?;
         Ok(())

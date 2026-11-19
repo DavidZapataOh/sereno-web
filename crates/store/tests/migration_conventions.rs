@@ -100,7 +100,8 @@ fn tokens(statement: &str) -> Vec<String> {
 }
 
 /// Whether `statement` changes the migration session's lock or statement
-/// timeout, which `store::migrate` sets and every migration must keep.
+/// timeout, which `store::migrate` sets and every migration must keep
+/// (`DISCARD ALL` resets them too).
 fn voids_session_timeouts(statement: &str) -> bool {
     const TIMEOUTS: [&str; 2] = ["LOCK_TIMEOUT", "STATEMENT_TIMEOUT"];
     let tokens = tokens(statement);
@@ -112,7 +113,12 @@ fn voids_session_timeouts(statement: &str) -> bool {
                 next(if scoped { 2 } else { 1 }).is_some_and(|name| TIMEOUTS.contains(&name))
             }
             "RESET" => next(1).is_some_and(|name| name == "ALL" || TIMEOUTS.contains(&name)),
-            "SET_CONFIG" => next(1).is_some_and(|name| TIMEOUTS.contains(&name)),
+            // set_config('lock_timeout', ...) or set_config(setting_name => 'lock_timeout', ...)
+            "SET_CONFIG" => {
+                let named = next(1) == Some("SETTING_NAME");
+                next(if named { 2 } else { 1 }).is_some_and(|name| TIMEOUTS.contains(&name))
+            }
+            "DISCARD" => next(1) == Some("ALL"),
             _ => false,
         }
     })
@@ -237,6 +243,8 @@ fn migrations_keep_the_session_timeouts() {
         "SELECT set_config('lock_timeout', '0', false);",
         "SELECT pg_catalog.set_config('statement_timeout', '0', false);",
         "DO $$ BEGIN PERFORM set_config('lock_timeout', '0', true); END $$;",
+        "SELECT set_config(setting_name => 'statement_timeout', new_value => '0', is_local => false);",
+        "DISCARD ALL;",
     ] {
         assert_eq!(violations(sql).len(), 1, "{sql}");
     }
@@ -249,6 +257,7 @@ fn migrations_keep_the_session_timeouts() {
         2
     );
     assert_eq!(violations("SET search_path = public;\n"), NONE);
+    assert_eq!(violations("DISCARD PLANS;\n"), NONE);
     assert_eq!(violations("-- SET lock_timeout = 0\nSELECT 1;\n"), NONE);
 }
 

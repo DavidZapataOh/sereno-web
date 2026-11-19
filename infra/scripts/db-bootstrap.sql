@@ -42,3 +42,6 @@ GRANT EXECUTE ON ALL PROCEDURES IN SCHEMA partman TO migrator;
 -- Jobs run as the user who schedules them:
 -- https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/PostgreSQL_pg_cron.html
 GRANT USAGE ON SCHEMA cron TO migrator;
+-- To tell autovacuum from an index build when it drops a failed build's leftover (store::migrate). It reads every
+-- session's activity, no more than migrator, which owns every table, could read already.
+GRANT pg_read_all_stats TO migrator;
