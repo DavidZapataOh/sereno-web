@@ -29,7 +29,17 @@ for tool in aws session-manager-plugin psql jq; do
   command -v "$tool" >/dev/null || { echo "db-bootstrap: $tool is not installed" >&2; exit 1; }
 done
 
-param() { aws ssm get-parameter --name "/sereno/$stack/$1" --query Parameter.Value --output text; }
+# The AWS CLI's command history, when enabled, records responses, the master password included.
+# https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-files.html#cli-config-cli_history
+if [ "$(aws configure get cli_history 2>/dev/null)" = enabled ]; then
+  echo "db-bootstrap: the AWS CLI's command history is enabled and would record the master password; disable cli_history first" >&2
+  exit 1
+fi
+
+param() {
+  aws ssm get-parameter --name "/sereno/$stack/$1" --query Parameter.Value --output text ||
+    { echo "db-bootstrap: cannot read /sereno/$stack/$1 from SSM" >&2; exit 1; }
+}
 host="$(param host/instance_id)"
 endpoint="$(param database/endpoint)"
 port="$(param database/port)"
@@ -56,7 +66,7 @@ trap cleanup EXIT
   aws secretsmanager get-secret-value --secret-id "$secret" --query SecretString --output text |
     jq -r '"*:*:*:" + ([.username, .password] | map(gsub("\\\\"; "\\\\") | gsub(":"; "\\:")) | join(":"))' \
       >"$work/pgpass"
-)
+) || { echo "db-bootstrap: cannot read the master secret" >&2; exit 1; }
 # RDS master user names are letters and digits only, so the field needs no unescaping.
 user="$(cut -d: -f4 "$work/pgpass")"
 
@@ -82,8 +92,12 @@ until grep -q "Waiting for connections" "$work/session.log"; do
   sleep "$poll"
 done
 
+# A conninfo value in single quotes, with \ and ' escaped.
+# https://www.postgresql.org/docs/18/libpq-connect.html#LIBPQ-CONNSTRING-KEYWORD-VALUE
+quote() { local value="${1//\\/\\\\}"; printf "'%s'" "${value//\'/\\\'}"; }
+conninfo="host=$(quote "$endpoint") hostaddr=127.0.0.1 port=$(quote "$local_port") dbname=$(quote "$database")"
+conninfo+=" user=$(quote "$user") sslmode=verify-full sslrootcert=$(quote "$ca")"
 # hostaddr connects to the forwarded port while verify-full checks the certificate against the RDS endpoint's name.
-PGPASSFILE="$work/pgpass" PGCONNECT_TIMEOUT=30 psql -X -q -v ON_ERROR_STOP=1 --single-transaction -f "$sql" \
-  "host=$endpoint hostaddr=127.0.0.1 port=$local_port dbname=$database user=$user sslmode=verify-full sslrootcert=$ca" ||
+PGPASSFILE="$work/pgpass" PGCONNECT_TIMEOUT=30 psql -X -q -v ON_ERROR_STOP=1 --single-transaction -f "$sql" "$conninfo" ||
   { echo "db-bootstrap: psql failed on $stack's database" >&2; exit 1; }
 echo "db-bootstrap: $stack's database has its extensions and users."

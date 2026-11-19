@@ -76,8 +76,8 @@ Migrations live in `crates/store/migrations` and are applied by `api migrate` (`
 
 - **Expand, then contract.** Add a column, table or index in one release; start using it in the next; drop what the old version reads only once no running version reads it. A rename is an add, a dual write, a backfill and, later, a drop.
 - **New columns** are nullable or have a constant default, which PostgreSQL adds without rewriting the table. Add `NOT NULL` to an existing column with a `CHECK (...) NOT VALID` constraint, `VALIDATE CONSTRAINT` in a later migration, then `SET NOT NULL`.
-- **Locks.** The migration session waits at most 3 s for a lock (`lock_timeout`) and 10 minutes for a statement (`statement_timeout`). A migration blocked by a long transaction fails with `55P03` instead of stalling every query queued behind it; run it again. Keep each statement's lock short.
-- **Indexes on existing tables** use `CREATE INDEX CONCURRENTLY`, alone in a file whose first line is `-- no-transaction`. sqlx sends a file as one query, and PostgreSQL runs a query of several statements as one implicit transaction, where `CONCURRENTLY` is refused, so such a file holds exactly one statement. A build that fails leaves an `INVALID` index behind; the next run of `api migrate` drops it before migrating, so the same file builds it again. Never write `IF NOT EXISTS` there: it would keep the invalid index.
+- **Locks.** The migration session waits at most 3 s for a lock (`lock_timeout`) and 10 minutes for a statement (`statement_timeout`). A migration blocked by a long transaction fails with `55P03` instead of stalling every query queued behind it; run it again. Keep each statement's lock short, and never change these settings in a migration (`SET`, `RESET`, `set_config`), as a pasted `pg_dump` header does.
+- **Indexes on existing tables** use `CREATE INDEX CONCURRENTLY`, alone in a file whose first line is `-- no-transaction`. sqlx sends a file as one query, and PostgreSQL runs a query of several statements as one implicit transaction, where `CONCURRENTLY` is refused, so such a file holds exactly one statement. A build that fails leaves an `INVALID` index behind; the next run of `api migrate`, holding the migrations lock, drops it before migrating (unless another session is still building it), so the same file builds it again. Never write `IF NOT EXISTS` there: it would keep the invalid index.
 - **Backfills** run in batches that commit as they go, so no transaction holds row locks for long: one `DO` block in its own `-- no-transaction` file, with a `COMMIT` after each batch (transaction control works only in a block that is the whole query). The block must finish within the 10-minute statement timeout; a longer backfill belongs in a worker job.
 
   ```sql
@@ -94,7 +94,7 @@ Migrations live in `crates/store/migrations` and are applied by `api migrate` (`
   $$;
   ```
 
-- **Roles and extensions.** `migrator` owns what it creates and grants the other users (`app_api`, `app_worker`, `restore_validator`) what they need; it cannot create roles or extensions. A new extension or user goes into `infra/scripts/db-bootstrap.sql`, which runs as the RDS master user, and a migration only refers to it.
+- **Roles and extensions.** `migrator` owns what it creates and grants the other users (`app_api`, `app_worker`, `restore_validator`) what they need; it cannot create roles or untrusted extensions. A new untrusted extension or a new user goes into `infra/scripts/db-bootstrap.sql`, which runs as the RDS master user, and a migration only refers to it.
 - **Down migrations** exist for local development and tests. `crates/store/tests/migration_conventions.rs` checks these file rules.
 
 ## Pull requests

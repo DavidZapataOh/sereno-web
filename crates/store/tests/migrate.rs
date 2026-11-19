@@ -115,8 +115,16 @@ async fn a_retried_concurrent_index_replaces_the_invalid_one() {
     assert_eq!(valid, Some(true));
 }
 
+async fn index_valid(pool: &PgPool, name: &str) -> Option<bool> {
+    sqlx::query_scalar("SELECT indisvalid FROM pg_index WHERE indexrelid = to_regclass($1)")
+        .bind(name)
+        .fetch_optional(pool)
+        .await
+        .expect("index state")
+}
+
 #[tokio::test]
-async fn an_index_still_being_built_is_left_alone() {
+async fn a_build_that_finishes_during_the_run_keeps_its_index() {
     let (_container, pool) = database(3).await;
     sqlx::raw_sql(
         "CREATE TABLE signup (id int PRIMARY KEY, email text NOT NULL); \
@@ -140,42 +148,70 @@ async fn an_index_still_being_built_is_left_alone() {
         }
     });
     tokio::time::timeout(Duration::from_secs(5), async {
-        while sqlx::query_scalar::<_, bool>(
-            "SELECT NOT indisvalid FROM pg_index WHERE indexrelid = to_regclass('signup_email_idx')",
-        )
-        .fetch_optional(&pool)
-        .await
-        .expect("index state")
-            != Some(true)
-        {
+        while index_valid(&pool, "signup_email_idx").await != Some(false) {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     })
     .await
     .expect("the build starts");
 
-    let error = migrate::run_migrations((*pool.connect_options()).clone())
-        .await
-        .expect_err("the build's lock holds the drop off");
-    match &error {
-        MigrateError::DropInvalidIndex(error) => {
-            assert_eq!(sqlstate(error).as_deref(), Some("55P03"), "{error}");
-        }
-        other => panic!("{other}"),
-    }
-
+    // The build ends while the run is under way, well inside the lock timeout.
+    let run = tokio::spawn(migrate::run_migrations((*pool.connect_options()).clone()));
+    tokio::time::sleep(Duration::from_millis(500)).await;
     writer.commit().await.expect("commit");
+
     build
         .await
         .expect("join")
         .expect("the build finishes undisturbed");
-    let valid: bool = sqlx::query_scalar(
-        "SELECT indisvalid FROM pg_index WHERE indexrelid = to_regclass('signup_email_idx')",
+    run.await
+        .expect("join")
+        .expect("a build in progress is no leftover");
+    assert_eq!(index_valid(&pool, "signup_email_idx").await, Some(true));
+}
+
+#[tokio::test]
+async fn a_second_run_waits_for_the_first_before_touching_indexes() {
+    use sqlx::{Connection as _, PgConnection, migrate::Migrate as _};
+
+    let (_container, pool) = database(1).await;
+    let options = (*pool.connect_options()).clone();
+    sqlx::raw_sql(
+        "CREATE TABLE signup (id int PRIMARY KEY, email text NOT NULL); \
+         INSERT INTO signup VALUES (1, 'ana@example.com'), (2, 'ana@example.com');",
     )
-    .fetch_one(&pool)
+    .execute(&pool)
     .await
-    .expect("index state");
-    assert!(valid);
+    .expect("table");
+    sqlx::raw_sql("CREATE UNIQUE INDEX CONCURRENTLY signup_email_key ON signup (email)")
+        .execute(&pool)
+        .await
+        .expect_err("duplicates leave an invalid index");
+
+    // The first run, holding the migrations lock.
+    let mut first = PgConnection::connect_with(&options).await.expect("connect");
+    first.lock().await.expect("migrations lock");
+
+    let error = migrate::run_migrations(options.clone())
+        .await
+        .expect_err("the second run gives up on the lock");
+    match &error {
+        MigrateError::Migrate(sqlx::migrate::MigrateError::Execute(error)) => {
+            assert_eq!(sqlstate(error).as_deref(), Some("55P03"), "{error}");
+        }
+        other => panic!("{other}"),
+    }
+    assert_eq!(
+        index_valid(&pool, "signup_email_key").await,
+        Some(false),
+        "nothing is dropped outside the lock"
+    );
+
+    first.close().await.expect("release the lock");
+    migrate::run_migrations(options)
+        .await
+        .expect("the next run");
+    assert_eq!(index_valid(&pool, "signup_email_key").await, None);
 }
 
 #[tokio::test]

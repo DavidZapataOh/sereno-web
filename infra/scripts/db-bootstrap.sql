@@ -1,6 +1,6 @@
 -- What migrations cannot do as migrator, which is neither superuser nor able to create roles: install the
 -- extensions that need rds_superuser and create the IAM login users. Run as the master user by db-bootstrap.sh
--- before anything migrates; running it again changes nothing. A new extension or database user is added here.
+-- before anything migrates; running it again changes nothing. A new untrusted extension or database user is added here.
 
 CREATE SCHEMA IF NOT EXISTS partman;
 CREATE EXTENSION IF NOT EXISTS pg_partman SCHEMA partman;

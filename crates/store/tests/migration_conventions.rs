@@ -19,6 +19,24 @@ fn statements(sql: &str) -> Vec<String> {
         } else if let Some(after) = rest.strip_prefix("/*") {
             rest = after.find("*/").map_or("", |end| &after[end + 2..]);
             current.push(' ');
+        } else if c == '\'' && is_escape_string(&current) {
+            // E'...': a backslash escapes the next character, quotes included.
+            let mut end = rest.len();
+            let mut chars = rest.char_indices().skip(1);
+            while let Some((i, c)) = chars.next() {
+                match c {
+                    '\\' => {
+                        chars.next();
+                    }
+                    '\'' => {
+                        end = i + 1;
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+            current.push_str(&rest[..end]);
+            rest = &rest[end..];
         } else if c == '\'' || c == '"' {
             let end = rest[1..].find(c).map_or(rest.len(), |end| end + 2);
             current.push_str(&rest[..end]);
@@ -46,6 +64,16 @@ fn statements(sql: &str) -> Vec<String> {
         .collect()
 }
 
+/// Whether a quote after `before` opens an escape string: `E` or `e` that is
+/// not the end of a longer word.
+fn is_escape_string(before: &str) -> bool {
+    let mut back = before.chars().rev();
+    matches!(back.next(), Some('E' | 'e'))
+        && !back
+            .next()
+            .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$')
+}
+
 /// `$$` or `$tag$` at the start of `sql`.
 fn dollar_tag(sql: &str) -> Option<&str> {
     let after = sql.strip_prefix('$')?;
@@ -61,10 +89,46 @@ fn words(statement: &str) -> Vec<String> {
         .collect()
 }
 
+/// The identifier-like tokens of `statement`, upper-cased, strings included:
+/// `set_config('lock_timeout', '0', false)` gives `SET_CONFIG LOCK_TIMEOUT 0 FALSE`.
+fn tokens(statement: &str) -> Vec<String> {
+    statement
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .filter(|token| !token.is_empty())
+        .map(str::to_ascii_uppercase)
+        .collect()
+}
+
+/// Whether `statement` changes the migration session's lock or statement
+/// timeout, which `store::migrate` sets and every migration must keep.
+fn voids_session_timeouts(statement: &str) -> bool {
+    const TIMEOUTS: [&str; 2] = ["LOCK_TIMEOUT", "STATEMENT_TIMEOUT"];
+    let tokens = tokens(statement);
+    tokens.iter().enumerate().any(|(i, token)| {
+        let next = |skip: usize| tokens.get(i + skip).map(String::as_str);
+        match token.as_str() {
+            "SET" => {
+                let scoped = matches!(next(1), Some("SESSION" | "LOCAL"));
+                next(if scoped { 2 } else { 1 }).is_some_and(|name| TIMEOUTS.contains(&name))
+            }
+            "RESET" => next(1).is_some_and(|name| name == "ALL" || TIMEOUTS.contains(&name)),
+            "SET_CONFIG" => next(1).is_some_and(|name| TIMEOUTS.contains(&name)),
+            _ => false,
+        }
+    })
+}
+
 /// What is wrong with a migration file, if anything.
 fn violations(sql: &str) -> Vec<String> {
     let statements = statements(sql);
     let mut found = Vec::new();
+    for statement in &statements {
+        if voids_session_timeouts(statement) {
+            found.push(format!(
+                "keep the session's lock_timeout and statement_timeout: {statement}"
+            ));
+        }
+    }
     if sql.starts_with(NO_TRANSACTION) {
         // PostgreSQL runs a query string of several statements as one implicit
         // transaction, where CONCURRENTLY and COMMIT are refused.
@@ -159,5 +223,39 @@ fn statements_split_on_semicolons_outside_quotes_and_comments() {
             "DO $body$ BEGIN PERFORM 1; END $body$",
             "SELECT \"a;b\""
         ]
+    );
+}
+
+#[test]
+fn migrations_keep_the_session_timeouts() {
+    for sql in [
+        "SET lock_timeout = 0;",
+        "SET SESSION statement_timeout TO 0;",
+        "SET LOCAL lock_timeout='0';",
+        "RESET ALL;",
+        "RESET statement_timeout;",
+        "SELECT set_config('lock_timeout', '0', false);",
+        "SELECT pg_catalog.set_config('statement_timeout', '0', false);",
+        "DO $$ BEGIN PERFORM set_config('lock_timeout', '0', true); END $$;",
+    ] {
+        assert_eq!(violations(sql).len(), 1, "{sql}");
+    }
+    // The header pg_dump writes.
+    assert_eq!(
+        violations(
+            "SET statement_timeout = 0;\nSET lock_timeout = 0;\nSET client_encoding = 'UTF8';\n"
+        )
+        .len(),
+        2
+    );
+    assert_eq!(violations("SET search_path = public;\n"), NONE);
+    assert_eq!(violations("-- SET lock_timeout = 0\nSELECT 1;\n"), NONE);
+}
+
+#[test]
+fn escape_strings_keep_their_quoted_semicolons() {
+    assert_eq!(
+        statements(r"SELECT E'it\'s; fine'; SELECT e'\\'; SELECT 1"),
+        [r"SELECT E'it\'s; fine'", r"SELECT e'\\'", "SELECT 1"]
     );
 }
