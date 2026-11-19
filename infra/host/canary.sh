@@ -8,17 +8,18 @@
 #   3. Weights 90/10 for 10 minutes, then 0/100 for 15. Each is written to weights.env, applied with
 #      `systemctl reload caddy`, a graceful config change that keeps open connections
 #      (https://caddyserver.com/docs/command-line#caddy-reload), and read back from Caddy's live config.
-#      Every minute the new instance must be active and answer /readyz, and the gate must pass; from a phase's
-#      third minute canary-verdict.jq judges the phase's traffic in the access log. A 5xx Caddy logs without
-#      an upstream (no instance could take the request) counts against the new release. Any failure rolls
-#      back at once: the old instance, still running, takes all traffic and the new one stops. The full phase
-#      also rolls back when it ends with too little traffic to judge while the canary phase had enough.
+#      Every minute the new instance must be active and answer /readyz (one failed minute is tolerated), and
+#      the gate must pass; from a phase's third minute canary-verdict.jq judges the phase's traffic in the
+#      access log. A 5xx Caddy logs without an upstream (no instance could take the request) counts against
+#      the new release. Any failure rolls back at once: the old instance, still running, takes all traffic
+#      and the new one stops. The full phase also rolls back when it ends with too little traffic to judge
+#      while the canary phase had enough.
 #   4. Stops the old instance.
 # Prints {"status", "started_at", "finished_at", "rollback_seconds", "verdicts"} on stdout. status is PROMOTED,
-# ROLLED_BACK or ROLLBACK_FAILED (Caddy would not take traffic back: the new instance is left running and the
-# host needs a person). rollback_seconds runs from the first reload that gave the new release traffic to the
-# moment Caddy's live config shows none for it (0 if it never had any). Exits 0 only when promoted; 1
-# otherwise, also when it refuses to start (then it prints no result).
+# ROLLED_BACK or ROLLBACK_FAILED (the old instance was not serving or Caddy would not take traffic back: the
+# new instance is left running and the host needs a person). rollback_seconds runs from the moment Caddy's
+# live config first showed the new release's weight to the moment it shows none (0 if it never had any).
+# Exits 0 only when promoted; 1 otherwise, also when it refuses to start (then it prints no result).
 # The gate (grafana-alerts-ok.jq) needs unverified-figures and api-down Normal in this environment; Grafana
 # unreachable counts as failing. Its read token comes from grafana/tokens (alerting_read_token) and reaches
 # curl on stdin, never in argv.
@@ -29,7 +30,8 @@
 # /var/lib/sereno/canary.state while the new instance may hold traffic, and this mode, run by the pipeline
 # when the canary gave no result, puts all traffic back on the old instance, checks it in Caddy's live config
 # and stops the new one. Without the file it does nothing. The canary needs up to 27 minutes plus 2 for
-# readiness: give its Run Command an executionTimeout of at least 35 minutes.
+# readiness, and each minute's checks can add up to about 30 s (Grafana and /readyz retries): give its Run
+# Command an executionTimeout of at least 45 minutes.
 set -euo pipefail
 
 usage() { echo "usage: $(basename "$0") <version> | rollback" >&2; exit 2; }
@@ -68,14 +70,16 @@ live_weights() {
 }
 
 # set_weights <weight of the old port> <weight of the new port>: writes weights.env in one rename, reloads
-# Caddy and fails unless Caddy's live config then runs those weights; three attempts, two seconds apart.
+# Caddy and fails unless Caddy's live config then runs those weights; three attempts, two seconds apart. A
+# failed reload is harmless when Caddy already runs them.
 set_weights() {
   local w8081="$1" w8082="$2" attempt
   if [ "$new" = 8081 ]; then w8081="$2" w8082="$1"; fi
   printf 'W8081=%s\nW8082=%s\n' "$w8081" "$w8082" >"$weights_file.new"
   mv "$weights_file.new" "$weights_file"
   for attempt in 1 2 3; do
-    if systemctl reload caddy.service && [ "$(live_weights)" = "{\"8081\":$w8081,\"8082\":$w8082}" ]; then
+    systemctl reload caddy.service || log "caddy reload failed (attempt $attempt of 3)"
+    if [ "$(live_weights)" = "{\"8081\":$w8081,\"8082\":$w8082}" ]; then
       return 0
     fi
     log "Caddy does not run W8081=$w8081 W8082=$w8082 (attempt $attempt of 3)"
@@ -84,19 +88,30 @@ set_weights() {
   return 1
 }
 
-# Takes all traffic back to the old instance and stops the new one; fails, leaving the new one running, when
-# Caddy's live config still sends it traffic.
+# Takes all traffic back to the old instance and stops the new one. Fails, leaving the new one running and its
+# traffic where it is, when the old instance is not serving or Caddy's live config still sends the new one
+# traffic.
 roll_back() {
+  if ! systemctl is-active --quiet "sereno-api@$old.service" ||
+    ! curl -fs -o /dev/null --max-time 5 --retry 2 --retry-delay 1 --retry-all-errors "http://127.0.0.1:$old/readyz"; then
+    log "ROLLBACK FAILED: the old instance on $old is not serving, so traffic stays where it is and sereno-api@$new keeps running; start sereno-api@$old, then run sereno-deploy rollback api"
+    return 1
+  fi
   if ! set_weights 100 0; then
     log "ROLLBACK FAILED: Caddy still sends traffic to $new, so sereno-api@$new keeps running; repair Caddy, then run sereno-deploy rollback api"
     return 1
   fi
-  [ -z "${shifted_at:-}" ] || rollback_seconds=$(($(date +%s) - shifted_at))
+  if [ -n "${shifted_at:-}" ]; then rollback_seconds=$(($(date +%s) - shifted_at)); else rollback_seconds=0; fi
   systemctl disable --now "sereno-api@$new.service" || log "sereno-api@$new.service did not stop"
   rm -f "$state_file"
 }
 
 if [ "$version" = rollback ]; then
+  # Run by sereno-deploy, fd 9 already holds the deploy lock; run directly, take it.
+  if ! { true >&9; } 2>/dev/null; then
+    exec 9>"${SERENO_DEPLOY_LOCK:-/run/sereno-deploy.lock}"
+  fi
+  flock -n 9 || { log "another deploy is running"; exit 5; }
   if [ ! -e "$state_file" ]; then
     log "no interrupted canary"
     exit 0
@@ -137,16 +152,26 @@ alerts_ok() {
 }
 
 # Sets reason and fails unless the new instance runs and answers /readyz itself: at weight 0 Caddy skips an
-# unhealthy upstream, so the access log alone could miss it.
+# unhealthy upstream, so the access log alone could miss it. A stopped instance fails at once; /readyz must
+# fail in two consecutive minutes, so one blip does not roll back.
+readyz_failures=0
 new_instance_ok() {
   if ! systemctl is-active --quiet "sereno-api@$new.service"; then
     reason="sereno-api@$new is not running"
     return 1
   fi
-  if ! curl -fs -o /dev/null --max-time 5 --retry 2 --retry-delay 1 --retry-all-errors "http://127.0.0.1:$new/readyz"; then
-    reason="sereno-api@$new does not answer /readyz"
-    return 1
+  if curl -fs -o /dev/null --max-time 5 --retry 2 --retry-delay 1 --retry-all-errors "http://127.0.0.1:$new/readyz"; then
+    readyz_failures=0
+    return 0
   fi
+  readyz_failures=$((readyz_failures + 1))
+  reason="sereno-api@$new does not answer /readyz"
+  if [ "$readyz_failures" -lt 2 ]; then
+    log "$reason (once; it must fail twice in a row to roll back)"
+    return 0
+  fi
+  reason="$reason in two consecutive minutes"
+  return 1
 }
 
 # Appends the complete access log lines written since the last read, reduced to what the verdict reads: the
@@ -276,9 +301,9 @@ log_read=$(($(wc -c <"$access_log")))
 : >"$work/old"
 : >"$work/new"
 phase=canary
-shifted_at="$(date +%s)"
 state=shifted
 set_weights 90 10 || { log "Caddy did not take the canary's weights"; exit 1; }
+shifted_at="$(date +%s)"
 observe canary 10
 
 collect
