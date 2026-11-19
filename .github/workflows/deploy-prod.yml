@@ -305,9 +305,9 @@ jobs:
         env:
           SLOT: ${{ steps.slot.outputs.slot }}
         run: infra/scripts/ssm-run.sh "$(scripts/deploy/host-id.sh prod)" 900 "sereno-deploy worker $SLOT $VERSION $SHA256"
-      # The rollout's Run Command has 30 minutes (2 to register, 10 one-minute checks that may each wait about
-      # 35 s on Grafana, the switches and a rollback, each Temporal call at most 30 s); the step a little more, so
-      # the next step always gets its turn.
+      # The rollout's Run Command has 30 minutes (about 3 to register: 2 of retries, the last look up to a
+      # minute; 10 one-minute checks that may each wait about 35 s on Grafana; the switches and a rollback; each
+      # Temporal call at most 30 s); the step a little more, so the next step always gets its turn.
       - name: Roll out
         id: rollout
         timeout-minutes: 35
@@ -333,12 +333,22 @@ jobs:
           # On a line of its own: the cut-short output may end mid-line.
           echo >>"$RUNNER_TEMP/rollout.json"
           infra/scripts/ssm-run.sh "$(scripts/deploy/host-id.sh prod)" 600 "sereno-worker-rollout rollback" >>"$RUNNER_TEMP/rollout.json"
+      # Promoted by the rollout, or found promoted by the step that finished it.
+      - name: Check the result
+        id: promoted
+        if: always() && steps.rollout.outcome != 'skipped'
+        run: |
+          touch "$RUNNER_TEMP/rollout.json"
+          status="$(jq -rR 'fromjson? | objects | select(.status | type == "string") | .status' "$RUNNER_TEMP/rollout.json" | tail -n 1)"
+          [ "$status" = PROMOTED ] || { echo "The rollout ended ${status:-without a result}."; exit 1; }
       - name: Record the deployed commit
         id: record
+        if: always() && steps.promoted.outcome == 'success'
         run: scripts/deploy/deployed-commit.sh set prod worker "$VERSION"
       # The previous version keeps its slot until its pinned workflows finish; whatever drained stops here.
       - name: Retire drained slots
         id: retire
+        if: always() && steps.record.outcome == 'success'
         timeout-minutes: 8
         run: infra/scripts/ssm-run.sh "$(scripts/deploy/host-id.sh prod)" 300 "sereno-worker-rollout retire"
       - name: Sum up

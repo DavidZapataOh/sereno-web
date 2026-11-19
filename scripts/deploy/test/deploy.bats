@@ -587,6 +587,13 @@ ok_until() {
   jq -e 'has("stranded") | not' <<<"$output"
 }
 
+@test "outcome: a rollout cut short that its rollback found promoted is promoted, not failed" {
+  printf '%s\n' 'cut sho' '{"status":"PROMOTED","build_id":"x","slot":"b","finished_by":"rollback"}' >"$BATS_TEST_TMPDIR/rollout.json"
+  run "$deploy/deploy-outcome.sh" "$BATS_TEST_TMPDIR/rollout.json" checkout=success release=success credentials=success \
+    gate=success slot=success install=success rollout=cancelled record=success retire=success rollback=success
+  jq -e '.failed_stage == null and .status == "PROMOTED" and .needs_person == false' <<<"$output"
+}
+
 @test "outcome: refuses unknown stages or outcomes" {
   run outcome "" release=success bogus=success
   [ "$status" -eq 2 ]

@@ -7,7 +7,7 @@
 # record and retire; and of the rollback step that finishes a canary or rollout cut short.
 # The result is the file's last JSON line with a status: the rollback step appends its own result to a rollout
 # cut short. Prints {"failed_stage", "status", "needs_person"}, plus the rollout's "stranded" when it has one:
-# failed_stage is the first stage that did not succeed (null when none), status the result's (null without a
+# failed_stage is the first stage that did not succeed, a canary or rollout whose result is PROMOTED aside (null when none), status the result's (null without a
 # result), and needs_person true when work may still go to a release nobody vouches for: ROLLBACK_FAILED, a
 # NO_RESULT whose rollback failed, a canary or rollout cut short that the rollback step did not finish, or a
 # rolled-back rollout that left workflows pinned to its build (stranded above 0, or null: not counted).
@@ -31,8 +31,9 @@ done
 
 result="$(jq -cR 'fromjson? | objects | select(.status | type == "string")' "$result_file" | tail -n 1)"
 jq -n --argjson stages "$stages" --argjson outcomes "$outcomes" --argjson result "${result:-null}" '
-  ([$stages[] | select($outcomes[.] != "success")] | first) as $failed
-  | ($result.status // null) as $status
+  ($result.status // null) as $status
+  # A canary or rollout whose last result (its own, or the step that finished it) is PROMOTED did not fail.
+  | ([$stages[] | select($outcomes[.] != "success" and ((IN("canary", "rollout") and $status == "PROMOTED") | not))] | first) as $failed
   | ($outcomes.canary // $outcomes.rollout // "skipped") as $in_service
   | ($result | type == "object" and has("stranded")) as $counted
   | {

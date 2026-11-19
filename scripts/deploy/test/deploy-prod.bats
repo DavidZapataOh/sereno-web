@@ -244,6 +244,36 @@ EOF
   grep -qF 'an issue is open for it' "$BATS_TEST_TMPDIR/comment.md"
 }
 
+@test "worker: a rollout cut short after its switch is recorded, retires drained slots and is commented promoted" {
+  context success
+  grafana_ok
+  printf 'cut short' >"$BATS_TEST_TMPDIR/cut.out"
+  echo "{\"status\":\"PROMOTED\",\"build_id\":\"$GITHUB_SHA\",\"slot\":\"b\",\"finished_by\":\"rollback\"}" >"$BATS_TEST_TMPDIR/finished.json"
+  export ROLLOUT_RESULT="$BATS_TEST_TMPDIR/cut.out" ROLLBACK_RESULT="$BATS_TEST_TMPDIR/finished.json"
+
+  job worker
+
+  [ "$(outcome rollout)" = failure ] && [ "$(outcome rollback)" = success ]
+  [ "$(outcome record)" = success ] && [ "$(outcome retire)" = success ]
+  grep -qx "aws ssm put-parameter --name /sereno/prod/deployed/worker --value $GITHUB_SHA --type String --overwrite" "$CALLS"
+  grep -qx 'sereno-worker-rollout retire' "$COMMANDS"
+  grep -qF "Deploy of worker \`$GITHUB_SHA\` to prod: **PROMOTED**" "$BATS_TEST_TMPDIR/comment.md"
+  jq -e '.failed_stage == null and .needs_person == false' "$RUNNER_TEMP/outcome.json"
+}
+
+@test "worker: a rolled-back rollout records nothing even after its rollback step ran" {
+  context success
+  grafana_ok
+  printf 'cut short' >"$BATS_TEST_TMPDIR/cut.out"
+  echo '{"status":"ROLLED_BACK","build_id":"x","slot":"b","finished_by":"rollback","stranded":0}' >"$BATS_TEST_TMPDIR/finished.json"
+  export ROLLOUT_RESULT="$BATS_TEST_TMPDIR/cut.out" ROLLBACK_RESULT="$BATS_TEST_TMPDIR/finished.json"
+
+  job worker
+
+  [ "$(outcome record)" = skipped ] && [ "$(outcome retire)" = skipped ]
+  [ "$(grep -c 'put-parameter' "$CALLS")" -eq 0 ]
+}
+
 @test "alert: the worker's issue names the status, the commit and the run" {
   jq -n '{needs: {worker: {outputs: {status: "ROLLBACK_FAILED", stranded: ""}}}, github: {token: "ghs_test", server_url: "https://github.com", repository: "DavidZapataOh/sereno-web", run_id: "7"}}' \
     >"$BATS_TEST_TMPDIR/context.json"
