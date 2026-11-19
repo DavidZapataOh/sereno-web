@@ -9,7 +9,9 @@
 #   2. oha sends 50 requests a second to the API's /readyz from here, for at most 20 minutes, so both
 #      instances get traffic to compare.
 #   3. canary-on-host.sh runs the canary, and its rollback when it gives no result.
-#   4. jq/errors-window.jq reads the 5xx Caddy logged meanwhile from the host's access log.
+#   4. jq/errors-window.jq reads the 5xx Caddy logged meanwhile from the host's access log. It reads only the
+#      current file: when Caddy rolls the log (at 100 MiB) during the drill, the lines before the roll are not
+#      counted, so the window can come out shorter than it was, or empty, which fails the drill.
 # Writes the report to <out-dir>/drill.json and prints it on one line.
 # Exits 0 only when the drill passes, 1 otherwise and 2 on bad arguments.
 # Usage: canary-drill.sh <drill-version> <sha256> <out-dir>

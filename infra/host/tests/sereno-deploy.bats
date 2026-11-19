@@ -312,7 +312,15 @@ untouched() {
 
   [ "$status" -eq 0 ]
   grep -qx 'flock -n 9' "$CALLS"
-  grep -qx "systemd-run --quiet --collect --wait --pipe --service-type=exec --property=DynamicUser=yes --property=NoNewPrivileges=yes --property=EnvironmentFile=/etc/sereno/env --setenv=DATABASE_USER=migrator $SERENO_ROOT/api/v1/api migrate" "$CALLS"
+  line="$(grep "^systemd-run --quiet" "$CALLS")"
+  [[ "$line" == "systemd-run --quiet --collect --wait --pipe --service-type=exec "* ]]
+  [[ "$line" == *" --setenv=DATABASE_USER=migrator $SERENO_ROOT/api/v1/api migrate" ]]
+  # The environment and the sandbox of sereno-api@.service, but no enclave socket: migrations need none.
+  for property in DynamicUser=yes EnvironmentFile=/etc/sereno/env ProtectSystem=strict ProtectHome=yes PrivateTmp=yes \
+    PrivateDevices=yes NoNewPrivileges=yes CapabilityBoundingSet= ProtectKernelTunables=yes ProtectControlGroups=yes \
+    "RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX" SystemCallArchitectures=native MemoryMax=512M; do
+    [[ "$line" == *" --property=$property "* ]] || { echo "missing $property in: $line"; false; }
+  done
   # The lock stays held while the migrations run.
   grep -qx 'systemd-run holds the deploy lock' "$CALLS"
   [ "$(grep -c '^systemctl' "$CALLS")" -eq 0 ]

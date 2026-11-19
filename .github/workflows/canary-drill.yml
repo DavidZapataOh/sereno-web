@@ -31,8 +31,10 @@ jobs:
       features: fault-injection
       environment: staging
 
-  # The session queues with every other staging run (staging.yml's concurrency group).
+  # The session queues with every other staging run (staging.yml's concurrency group). It starts once the
+  # drill build exists, so a failed build spends no staging hours.
   up:
+    needs: release
     uses: ./.github/workflows/staging.yml
     # staging.yml's sweep report opens issues; it never runs here, but a called workflow's jobs may only ask
     # for what the caller grants.

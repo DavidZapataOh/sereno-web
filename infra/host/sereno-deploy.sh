@@ -8,9 +8,7 @@
 #   sereno-deploy canary api <version> <sha256>            installs it and moves the API's traffic to it through
 #                                                          sereno-canary, whose result and exit status it returns
 #   sereno-deploy rollback api                             finishes a canary that was killed (sereno-canary rollback)
-#   sereno-deploy migrate api <version>                    applies an installed API version's schema migrations
-#                                                          (api migrate) as the migrator database user, with the
-#                                                          API units' environment, and returns their exit status
+#   sereno-deploy migrate api <version>                    runs its `api migrate` as the migrator database user
 # Each instance runs /opt/sereno/<service>/<port or slot>/<service>, a link to an installed version, so a reboot
 # starts what was serving. The binary, its signed statement and bundle are downloaded into a private directory,
 # checked there (the SHA-256 given, and sereno-verify-artifact against the environment's public key in SSM
@@ -39,11 +37,14 @@ if [ "$mode" = migrate ]; then
   [ -x "$binary" ] || { echo "api $version is not installed" >&2; exit 1; }
   exec 9>"${SERENO_DEPLOY_LOCK:-/run/sereno-deploy.lock}"
   flock -n 9 || { echo "another deploy is running" >&2; exit 5; }
-  # A transient unit reads /etc/sereno/env exactly as sereno-api@ does, under its own unprivileged user;
-  # systemd-run --wait returns the command's exit status. The lock stays held until it ends.
+  # The env and sandbox of sereno-api@, without AF_VSOCK; --wait returns the exit status, holding the lock.
   exec systemd-run --quiet --collect --wait --pipe --service-type=exec \
-    --property=DynamicUser=yes --property=NoNewPrivileges=yes \
-    --property=EnvironmentFile=/etc/sereno/env --setenv=DATABASE_USER=migrator \
+    --property=DynamicUser=yes --property=EnvironmentFile=/etc/sereno/env \
+    --property=ProtectSystem=strict --property=ProtectHome=yes --property=PrivateTmp=yes \
+    --property=PrivateDevices=yes --property=NoNewPrivileges=yes --property=CapabilityBoundingSet= \
+    --property=ProtectKernelTunables=yes --property=ProtectControlGroups=yes \
+    --property="RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX" --property=SystemCallArchitectures=native \
+    --property=MemoryMax=512M --setenv=DATABASE_USER=migrator \
     "$binary" migrate
 fi
 [ $# -eq 3 ] || usage

@@ -25,6 +25,17 @@ setup() {
   grep -qx 'aws ssm get-parameter --name /sereno/prod/host/instance_id --query Parameter.Value --output text' "$CALLS"
 }
 
+@test "host-id: warnings aws writes on stderr never reach the id" {
+  fake_host prod
+  export FAKE_STDERR="WARNING: your credentials expire soon"
+
+  run --separate-stderr "$deploy/host-id.sh" prod
+
+  [ "$status" -eq 0 ]
+  [ "$output" = i-0123456789abcdef0 ]
+  [[ "$stderr" == *"credentials expire soon"* ]]
+}
+
 @test "host-id: an environment without a host exits 1" {
   fake_host staging
   export FAKE_NO_HOST=1
@@ -264,4 +275,143 @@ EOF
     [ "$status" -eq 2 ] || { echo "accepted $args"; false; }
   done
   [ ! -s "$CALLS" ]
+}
+
+# --- changed-services.sh ---
+
+# A repository whose first commit holds a file in each service's inputs.
+repo() {
+  git init -q "$BATS_TEST_TMPDIR/repo"
+  cd "$BATS_TEST_TMPDIR/repo"
+  git config user.email t@example.com && git config user.name t
+  mkdir -p services/api crates/store docs
+  touch services/api/main.rs crates/store/lib.rs Cargo.lock docs/a.md
+  git add -A && git commit -qm base
+  base="$(git rev-parse HEAD)"
+}
+
+# change <path>: commits a change to <path>; prints nothing.
+change() {
+  mkdir -p "$(dirname "$1")" && echo "$RANDOM" >>"$1" && git add -A && git commit -qm "change $1"
+}
+
+@test "changes: a service whose inputs changed since the last deployed commit is deployed" {
+  repo
+  for path in services/api/main.rs crates/store/lib.rs Cargo.lock Cargo.toml rust-toolchain.toml infra/build/al2023.Dockerfile infra/host/build-release.sh; do
+    git reset -q --hard "$base"
+    change "$path"
+    run "$deploy/changed-services.sh" "$base" HEAD
+    [ "$output" = "api=true" ] || { echo "$path: $output"; false; }
+  done
+}
+
+@test "changes: changes outside a service's inputs leave it alone" {
+  repo
+  change docs/a.md
+  change infra/host/Caddyfile
+
+  run "$deploy/changed-services.sh" "$base" HEAD
+
+  [ "$status" -eq 0 ]
+  [ "$output" = "api=false" ]
+}
+
+@test "changes: everything since the last deploy counts, also pushes whose own run was replaced" {
+  repo
+  change services/api/main.rs
+  change docs/a.md
+
+  run "$deploy/changed-services.sh" "$base" HEAD
+
+  [ "$output" = "api=true" ]
+}
+
+@test "changes: without a deployed commit in the history, every service is deployed" {
+  repo
+  change docs/a.md
+
+  run "$deploy/changed-services.sh" "" HEAD
+  [ "$output" = "api=true" ]
+  run "$deploy/changed-services.sh" 0123456789abcdef0123456789abcdef01234567 HEAD
+  [ "$output" = "api=true" ]
+}
+
+@test "changes: the workflow triggers on exactly the services' inputs" {
+  workflow="$BATS_TEST_DIRNAME/../../../.github/workflows/deploy-prod.yml"
+  triggers="$(awk '/^    paths:/ {on=1; next} on && /^      - / {print $2; next} on {exit}' "$workflow" | sort)"
+  inputs="$(SERVICE_INPUTS=1 "$deploy/changed-services.sh" | sort -u)"
+  [ -n "$triggers" ]
+  [ "$triggers" = "$inputs" ]
+}
+
+# --- deploy-outcome.sh ---
+
+outcome() {
+  local canary="$1"
+  shift
+  printf '%s' "$canary" >"$BATS_TEST_TMPDIR/canary.json"
+  "$deploy/deploy-outcome.sh" "$BATS_TEST_TMPDIR/canary.json" "$@"
+}
+
+ok_until() {
+  local stage outcomes=() failed="$1"
+  for stage in release gate install migrate canary; do
+    if [ "$stage" = "$failed" ]; then outcomes+=("$stage=failure"); failed=past
+    elif [ "$failed" = past ]; then outcomes+=("$stage=skipped")
+    else outcomes+=("$stage=success"); fi
+  done
+  printf "%s\n" "${outcomes[@]}"
+}
+
+@test "outcome: a promoted release names no failed stage and needs no one" {
+  run outcome "$(jq -c . "$fixtures/canary-promoted.json")" $(ok_until none) rollback=skipped
+
+  [ "$status" -eq 0 ]
+  jq -e '.failed_stage == null and .status == "PROMOTED" and .needs_person == false' <<<"$output"
+}
+
+@test "outcome: the first stage that did not succeed is the failed one" {
+  for stage in release gate install migrate; do
+    run outcome "" $(ok_until "$stage") rollback=skipped
+    jq -e --arg stage "$stage" '.failed_stage == $stage and .status == null and .needs_person == false' <<<"$output" ||
+      { echo "$stage: $output"; false; }
+  done
+}
+
+@test "outcome: a rolled-back canary failed at the canary and needs no one" {
+  run outcome "$(jq -c . "$fixtures/canary-rolled-back.json")" $(ok_until canary) rollback=skipped
+
+  jq -e '.failed_stage == "canary" and .status == "ROLLED_BACK" and .needs_person == false' <<<"$output"
+}
+
+@test "outcome: ROLLBACK_FAILED needs a person" {
+  run outcome '{"status":"ROLLBACK_FAILED"}' $(ok_until canary) rollback=skipped
+
+  jq -e '.status == "ROLLBACK_FAILED" and .needs_person == true' <<<"$output"
+}
+
+@test "outcome: no result needs a person only when its rollback failed" {
+  run outcome '{"status":"NO_RESULT","rollback":"failed"}' $(ok_until canary) rollback=skipped
+  jq -e '.needs_person == true' <<<"$output"
+
+  run outcome '{"status":"NO_RESULT","rollback":"done"}' $(ok_until canary) rollback=skipped
+  jq -e '.needs_person == false' <<<"$output"
+}
+
+@test "outcome: a canary step cut short needs a person unless the rollback step finished it" {
+  run outcome "" $(ok_until canary) rollback=failure
+  jq -e '.failed_stage == "canary" and .status == null and .needs_person == true' <<<"$output"
+
+  run outcome "" $(ok_until canary) rollback=success
+  jq -e '.needs_person == false' <<<"$output"
+
+  run outcome 'cut {"sta' $(ok_until canary) rollback=cancelled
+  jq -e '.needs_person == true' <<<"$output"
+}
+
+@test "outcome: refuses unknown stages or outcomes" {
+  run outcome "" release=success bogus=success
+  [ "$status" -eq 2 ]
+  run outcome "" release=maybe
+  [ "$status" -eq 2 ]
 }

@@ -21,10 +21,10 @@ locals {
     [".github/workflows/infra.yml@refs/heads/main"],
     var.env == "staging" ? [".github/workflows/staging.yml@refs/heads/main"] : [],
   )
-  # Releases are built and signed by release.yml, which the deploy workflows call; in staging the
+  # Releases are built and signed by release.yml, which the prod deploy workflow calls; in staging the
   # drills also deploy.
   deploy_workflows = concat(
-    [for w in ["release", "deploy-api", "deploy-worker"] : ".github/workflows/${w}.yml@refs/heads/main"],
+    [for w in ["release", "deploy-prod"] : ".github/workflows/${w}.yml@refs/heads/main"],
     var.env == "staging" ? [for w in ["canary-drill", "migration-drill"] : ".github/workflows/${w}.yml@refs/heads/main"] : [],
   )
   artifacts_bucket_arn         = "arn:aws:s3:::sereno-artifacts-${local.account_id}"

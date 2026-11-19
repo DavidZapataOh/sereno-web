@@ -9,10 +9,14 @@ set -euo pipefail
 [ $# -eq 1 ] && [[ "$1" =~ ^(staging|prod)$ ]] || { echo "usage: $(basename "$0") <staging|prod>" >&2; exit 2; }
 env="$1"
 
-if ! id="$(aws ssm get-parameter --name "/sereno/$env/host/instance_id" --query Parameter.Value --output text 2>&1)"; then
-  grep -q ParameterNotFound <<<"$id" && { echo "$env has no host" >&2; exit 1; }
-  echo "$id" >&2
+error="$(mktemp)"
+trap 'rm -f "$error"' EXIT
+# stderr apart, so a warning from the CLI never reads as part of the id.
+if ! id="$(aws ssm get-parameter --name "/sereno/$env/host/instance_id" --query Parameter.Value --output text 2>"$error")"; then
+  grep -q ParameterNotFound "$error" && { echo "$env has no host" >&2; exit 1; }
+  cat "$error" >&2
   exit 1
 fi
+cat "$error" >&2
 [[ "$id" =~ ^i-[0-9a-f]{8,17}$ ]] || { echo "/sereno/$env/host/instance_id holds no instance id" >&2; exit 1; }
 echo "$id"

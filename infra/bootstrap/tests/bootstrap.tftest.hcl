@@ -185,8 +185,7 @@ run "prod_deploy_role_only_from_release_and_deploy_workflows" {
   assert {
     condition = toset(module.github_oidc[0].role_workflows["github-deploy"]) == toset([
       "DavidZapataOh/sereno-web/.github/workflows/release.yml@refs/heads/main",
-      "DavidZapataOh/sereno-web/.github/workflows/deploy-api.yml@refs/heads/main",
-      "DavidZapataOh/sereno-web/.github/workflows/deploy-worker.yml@refs/heads/main",
+      "DavidZapataOh/sereno-web/.github/workflows/deploy-prod.yml@refs/heads/main",
     ])
     error_message = "In prod the deploy role trusts the release and deploy workflows on main, and no drill."
   }
@@ -322,8 +321,7 @@ run "staging_deploy_role_also_trusts_the_drills" {
   assert {
     condition = toset(module.github_oidc[0].role_workflows["github-deploy"]) == toset([
       "DavidZapataOh/sereno-web/.github/workflows/release.yml@refs/heads/main",
-      "DavidZapataOh/sereno-web/.github/workflows/deploy-api.yml@refs/heads/main",
-      "DavidZapataOh/sereno-web/.github/workflows/deploy-worker.yml@refs/heads/main",
+      "DavidZapataOh/sereno-web/.github/workflows/deploy-prod.yml@refs/heads/main",
       "DavidZapataOh/sereno-web/.github/workflows/canary-drill.yml@refs/heads/main",
       "DavidZapataOh/sereno-web/.github/workflows/migration-drill.yml@refs/heads/main",
     ])

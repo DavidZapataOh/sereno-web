@@ -21,6 +21,7 @@ case "$1 $2" in
       echo "An error occurred (ParameterNotFound) when calling the GetParameter operation: " >&2
       exit 254
     fi
+    [ -z "${FAKE_STDERR:-}" ] || echo "$FAKE_STDERR" >&2
     echo "${FAKE_INSTANCE_ID:-i-0123456789abcdef0}" ;;
   "ec2 describe-instances") echo "${FAKE_INSTANCE_STATE:-running}" ;;
   "ssm describe-instance-information") echo Online ;;

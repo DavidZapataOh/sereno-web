@@ -1,0 +1,215 @@
+name: deploy-prod
+
+# Ships to prod what changed on main, one service after the other in a single run: the API now; the
+# worker's jobs go after the API's, in this same run. For each service whose inputs changed since the last
+# successful run (scripts/deploy/changed-services.sh), release.yml builds, signs and publishes it; the
+# Grafana gate must pass; the host installs it (verifying its signature against the prod release key before
+# anything changes) and applies its migrations as the migrator user; then the host's canary puts it in
+# service and promotes it or rolls it back on its own. Anything but PROMOTED fails the run; a canary cut
+# short is finished with sereno-deploy rollback api. The merged pull request gets the outcome, naming the
+# stage that failed, and an issue opens when traffic may be left on a release nobody vouches for.
+# Runs only while prod is enabled (repository variable PROD_ENABLE_APPROVED, infra/README.md).
+on:
+  push:
+    branches: [main]
+    # Every service's inputs, as changed-services.sh lists them (a test keeps the two equal).
+    paths:
+      - services/api/**
+      - crates/**
+      - Cargo.lock
+      - Cargo.toml
+      - rust-toolchain.toml
+      - infra/build/**
+      - infra/host/build-release.sh
+
+# One deploy at a time in prod: the host has memory for one overlap. Never cancelled, so a canary is never
+# cut short by a newer push. GitHub keeps one pending run per group and replaces it with a newer one; since
+# each run diffs from the last successful deploy, the newer run ships the replaced one's changes too.
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  changes:
+    if: vars.PROD_ENABLE_APPROVED == 'true'
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # Finds the commit of the last successful run.
+      actions: read
+    outputs:
+      api: ${{ steps.changes.outputs.api }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Find what changed since the last deploy
+        id: changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          base="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow deploy-prod.yml --branch main --event push \
+            --status success --limit 1 --json headSha --jq '.[0].headSha // empty')"
+          echo "Last successful deploy: ${base:-none}"
+          scripts/deploy/changed-services.sh "$base" "$GITHUB_SHA" | tee -a "$GITHUB_OUTPUT"
+
+  release-api:
+    needs: changes
+    if: needs.changes.outputs.api == 'true'
+    uses: ./.github/workflows/release.yml
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      service: api
+      environment: prod
+
+  api:
+    needs: [changes, release-api]
+    # Also after a failed release, so the pull request hears of it.
+    if: ${{ !cancelled() && needs.changes.outputs.api == 'true' }}
+    # Mostly waits on the host: the smallest runner.
+    runs-on: ubuntu-slim
+    # Every step's own limit, the rollback's included, fits inside.
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      # Assumes github-deploy, which runs commands on the host, with the job's OIDC token.
+      id-token: write
+      # Comments the outcome on the pull request.
+      pull-requests: write
+    outputs:
+      needs_person: ${{ steps.outcome.outputs.needs_person }}
+      status: ${{ steps.outcome.outputs.status }}
+    env:
+      VERSION: ${{ needs.release-api.outputs.version }}
+      SHA256: ${{ needs.release-api.outputs.sha256 }}
+    steps:
+      - name: Check the release
+        id: release
+        env:
+          RELEASE: ${{ needs.release-api.result }}
+        run: '[ "$RELEASE" = success ] || { echo "::error::api was not released ($RELEASE)."; exit 1; }'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/deploy
+            infra/scripts
+      # The deploy role trusts this workflow on main only.
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID_PROD }}:role/github-deploy
+          aws-region: us-east-1
+      - name: Check the alerts
+        id: gate
+        timeout-minutes: 5
+        env:
+          GRAFANA_URL: ${{ vars.GRAFANA_URL }}
+          GRAFANA_READ_TOKEN: ${{ secrets.GRAFANA_ALERTING_READ_TOKEN }}
+          SERENO_ENV: prod
+        run: scripts/deploy/assert-grafana-ok.sh unverified-figures api-down
+      # sereno-deploy install verifies the release (its SHA-256, and its signed statement against the prod
+      # public key in SSM) before it installs anything; the migrations run only after that.
+      - name: Install
+        id: install
+        timeout-minutes: 20
+        run: infra/scripts/ssm-run.sh "$(scripts/deploy/host-id.sh prod)" 900 "sereno-deploy install api $VERSION $SHA256"
+      - name: Migrate
+        id: migrate
+        timeout-minutes: 25
+        run: infra/scripts/ssm-run.sh "$(scripts/deploy/host-id.sh prod)" 1200 "sereno-deploy migrate api $VERSION"
+      # The canary's Run Command has 45 minutes; the step a little more, so the next step always gets its turn.
+      - name: Canary
+        id: canary
+        timeout-minutes: 52
+        run: |
+          code=0
+          scripts/deploy/canary-on-host.sh prod "$VERSION" "$SHA256" >"$RUNNER_TEMP/canary.json" || code=$?
+          jq . "$RUNNER_TEMP/canary.json" || cat "$RUNNER_TEMP/canary.json"
+          exit "$code"
+      # A canary step that ended without a result (its time ran out, or the run was cancelled) left the canary
+      # killed on the host, perhaps with traffic on the new release.
+      - name: Finish a canary cut short
+        id: rollback
+        if: always() && steps.canary.outcome != 'skipped' && steps.canary.outcome != 'success'
+        timeout-minutes: 12
+        run: |
+          if jq -eR 'fromjson? | objects | select(.status | type == "string")' "$RUNNER_TEMP/canary.json" >/dev/null 2>&1; then
+            echo "The canary gave its result; nothing to finish."
+            exit 0
+          fi
+          infra/scripts/ssm-run.sh "$(scripts/deploy/host-id.sh prod)" 600 "sereno-deploy rollback api"
+      - name: Sum up
+        id: outcome
+        if: always()
+        env:
+          RELEASE: ${{ steps.release.outcome }}
+          GATE: ${{ steps.gate.outcome }}
+          INSTALL: ${{ steps.install.outcome }}
+          MIGRATE: ${{ steps.migrate.outcome }}
+          CANARY: ${{ steps.canary.outcome }}
+          ROLLBACK: ${{ steps.rollback.outcome }}
+        run: |
+          touch "$RUNNER_TEMP/canary.json"
+          scripts/deploy/deploy-outcome.sh "$RUNNER_TEMP/canary.json" release="$RELEASE" gate="$GATE" install="$INSTALL" \
+            migrate="$MIGRATE" canary="$CANARY" rollback="$ROLLBACK" >"$RUNNER_TEMP/outcome.json"
+          jq -r '"needs_person=\(.needs_person)", "status=\(.status // "")", "failed_stage=\(.failed_stage // "")"' \
+            "$RUNNER_TEMP/outcome.json" >>"$GITHUB_OUTPUT"
+      - name: Comment on the pull request
+        if: always() && steps.outcome.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          pr="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '[.[] | select(.merged_at != null)][0].number // empty')"
+          if [ -z "$pr" ]; then
+            echo "No merged pull request has $GITHUB_SHA."
+            exit 0
+          fi
+          stage="$(jq -r '.failed_stage // empty' "$RUNNER_TEMP/outcome.json")"
+          status="$(jq -r '.status // empty' "$RUNNER_TEMP/outcome.json")"
+          {
+            if [ -z "$stage" ]; then
+              echo "Deploy of api \`${VERSION:-$GITHUB_SHA}\` to prod: **${status}** ([run]($RUN_URL))."
+            else
+              echo "Deploy of api \`${VERSION:-$GITHUB_SHA}\` to prod failed at **${stage}**${status:+ (canary: $status)} ([run]($RUN_URL))."
+            fi
+            if jq -e .needs_person "$RUNNER_TEMP/outcome.json" >/dev/null; then
+              echo
+              echo "Traffic may still reach this release: an issue is open for it."
+            fi
+            if [ -s "$RUNNER_TEMP/canary.json" ]; then
+              echo
+              echo '```json'
+              jq . "$RUNNER_TEMP/canary.json" 2>/dev/null || echo null
+              echo '```'
+            fi
+          } >"$RUNNER_TEMP/comment.md"
+          gh pr comment "$pr" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/comment.md"
+
+  # Only when traffic may be left on a release nobody vouches for; the only job that may open issues.
+  alert-api:
+    needs: api
+    if: always() && needs.api.outputs.needs_person == 'true'
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      STATUS: ${{ needs.api.outputs.status }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Open an issue
+        run: |
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "Prod API deploy of ${GITHUB_SHA:0:7} needs a person" \
+            --body "The canary of api \`$GITHUB_SHA\` in prod ended ${STATUS:-without a result} and was not rolled back, so traffic may still reach that release. On the host, once the old instance serves, run \`sereno-deploy rollback api\` (infra/README.md). Run: $RUN_URL"
