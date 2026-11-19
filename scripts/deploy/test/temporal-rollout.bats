@@ -26,17 +26,32 @@ setup() {
   slot b v2 enabled
 
   # temporal worker deployment … -o json, as CLI 1.10 answers (fixtures/version-*.json), over $DEPLOYMENT.
-  # FAIL_<SUBCOMMAND> (dashes as underscores) makes that subcommand fail. Logs each call with the address
-  # and whether an API key came in the environment.
+  # FAIL_<SUBCOMMAND> (dashes as underscores) makes that subcommand fail; FAIL_AFTER_<SUBCOMMAND> applies it,
+  # then fails (a lost answer); FAIL_unramp fails only the removal of a ramp. task-queue describe
+  # --legacy-mode lists a poller of each version, last seen at 2000 (STALE_POLLERS: 500), after the slots'
+  # start at 1000. workflow count answers the next of $WORKFLOW_COUNTS (one JSON object per line; the CLI
+  # leaves the count out when it is 0). Logs each call with the address and whether an API key came in the
+  # environment.
   cat >"$fakes/temporal" <<'EOF'
 #!/usr/bin/env bash
 arg() { local name="$1"; shift; while [ $# -gt 0 ]; do [ "$1" = "$name" ] && { echo "$2"; return; }; shift; done; }
 printf 'temporal %s [address=%s key=%s]\n' "$*" "${TEMPORAL_ADDRESS:-}" "${TEMPORAL_API_KEY:+set}" >>"$CALLS"
-# workflow count answers $WORKFLOW_COUNT; the CLI leaves the count out when it is 0.
-if [ "$1 $2" = "workflow count" ]; then echo "${WORKFLOW_COUNT:-{\}}"; exit 0; fi
+if [ "$1 $2" = "workflow count" ]; then
+  [ -z "${FAIL_count:-}" ] || { echo "Error: count failed" >&2; exit 1; }
+  n=$(($(cat "$DEPLOYMENT.counted" 2>/dev/null || echo 0) + 1)) && echo "$n" >"$DEPLOYMENT.counted"
+  line="$(sed -n "${n}p" <<<"${WORKFLOW_COUNTS:-}")"
+  echo "${line:-{\}}"
+  exit 0
+fi
+if [ "$1 $2" = "task-queue describe" ]; then
+  [[ " $* " == *" --legacy-mode "* ]] || exit 1
+  jq --argjson seen "$([ -n "${STALE_POLLERS:-}" ] && echo 500 || echo 2000)" '{pollers: [.versions | keys[] |
+    {partition: 0, last_access_time: {seconds: $seen}, identity: "1234@host", deployment_options: {deployment_name: "sereno-worker", build_id: .}}]}' "$DEPLOYMENT"
+  exit 0
+fi
 [ "$1 $2" = "worker deployment" ] || exit 1
 sub="$3"
-fail="FAIL_${sub//-/_}"
+fail="FAIL_${sub//-/_}" fail_after="FAIL_AFTER_${sub//-/_}"
 [ -z "${!fail:-}" ] || { echo "Error: $sub failed" >&2; exit 1; }
 build="$(arg --build-id "$@")" pct="$(arg --percentage "$@")"
 update() { jq "$1" --arg build "$build" --argjson pct "${pct:-0}" "$DEPLOYMENT" >"$DEPLOYMENT.new" && mv "$DEPLOYMENT.new" "$DEPLOYMENT"; }
@@ -53,7 +68,8 @@ case "$sub" in
       update '.versions[$build] = "inactive" | del(.registers)'
     fi
     touch "$DEPLOYMENT.looked"
-    jq -e --arg build "$build" '.versions[$build] // empty' "$DEPLOYMENT" >/dev/null || { echo "Error: version not found" >&2; exit 1; }
+    jq -e --arg build "$build" '.versions[$build] // empty' "$DEPLOYMENT" >/dev/null ||
+      { echo "Error: error describing worker deployment version: Worker Deployment Version not found" >&2; exit 1; }
     jq --arg build "$build" '{deploymentName: "sereno-worker", BuildID: $build, status: .versions[$build],
          taskQueuesInfos: [{name: "smoke", type: "workflow"}]}' "$DEPLOYMENT" ;;
   set-ramping-version)
@@ -61,6 +77,7 @@ case "$sub" in
       # As CLI 1.10 does: with a Build ID, --delete only sets the ramp to 0 %.
       update '.pct = 0'
     elif [[ " $* " == *" --delete "* ]]; then
+      [ -z "${FAIL_unramp:-}" ] || exit 1
       update '.versions[.ramping] = "draining" | .ramping = "" | .pct = 0'
     else
       update '.ramping = $build | .pct = $pct | .versions[$build] = "ramping"'
@@ -69,6 +86,7 @@ case "$sub" in
     update '.versions[.current] = "draining" | .current = $build | .versions[$build] = "current" | if .ramping == $build then .ramping = "" | .pct = 0 else . end' ;;
   *) exit 1 ;;
 esac
+[ -z "${!fail_after:-}" ] || { echo "Error: $sub: context deadline exceeded" >&2; exit 1; }
 EOF
   # systemctl over $UNITS/<unit>.{enabled,active}; STOPS_DURING_RAMP stops sereno-worker@b once ramping.
   cat >"$fakes/systemctl" <<'EOF'
@@ -79,6 +97,7 @@ quiet=
 case "$1" in
   is-active) [ -e "$UNITS/$2.active" ] ;;
   is-enabled) [ -e "$UNITS/$2.enabled" ] ;;
+  show) [ "$*" = "show --timestamp=unix -p ActiveEnterTimestamp --value $6" ] && echo @1000 ;;
   disable) [ "$2" = --now ] && rm -f "$UNITS/$3.enabled" "$UNITS/$3.active" ;;
   *) exit 1 ;;
 esac
@@ -211,7 +230,8 @@ minutes() { grep -c '^sleep 60$' "$CALLS"; }
   export RULES_DURING_RAMP="$BATS_TEST_TMPDIR/rules.json"
   jq '(.data.groups[].rules[].alerts[]?.labels | select(.service_version == "v1")).service_version = "v2"' \
     "$fixtures/rules-worker-v1-firing.json" >"$RULES_DURING_RAMP"
-  export WORKFLOW_COUNT='{"count": "2"}'
+  # Visibility is eventually consistent: the second look, after a pause, sees them.
+  export WORKFLOW_COUNTS=$'{}\n{"count": "2"}'
 
   run --separate-stderr "$script" v2 b
 
@@ -219,7 +239,7 @@ minutes() { grep -c '^sleep 60$' "$CALLS"; }
   jq -e '.status == "ROLLED_BACK" and (.verdicts | length) == 1 and .verdicts[0].healthy == false' <<<"$output"
   # The workflows that started on v2 during its ramp, left without a worker.
   jq -e '.stranded == 2' <<<"$output"
-  grep -qF "workflow count --query TemporalWorkerDeploymentVersion = 'sereno-worker:v2' AND ExecutionStatus = 'Running'" "$CALLS"
+  [ "$(grep -cF "workflow count --query TemporalWorkerDeploymentVersion = 'sereno-worker:v2' AND ExecutionStatus = 'Running'" "$CALLS")" -eq 2 ]
   jq -e '.verdicts[0].reason | test("build v2 is Alerting")' <<<"$output"
   [ "$(routing)" = '{"current":"v1","ramping":""}' ]
   grep -q '^temporal worker deployment set-ramping-version --deployment-name sereno-worker --delete -y' "$CALLS"
@@ -252,7 +272,6 @@ minutes() { grep -c '^sleep 60$' "$CALLS"; }
   jq '(.data.groups[].rules[].alerts[]?.labels | select(.service_version == "v1")).service_version = "v2"' \
     "$fixtures/rules-worker-v1-firing.json" >"$RULES_DURING_RAMP"
   # Deleting the ramp fails; ramping it worked.
-  sed -i.bak 's/--delete "\* \]\]; then/--delete "* ]]; then [ -z "${FAIL_unramp:-}" ] || exit 1;/' "$fakes/temporal"
   export FAIL_unramp=1
 
   run --separate-stderr "$script" v2 b
@@ -271,7 +290,8 @@ minutes() { grep -c '^sleep 60$' "$CALLS"; }
   run --separate-stderr "$script" v2 b
 
   [ "$status" -eq 1 ]
-  jq -e '.status == "ROLLED_BACK" and (.reason | test("did not register"))' <<<"$output"
+  # Nothing ramped, so nothing can be stranded.
+  jq -e '.status == "ROLLED_BACK" and (.reason | test("did not register")) and .stranded == 0' <<<"$output"
   run ! grep -q set-ramping-version "$CALLS"
   grep -qx 'systemctl disable --now sereno-worker@b.service' "$CALLS"
 }
@@ -315,6 +335,7 @@ minutes() { grep -c '^sleep 60$' "$CALLS"; }
   run --separate-stderr "$script" rollback
 
   [ "$status" -eq 0 ]
+  jq -e '.status == "ROLLED_BACK" and .build_id == "v2" and .slot == "b" and .finished_by == "rollback" and .stranded == 0' <<<"$output"
   [ "$(routing)" = '{"current":"v1","ramping":""}' ]
   grep -qx 'systemctl disable --now sereno-worker@b.service' "$CALLS"
   [ ! -e "$WORKER_ROLLOUT_STATE" ]
@@ -327,6 +348,7 @@ minutes() { grep -c '^sleep 60$' "$CALLS"; }
   run --separate-stderr "$script" rollback
 
   [ "$status" -eq 0 ]
+  jq -e '.status == "PROMOTED" and .finished_by == "rollback"' <<<"$output"
   [ "$(routing)" = '{"current":"v2","ramping":""}' ]
   run ! grep -q 'systemctl disable' "$CALLS"
   [ ! -e "$WORKER_ROLLOUT_STATE" ]
@@ -335,7 +357,7 @@ minutes() { grep -c '^sleep 60$' "$CALLS"; }
 @test "rollback: nothing to do without a rollout left behind" {
   run --separate-stderr "$script" rollback
 
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 0 ] && [ -z "$output" ]
   run ! grep -q '^temporal' "$CALLS"
 }
 
@@ -387,4 +409,78 @@ minutes() { grep -c '^sleep 60$' "$CALLS"; }
   run --separate-stderr "$script" retire
   [ "$status" -eq 0 ]
   run ! grep -q 'systemctl disable' "$CALLS"
+}
+
+@test "rollout: a switch the server applied though the CLI failed is promoted, and its slot keeps running" {
+  export FAIL_AFTER_set_current_version=1
+
+  run --separate-stderr "$script" v2 b
+
+  [ "$status" -eq 0 ]
+  jq -e '.status == "PROMOTED"' <<<"$output"
+  [ "$(routing)" = '{"current":"v2","ramping":""}' ]
+  [ -e "$UNITS/sereno-worker@b.service.active" ]
+  run ! grep -q 'systemctl disable' "$CALLS"
+  [ ! -e "$WORKER_ROLLOUT_STATE" ]
+}
+
+@test "rollout: stranded workflows that cannot be counted are null, never left out" {
+  export RULES_DURING_RAMP="$BATS_TEST_TMPDIR/rules.json" FAIL_count=1
+  jq '(.data.groups[].rules[].alerts[]?.labels | select(.service_version == "v1")).service_version = "v2"' \
+    "$fixtures/rules-worker-v1-firing.json" >"$RULES_DURING_RAMP"
+
+  run --separate-stderr "$script" v2 b
+
+  [ "$status" -eq 1 ]
+  jq -e '.status == "ROLLED_BACK" and has("stranded") and .stranded == null' <<<"$output"
+}
+
+@test "rollout: a redeployed build waits for its restarted worker to poll, and never ramps without it" {
+  # v2 registered before; its worker restarted at 1000 and has not polled since.
+  export STALE_POLLERS=1
+
+  run --separate-stderr "$script" v2 b
+
+  [ "$status" -eq 1 ]
+  jq -e '.status == "ROLLED_BACK" and (.reason | test("does not poll")) and .stranded == 0' <<<"$output"
+  run ! grep -q set-ramping-version "$CALLS"
+  grep -q '^temporal task-queue describe --task-queue smoke --legacy-mode --partitions-legacy 4 -o json' "$CALLS"
+}
+
+@test "rollout: every Temporal call has a time limit" {
+  run --separate-stderr "$script" v2 b
+
+  [ "$status" -eq 0 ]
+  [ -z "$(grep '^temporal' "$CALLS" | grep -v -- '--command-timeout 30s')" ]
+}
+
+@test "free slot: a version that cannot be read is no free slot" {
+  deployment '{current: "v1", ramping: "", versions: {v1: "current", v2: "draining"}}'
+  rm "$UNITS/sereno-worker@b.service.enabled" "$UNITS/sereno-worker@b.service.active"
+  export FAIL_describe_version=1
+
+  run --separate-stderr "$script" free-slot
+
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"b holds v2, which could not be read"* ]]
+}
+
+@test "free slot: a version Temporal never saw is free" {
+  slot b v7 enabled
+
+  run --separate-stderr "$script" free-slot
+
+  [ "$status" -eq 0 ] && [ "$output" = b ]
+}
+
+@test "retire: also stops a slot whose version never took workflows" {
+  deployment '{current: "v1", ramping: "", versions: {v1: "current", v2: "inactive"}}'
+  run --separate-stderr "$script" retire
+  grep -qx 'systemctl disable --now sereno-worker@b.service' "$CALLS"
+
+  : >"$CALLS"
+  slot b v7 enabled
+  run --separate-stderr "$script" retire
+  grep -qx 'systemctl disable --now sereno-worker@b.service' "$CALLS"
+  run ! grep -q 'disable --now sereno-worker@a' "$CALLS"
 }

@@ -703,6 +703,15 @@ run "worker_versioning_tooling" {
     error_message = "The Temporal CLI the rollout runs comes from the pinned release, checked by SHA-256."
   }
 
+  # The drill in infra.yml proves the rollout with the same release the host runs.
+  assert {
+    condition = (
+      strcontains(file("../../../.github/workflows/infra.yml"), "https://github.com/temporalio/cli/releases/download/v${var.temporal_cli_version}/temporal_cli_${var.temporal_cli_version}_linux_arm64.tar.gz")
+      && strcontains(file("../../../.github/workflows/infra.yml"), "echo \"${var.temporal_cli_sha256}  $RUNNER_TEMP/temporal.tar.gz\" | sha256sum -c -")
+    )
+    error_message = "infra.yml's Temporal CLI is the host's: the same version and SHA-256 as temporal_cli_version and temporal_cli_sha256."
+  }
+
   assert {
     condition = alltrue([for line in [
       "Environment=DATABASE_USER=app_worker TEMPORAL_DEPLOYMENT_NAME=sereno-worker\n",

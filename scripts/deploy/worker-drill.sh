@@ -45,7 +45,8 @@ export GRAFANA_READ_TOKEN=drill-read-token-0123456789
 mkdir -p "$work/bin" "$work/units" "$work/grafana/api/prometheus/grafana/api/v1" "$SERENO_ROOT/worker"
 openssl rand -base64 32 >"$work/codec-key"
 
-# systemd's part: a slot's unit is a worker process; enabled is a file, active a live pid.
+# systemd's part: a slot's unit is a worker process; enabled is a file, active a live pid, and its start time
+# (ActiveEnterTimestamp) the moment deploy started it.
 cat >"$work/bin/systemctl" <<'EOF'
 #!/usr/bin/env bash
 [ "$1" != --quiet ] || shift
@@ -54,6 +55,7 @@ pid="$DRILL_WORK/slot-$slot.pid"
 case "$1" in
   is-active) [ -e "$pid" ] && kill -0 "$(cat "$pid")" 2>/dev/null ;;
   is-enabled) [ -e "$DRILL_WORK/units/$slot.enabled" ] ;;
+  show) echo "@$(cat "$DRILL_WORK/slot-$slot.started")" ;;
   disable)
     [ "$2" = --now ] || exit 1
     rm -f "$DRILL_WORK/units/$slot.enabled"
@@ -74,6 +76,7 @@ deploy() {
   mkdir -p "$SERENO_ROOT/worker/$build"
   ln -sfn "$build" "$SERENO_ROOT/worker/$slot"
   touch "$work/units/$slot.enabled"
+  date +%s >"$work/slot-$slot.started"
   TEMPORAL_ADDRESS="http://$TEMPORAL_ADDRESS" SMOKE_CODEC_KEY_FILE="$work/codec-key" \
     TEMPORAL_DEPLOYMENT_NAME=sereno-worker TEMPORAL_BUILD_ID="$build" \
     "$bin/worker" >"$work/worker-$build.log" 2>&1 &

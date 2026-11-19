@@ -27,7 +27,8 @@ setup() {
 promoted() { [ "$(jq -r .status "$1" 2>/dev/null)" = PROMOTED ]; }
 case "$1" in
   "sereno-deploy canary api "*) if promoted "$CANARY_RESULT"; then fake-invocation 0 "$CANARY_RESULT"; else fake-invocation 1 "$CANARY_RESULT"; fi ;;
-  "sereno-deploy rollback api" | "sereno-worker-rollout rollback") fake-invocation "${ROLLBACK_EXIT:-0}" ;;
+  "sereno-deploy rollback api") fake-invocation "${ROLLBACK_EXIT:-0}" ;;
+  "sereno-worker-rollout rollback") fake-invocation "${ROLLBACK_EXIT:-0}" "${ROLLBACK_RESULT:-/dev/null}" ;;
   "sereno-worker-rollout free-slot")
     if [ -n "$FREE_SLOT" ]; then echo "$FREE_SLOT" >"$BATS_TEST_TMPDIR/slot.out"; fake-invocation 0 "$BATS_TEST_TMPDIR/slot.out"
     else fake-invocation 1 /dev/null "sereno-worker-rollout: no slot is free"; fi ;;
@@ -162,23 +163,31 @@ outcome() { jq -r --arg step "$1" '.[$step]' <<<"$output"; }
   grep -qF "Deploy of worker \`$GITHUB_SHA\` to prod: **PROMOTED**" "$BATS_TEST_TMPDIR/comment.md"
 }
 
-@test "worker: the gate reads unverified-figures only; the rollout judges the worker's own rule by build" {
+@test "worker: the gate needs unverified-figures and api-down; the rollout judges the worker's own rule by build" {
   context success
   cat >"$fakes/curl" <<EOF
 #!/usr/bin/env bash
 cat "$fixtures/rules-worker-v1-firing.json"
 EOF
   chmod +x "$fakes/curl"
-
   job worker
-
   [ "$(outcome gate)" = success ]
+
+  cat >"$fakes/curl" <<EOF
+#!/usr/bin/env bash
+cat "$fixtures/rules-firing.json"
+EOF
+  : >"$COMMANDS"
+  job worker
+  [ "$(outcome gate)" = failure ] && [ "$(outcome slot)" = skipped ]
+  [ ! -s "$COMMANDS" ]
 }
 
-@test "worker: a rolled-back rollout is not recorded, retires nothing and needs no one" {
+@test "worker: a rolled-back rollout that stranded no workflow is not recorded, retires nothing and needs no one" {
   context success
   grafana_ok
-  export ROLLOUT_RESULT="$fixtures/rollout-rolled-back.json"
+  export ROLLOUT_RESULT="$BATS_TEST_TMPDIR/rolled-back.json"
+  jq -c '.stranded = 0' "$fixtures/rollout-rolled-back.json" >"$ROLLOUT_RESULT"
 
   job worker
 
@@ -188,6 +197,18 @@ EOF
   [ "$(grep -c 'sereno-worker-rollout rollback' "$COMMANDS")" -eq 0 ]
   grep -qF 'failed at **rollout** (rollout: ROLLED_BACK)' "$BATS_TEST_TMPDIR/comment.md"
   jq -e '.needs_person == false' "$RUNNER_TEMP/outcome.json"
+}
+
+@test "worker: a rolled-back rollout that left workflows pinned to it needs a person, who learns how many" {
+  context success
+  grafana_ok
+  export ROLLOUT_RESULT="$fixtures/rollout-rolled-back.json"
+
+  job worker
+
+  jq -e '.needs_person == true and .stranded == 2' "$RUNNER_TEMP/outcome.json"
+  grep -qF '2 workflows started on this build stay pinned to it without a worker' "$BATS_TEST_TMPDIR/comment.md"
+  grep -qF 'infra/README.md, "Stranded workflows"' "$BATS_TEST_TMPDIR/comment.md"
 }
 
 @test "worker: no free slot installs nothing and names the stage" {
@@ -206,14 +227,16 @@ EOF
   context success
   grafana_ok
   printf 'cut short' >"$BATS_TEST_TMPDIR/cut.out"
-  export ROLLOUT_RESULT="$BATS_TEST_TMPDIR/cut.out"
+  echo '{"status":"ROLLED_BACK","build_id":"x","slot":"b","finished_by":"rollback","stranded":0}' >"$BATS_TEST_TMPDIR/finished.json"
+  export ROLLOUT_RESULT="$BATS_TEST_TMPDIR/cut.out" ROLLBACK_RESULT="$BATS_TEST_TMPDIR/finished.json"
 
   job worker
   [ "$(outcome rollback)" = success ]
   grep -qx 'sereno-worker-rollout rollback' "$COMMANDS"
-  jq -e '.failed_stage == "rollout" and .needs_person == false' "$RUNNER_TEMP/outcome.json"
+  # The rollback's own result is the rollout's.
+  jq -e '.failed_stage == "rollout" and .status == "ROLLED_BACK" and .stranded == 0 and .needs_person == false' "$RUNNER_TEMP/outcome.json"
 
-  export ROLLBACK_EXIT=1
+  export ROLLBACK_EXIT=1 ROLLBACK_RESULT=/dev/null
   : >"$COMMANDS"
   job worker
   [ "$(outcome rollback)" = failure ]
@@ -222,7 +245,7 @@ EOF
 }
 
 @test "alert: the worker's issue names the status, the commit and the run" {
-  jq -n '{needs: {worker: {outputs: {status: "ROLLBACK_FAILED"}}}, github: {token: "ghs_test", server_url: "https://github.com", repository: "DavidZapataOh/sereno-web", run_id: "7"}}' \
+  jq -n '{needs: {worker: {outputs: {status: "ROLLBACK_FAILED", stranded: ""}}}, github: {token: "ghs_test", server_url: "https://github.com", repository: "DavidZapataOh/sereno-web", run_id: "7"}}' \
     >"$BATS_TEST_TMPDIR/context.json"
 
   job alert-worker
@@ -230,6 +253,16 @@ EOF
   grep -qx 'Prod worker deploy of 0123456 needs a person' "$BATS_TEST_TMPDIR/issue"
   grep -qF "ended ROLLBACK_FAILED" "$BATS_TEST_TMPDIR/issue"
   grep -qF "sereno-worker-rollout rollback" "$BATS_TEST_TMPDIR/issue"
+}
+
+@test "alert: the worker's issue names the stranded workflows and the reset runbook" {
+  for stranded in 3 unknown; do
+    jq -n --arg stranded "$stranded" '{needs: {worker: {outputs: {status: "ROLLED_BACK", stranded: $stranded}}}, github: {token: "ghs_test", server_url: "https://github.com", repository: "DavidZapataOh/sereno-web", run_id: "7"}}' \
+      >"$BATS_TEST_TMPDIR/context.json"
+    job alert-worker
+    grep -qF "Workflows pinned to it without a worker: $stranded." "$BATS_TEST_TMPDIR/issue"
+    grep -qF 'infra/README.md, "Stranded workflows"' "$BATS_TEST_TMPDIR/issue"
+  done
 }
 
 @test "changes: ships what changed since the deployed commit, skips a stale re-run, and says why" {
@@ -288,7 +321,9 @@ yaml() { ruby -ryaml -e "w = YAML.load_file(ARGV[0]); puts($1)" "${2:-$workflow}
   steps="$(yaml 'w["jobs"]["worker"]["steps"].sum { |s| s["timeout-minutes"] || 0 }')"
   [ "$(yaml 'w["jobs"]["worker"]["timeout-minutes"]')" -ge $((steps + 5)) ]
   # The rollout's Run Command (20 minutes) ends before its step does, so the step after always gets its turn.
-  [ "$(yaml 'w["jobs"]["worker"]["steps"].find { |s| s["id"] == "rollout" }["timeout-minutes"]')" -ge 25 ]
+  [ "$(yaml 'w["jobs"]["worker"]["steps"].find { |s| s["id"] == "rollout" }["timeout-minutes"]')" -ge 35 ]
+  [[ "$(yaml 'w["jobs"]["worker"]["steps"].find { |s| s["id"] == "rollout" }["run"]')" == *' 1800 '* ]]
+  [ "$(yaml 'w["jobs"]["replay-worker"]["runs-on"]')" = ubuntu-24.04 ]
   [ "$(yaml 'w["concurrency"]["group"]')" = deploy-prod ] && [ "$(yaml 'w["concurrency"]["cancel-in-progress"]')" = false ]
 }
 

@@ -552,7 +552,7 @@ ok_until() {
   run outcome "$(jq -c '.status = "PROMOTED"' "$fixtures/canary-promoted.json")" "${stages[@]}" rollout=success record=success retire=failure rollback=skipped
   jq -e '.failed_stage == "retire" and .status == "PROMOTED" and .needs_person == false' <<<"$output"
 
-  run outcome '{"status":"ROLLED_BACK"}' "${stages[@]}" rollout=failure record=skipped retire=skipped rollback=success
+  run outcome '{"status":"ROLLED_BACK","stranded":0}' "${stages[@]}" rollout=failure record=skipped retire=skipped rollback=success
   jq -e '.failed_stage == "rollout" and .status == "ROLLED_BACK" and .needs_person == false' <<<"$output"
 
   run outcome '{"status":"ROLLBACK_FAILED"}' "${stages[@]}" rollout=failure record=skipped retire=skipped rollback=success
@@ -564,6 +564,27 @@ ok_until() {
 
   run outcome "" checkout=success release=success credentials=success gate=success slot=failure install=skipped rollout=skipped record=skipped retire=skipped rollback=skipped
   jq -e '.failed_stage == "slot" and .needs_person == false' <<<"$output"
+}
+
+@test "outcome: a rolled-back rollout needs a person while workflows stay pinned to it, or may" {
+  stages=(checkout=success release=success credentials=success gate=success slot=success install=success rollout=failure record=skipped retire=skipped)
+  run outcome '{"status":"ROLLED_BACK","stranded":2}' "${stages[@]}" rollback=success
+  jq -e '.needs_person == true and .stranded == 2' <<<"$output"
+
+  run outcome '{"status":"ROLLED_BACK","stranded":null}' "${stages[@]}" rollback=success
+  jq -e '.needs_person == true and has("stranded") and .stranded == null' <<<"$output"
+
+  run outcome '{"status":"ROLLED_BACK","stranded":0}' "${stages[@]}" rollback=success
+  jq -e '.needs_person == false and .stranded == 0' <<<"$output"
+
+  # The rollback step's own result, after the rollout was cut short, counts the same way.
+  printf '%s\n' 'cut sho' '{"status":"ROLLED_BACK","finished_by":"rollback","stranded":1}' >"$BATS_TEST_TMPDIR/rollout.json"
+  run "$deploy/deploy-outcome.sh" "$BATS_TEST_TMPDIR/rollout.json" "${stages[@]}" rollback=success
+  jq -e '.needs_person == true and .stranded == 1 and .status == "ROLLED_BACK"' <<<"$output"
+
+  # The API's canary has no such count.
+  run outcome "$(jq -c . "$fixtures/canary-rolled-back.json")" $(ok_until canary) rollback=skipped
+  jq -e 'has("stranded") | not' <<<"$output"
 }
 
 @test "outcome: refuses unknown stages or outcomes" {

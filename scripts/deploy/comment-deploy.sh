@@ -2,7 +2,8 @@
 # Comments a prod deploy's outcome on the pull request merged as $GITHUB_SHA, if any: the service, its version
 # ($VERSION, else the commit), the status or the stage that failed, the run, and the result of the stage that
 # put it in service (<result.json>, the canary's or the rollout's, named <result-name>). Reads GH_TOKEN,
-# GITHUB_REPOSITORY, GITHUB_SHA and RUN_URL. Exits 2 on bad arguments.
+# GITHUB_REPOSITORY, GITHUB_SHA and RUN_URL. A rollout that left workflows pinned to its build (stranded in the
+# outcome) says how many, and where the runbook is. Exits 2 on bad arguments.
 # Usage: comment-deploy.sh <service> <result-name> <result.json> <outcome.json>
 set -euo pipefail
 
@@ -24,6 +25,10 @@ trap 'rm -f "$body"' EXIT
     echo "Deploy of $service \`${VERSION:-$GITHUB_SHA}\` to prod: **${status}** ([run]($RUN_URL))."
   else
     echo "Deploy of $service \`${VERSION:-$GITHUB_SHA}\` to prod failed at **${stage}**${status:+ ($name: $status)} ([run]($RUN_URL))."
+  fi
+  if jq -e 'has("stranded") and .stranded != 0' "$outcome" >/dev/null; then
+    echo
+    echo "$(jq -r '.stranded // "An unknown number of"' "$outcome") workflows started on this build stay pinned to it without a worker: reset them onto the current version (infra/README.md, \"Stranded workflows\")."
   fi
   if jq -e .needs_person "$outcome" >/dev/null; then
     echo

@@ -5,10 +5,12 @@
 # stages, in the order given: the API's checkout, release, credentials, gate, install, migrate, canary and
 # record (the deployed commit); the worker's checkout, release, credentials, gate, slot, install, rollout,
 # record and retire; and of the rollback step that finishes a canary or rollout cut short.
-# Prints {"failed_stage", "status", "needs_person"}: failed_stage is the first stage that did not succeed (null
-# when none), status the result's (null without a result), and needs_person true when work may still go to a
-# release nobody vouches for: ROLLBACK_FAILED, a NO_RESULT whose rollback failed, or a canary or rollout cut
-# short that the rollback step did not finish.
+# The result is the file's last JSON line with a status: the rollback step appends its own result to a rollout
+# cut short. Prints {"failed_stage", "status", "needs_person"}, plus the rollout's "stranded" when it has one:
+# failed_stage is the first stage that did not succeed (null when none), status the result's (null without a
+# result), and needs_person true when work may still go to a release nobody vouches for: ROLLBACK_FAILED, a
+# NO_RESULT whose rollback failed, a canary or rollout cut short that the rollback step did not finish, or a
+# rolled-back rollout that left workflows pinned to its build (stranded above 0, or null: not counted).
 # Exits 2 on bad arguments.
 # Usage: deploy-outcome.sh <result.json> <stage>=<outcome>... rollback=<outcome>
 set -euo pipefail
@@ -32,6 +34,7 @@ jq -n --argjson stages "$stages" --argjson outcomes "$outcomes" --argjson result
   ([$stages[] | select($outcomes[.] != "success")] | first) as $failed
   | ($result.status // null) as $status
   | ($outcomes.canary // $outcomes.rollout // "skipped") as $in_service
+  | ($result | type == "object" and has("stranded")) as $counted
   | {
       failed_stage: $failed,
       status: $status,
@@ -39,5 +42,7 @@ jq -n --argjson stages "$stages" --argjson outcomes "$outcomes" --argjson result
         $status == "ROLLBACK_FAILED"
         or ($status == "NO_RESULT" and $result.rollback == "failed")
         or ($status == null and $in_service != "skipped" and $outcomes.rollback != "success")
+        or ($counted and ($result.stranded == null or $result.stranded > 0))
       )
-    }'
+    }
+  + (if $counted then {stranded: $result.stranded} else {} end)'

@@ -216,7 +216,7 @@ jobs:
   replay-worker:
     needs: changes
     if: needs.changes.outputs.worker == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: read
@@ -251,7 +251,7 @@ jobs:
     if: ${{ !cancelled() && needs.changes.outputs.worker == 'true' && needs.api.outputs.needs_person != 'true' }}
     runs-on: ubuntu-slim
     # Every step's own limit, the rollback's included, fits inside.
-    timeout-minutes: 85
+    timeout-minutes: 95
     permissions:
       contents: read
       id-token: write
@@ -259,6 +259,7 @@ jobs:
     outputs:
       needs_person: ${{ steps.outcome.outputs.needs_person }}
       status: ${{ steps.outcome.outputs.status }}
+      stranded: ${{ steps.outcome.outputs.stranded }}
     env:
       VERSION: ${{ needs.release-worker.outputs.version }}
       SHA256: ${{ needs.release-worker.outputs.sha256 }}
@@ -280,8 +281,8 @@ jobs:
         with:
           role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID_PROD }}:role/github-deploy
           aws-region: us-east-1
-      # worker-activity-failure-rate is judged per build by the rollout: a failing old build must not stop the
-      # release that fixes it.
+      # The binding rules, as for the API; worker-activity-failure-rate is judged per build by the rollout, so a
+      # failing old build never stops the release that fixes it.
       - name: Check the alerts
         id: gate
         timeout-minutes: 5
@@ -289,7 +290,7 @@ jobs:
           GRAFANA_URL: ${{ vars.GRAFANA_URL }}
           GRAFANA_READ_TOKEN: ${{ secrets.GRAFANA_ALERTING_READ_TOKEN }}
           SERENO_ENV: prod
-        run: scripts/deploy/assert-grafana-ok.sh unverified-figures
+        run: scripts/deploy/assert-grafana-ok.sh unverified-figures api-down
       - name: Find a free slot
         id: slot
         timeout-minutes: 5
@@ -304,20 +305,22 @@ jobs:
         env:
           SLOT: ${{ steps.slot.outputs.slot }}
         run: infra/scripts/ssm-run.sh "$(scripts/deploy/host-id.sh prod)" 900 "sereno-deploy worker $SLOT $VERSION $SHA256"
-      # The rollout's Run Command has 20 minutes; the step a little more, so the next step always gets its turn.
+      # The rollout's Run Command has 30 minutes (2 to register, 10 one-minute checks that may each wait about
+      # 35 s on Grafana, the switches and a rollback, each Temporal call at most 30 s); the step a little more, so
+      # the next step always gets its turn.
       - name: Roll out
         id: rollout
-        timeout-minutes: 25
+        timeout-minutes: 35
         env:
           SLOT: ${{ steps.slot.outputs.slot }}
         run: |
           code=0
-          SSM_POLL_SECONDS=15 infra/scripts/ssm-run.sh "$(scripts/deploy/host-id.sh prod)" 1200 \
+          SSM_POLL_SECONDS=15 infra/scripts/ssm-run.sh "$(scripts/deploy/host-id.sh prod)" 1800 \
             "sereno-worker-rollout $VERSION $SLOT" >"$RUNNER_TEMP/rollout.json" || code=$?
           jq . "$RUNNER_TEMP/rollout.json" || cat "$RUNNER_TEMP/rollout.json"
           exit "$code"
       # A rollout that ended without a result (its time ran out, or the run was cancelled) may have left the
-      # build ramping.
+      # build ramping. The rollback's own result, stranded workflows included, joins the rollout's file.
       - name: Finish a rollout cut short
         id: rollback
         if: always() && steps.rollout.outcome != 'skipped' && steps.rollout.outcome != 'success'
@@ -327,7 +330,9 @@ jobs:
             echo "The rollout gave its result; nothing to finish."
             exit 0
           fi
-          infra/scripts/ssm-run.sh "$(scripts/deploy/host-id.sh prod)" 600 "sereno-worker-rollout rollback"
+          # On a line of its own: the cut-short output may end mid-line.
+          echo >>"$RUNNER_TEMP/rollout.json"
+          infra/scripts/ssm-run.sh "$(scripts/deploy/host-id.sh prod)" 600 "sereno-worker-rollout rollback" >>"$RUNNER_TEMP/rollout.json"
       - name: Record the deployed commit
         id: record
         run: scripts/deploy/deployed-commit.sh set prod worker "$VERSION"
@@ -355,7 +360,8 @@ jobs:
           scripts/deploy/deploy-outcome.sh "$RUNNER_TEMP/rollout.json" checkout="$CHECKOUT" release="$RELEASE" \
             credentials="$CREDENTIALS" gate="$GATE" slot="$SLOT" install="$INSTALL" rollout="$ROLLOUT" \
             record="$RECORD" retire="$RETIRE" rollback="$ROLLBACK" >"$RUNNER_TEMP/outcome.json"
-          jq -r '"needs_person=\(.needs_person)", "status=\(.status // "")", "failed_stage=\(.failed_stage // "")"' \
+          jq -r '"needs_person=\(.needs_person)", "status=\(.status // "")", "failed_stage=\(.failed_stage // "")",
+            "stranded=\(if has("stranded") then (.stranded // "unknown") else "" end)"' \
             "$RUNNER_TEMP/outcome.json" >>"$GITHUB_OUTPUT"
       - name: Comment on the pull request
         if: always() && steps.outcome.outcome == 'success'
@@ -374,9 +380,14 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       STATUS: ${{ needs.worker.outputs.status }}
+      STRANDED: ${{ needs.worker.outputs.stranded }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
       - name: Open an issue
         run: |
-          gh issue create --repo "$GITHUB_REPOSITORY" --title "Prod worker deploy of ${GITHUB_SHA:0:7} needs a person" \
-            --body "The rollout of worker \`$GITHUB_SHA\` in prod ended ${STATUS:-without a result} and its ramp may still send it new workflows. On the host, run \`sereno-worker-rollout rollback\` (infra/README.md). Run: $RUN_URL"
+          if [ -n "$STRANDED" ] && [ "$STATUS" = ROLLED_BACK ]; then
+            body="The rollout of worker \`$GITHUB_SHA\` in prod was rolled back. Workflows pinned to it without a worker: $STRANDED. Reset them onto the current version (infra/README.md, \"Stranded workflows\"). Run: $RUN_URL"
+          else
+            body="The rollout of worker \`$GITHUB_SHA\` in prod ended ${STATUS:-without a result} and its ramp may still send it new workflows. On the host, run \`sereno-worker-rollout rollback\`; workflows pinned to it without a worker: ${STRANDED:-unknown} (infra/README.md, \"Stranded workflows\"). Run: $RUN_URL"
+          fi
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "Prod worker deploy of ${GITHUB_SHA:0:7} needs a person" --body "$body"

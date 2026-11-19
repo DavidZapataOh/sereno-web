@@ -94,11 +94,21 @@ pub async fn connect(
 /// # Errors
 /// A secret or the key file cannot be read or parsed, or the connection fails.
 pub async fn connect_from_config(config: &WorkerConfig) -> Result<Client, BoxError> {
-    let secrets = aws_sdk_secretsmanager::Client::new(&aws_config::load_from_env().await);
+    // AWS is configured only when a secret is read: a drill against the dev server needs no credentials.
+    let needs_secrets = matches!(config.codec_key, CodecKeySource::Secret(_))
+        || !config.api_key_secret_id.is_empty();
+    let secrets = if needs_secrets {
+        Some(aws_sdk_secretsmanager::Client::new(
+            &aws_config::load_from_env().await,
+        ))
+    } else {
+        None
+    };
+    let secrets = || secrets.as_ref().ok_or("no Secrets Manager client");
     let codec = match &config.codec_key {
         // The secret id names the key, so a payload sealed under another secret is rejected.
         CodecKeySource::Secret(id) => AesGcmCodec::new(
-            parse_codec_key(&load_secret(&secrets, id).await?)?,
+            parse_codec_key(&load_secret(secrets()?, id).await?)?,
             id.clone(),
         ),
         CodecKeySource::File(path) => {
@@ -110,7 +120,7 @@ pub async fn connect_from_config(config: &WorkerConfig) -> Result<Client, BoxErr
     let api_key = if config.api_key_secret_id.is_empty() {
         None
     } else {
-        Some(load_secret(&secrets, &config.api_key_secret_id).await?)
+        Some(load_secret(secrets()?, &config.api_key_secret_id).await?)
     };
     connect(
         &config.address,
