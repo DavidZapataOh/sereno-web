@@ -1,22 +1,33 @@
 name: lighthouse
 
-on: deployment_status
+# Lighthouse CI against one deployment, with the code of the commit it was built from. production-checks.yml
+# calls it for every Vercel deployment once it is ready.
+on:
+  workflow_call:
+    inputs:
+      url:
+        description: The deployment's URL
+        required: true
+        type: string
+      ref:
+        description: The commit the deployment was built from
+        required: true
+        type: string
+    secrets:
+      VERCEL_AUTOMATION_BYPASS_SECRET:
+        required: false
 
 permissions:
   contents: read
 
 jobs:
   lighthouse:
-    if: github.event.deployment_status.state == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    concurrency:
-      group: lighthouse-${{ github.event.deployment.ref }}
-      cancel-in-progress: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.deployment.sha }}
+          ref: ${{ inputs.ref }}
           persist-credentials: false
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -26,9 +37,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Run Lighthouse CI
         env:
-          TARGET_URL: ${{ github.event.deployment_status.target_url }}
+          TARGET_URL: ${{ inputs.url }}
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
-          LHCI_BUILD_CONTEXT__CURRENT_HASH: ${{ github.event.deployment.sha }}
+          LHCI_BUILD_CONTEXT__CURRENT_HASH: ${{ inputs.ref }}
         run: >-
           pnpm --filter benchmark exec lhci autorun
           --config="$GITHUB_WORKSPACE/apps/web/lighthouserc.json"

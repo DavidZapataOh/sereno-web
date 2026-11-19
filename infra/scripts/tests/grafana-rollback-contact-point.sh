@@ -108,7 +108,7 @@ check "uid and name are the contract name" stored '.uid == "github-web-rollback"
 check "posts to sereno-web's dispatches" stored '.settings.url == "https://api.github.com/repos/DavidZapataOh/sereno-web/dispatches" and .settings.httpMethod == "POST"'
 # shellcheck disable=SC2016 # jq variables, not shell ones
 check "the token is a bearer credential, without its newline" stored --arg t "$token" '.settings.authorization_scheme == "Bearer" and .settings.authorization_credentials == $t'
-check "the dispatch body" stored '.settings.payload.template == "{\"event_type\":\"web-slo-fast-burn\",\"client_payload\":{\"alert\":\"{{ .CommonLabels.alertname }}\"}}"'
+check "the dispatch body: the alert, when it fired and its link" stored '.settings.payload.template == "{{ coll.Dict \"event_type\" \"web-slo-fast-burn\" \"client_payload\" (coll.Dict \"alert\" .CommonLabels.alertname \"fired_at\" (index .Alerts.Firing 0).StartsAt \"url\" (index .Alerts.Firing 0).GeneratorURL) | data.ToJSON }}"'
 check "GitHub's REST headers" stored '.settings.headers == {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}'
 check "a resolve never dispatches" stored '.disableResolveMessage == true'
 check "the GitHub token is never printed" never_printed "$token"

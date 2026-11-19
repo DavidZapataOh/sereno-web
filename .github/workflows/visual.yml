@@ -1,5 +1,7 @@
 name: visual
 
+# The end-to-end suite (apps/web/e2e): records the baseline from one deployment, then compares another with it.
+# On demand, or from production-checks.yml for each production deployment, against what serves sereno.finance.
 on:
   workflow_dispatch:
     inputs:
@@ -12,6 +14,25 @@ on:
         required: false
         default: https://sereno.finance
         type: string
+  workflow_call:
+    inputs:
+      target_url:
+        description: URL of the deployment to compare against the baseline
+        required: true
+        type: string
+      baseline_url:
+        description: URL of the baseline deployment
+        required: false
+        default: https://sereno.finance
+        type: string
+      ref:
+        description: The commit whose tests run (the target deployment's); the default branch when empty
+        required: false
+        default: ""
+        type: string
+    secrets:
+      VERCEL_AUTOMATION_BYPASS_SECRET:
+        required: false
 
 permissions:
   contents: read
@@ -19,11 +40,15 @@ permissions:
 jobs:
   parity:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
       BASELINE_URL: ${{ inputs.baseline_url }}
       VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:

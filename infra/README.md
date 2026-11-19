@@ -70,12 +70,12 @@ Repository secrets:
 
 | Secret | Source |
 | --- | --- |
-| `VERCEL_API_TOKEN` | Vercel token scoped to the team |
+| `VERCEL_API_TOKEN` | Vercel token scoped to the team; `production-checks.yml` also reads deployments with it and `rollback-web.yml` rolls production back |
 | `TEMPORAL_CLOUD_API_KEY` | Temporal Cloud API key with the account Admin role |
 | `SENTRY_AUTH_TOKEN` | Sentry auth token |
 | `CLOUDFLARE_API_TOKEN` | Cloudflare token that edits DNS of `sereno.finance` only |
 | `GRAFANA_OTLP_TOKEN` | Grafana Cloud access policy token the staging Collector exports with |
-| `GRAFANA_ALERTING_READ_TOKEN` | Token of a Grafana service account that only reads alert rules; staging sessions put it in `grafana/tokens` (`alerting_read_token`) for the API canary, and `deploy-prod.yml` checks the prod rules with it before a release reaches the host |
+| `GRAFANA_ALERTING_READ_TOKEN` | Token of a Grafana service account that only reads alert rules; staging sessions put it in `grafana/tokens` (`alerting_read_token`) for the API canary, `deploy-prod.yml` checks the prod rules with it before a release reaches the host, and `rollback-web.yml` confirms the web's fast burn with it before rolling back |
 | `OTLP_BEARER_TOKEN_STAGING` | Bearer token of staging's traces endpoint; the same value as the Vercel preview's `OTEL_EXPORTER_OTLP_HEADERS` |
 | `GRAFANA_SM_ACCESS_TOKEN` | Synthetic Monitoring access token; staging sessions switch their API check with it |
 
@@ -221,7 +221,8 @@ A workflow whose side effects on the bad build must not run twice needs a person
 - prod follows `enabled` in `envs/prod/terraform.tfvars`: disabled, its SLOs exist without alert rules, `slo-extra` is paused and there is no probe; enabled, it is probed and pages.
 - staging's check exists disabled. `staging.yml` switches it on once the API answers and off before the destroy (`infra/scripts/synthetic-check.sh`), so the probes run only during sessions. Staging alerts always go to `founder-notify`.
 - Burn-rate alerts are Grafana SLO's own: fast burn (`severity=page`) fires on 14.4x the budget rate over 5 minutes and 1 hour, or 6x over 30 minutes and 6 hours; slow burn (`severity=notify`) on 3x over 2 and 24 hours, or 1x over 6 and 72 hours.
-- The web's fast burn in prod also sends the `repository_dispatch` event `web-slo-fast-burn` to `sereno-web`, and repeats it every 4 hours while it fires. It can fire on the 6x over 6 hours condition, long after a deploy, so the workflow that handles it must be idempotent and roll back only when a deploy happened inside the burn window (the last 6 hours); otherwise it only reports.
+- The web's fast burn in prod also sends the `repository_dispatch` event `web-slo-fast-burn` to `sereno-web` (`client_payload`: `alert`, `fired_at`, the first firing alert's start, and `url`, its rule), and repeats it every 4 hours while it fires. It can fire on the 6x over 6 hours condition, long after a deploy, so `rollback-web.yml`, which handles it, is idempotent: it confirms in Grafana that the burn fires, and rolls production back with Vercel's Instant Rollback only when the deployment it serves went live in the 6 hours before the burn started; otherwise, and while production is already rolled back, it only reports, on one open issue. A rollback pauses production deploys until a fixed deployment is promoted (the issue says how; `CONTRIBUTING.md`).
+- Drills never touch production. Time the rollback by running `rollback-web.yml` by hand on a drill project (a Vercel project with at least two production deployments) with `fired_at` set to when you start: `gh workflow run rollback-web.yml -f project=<drill project> -f fired_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"`; the run's summary gives the seconds. Time Grafana to GitHub with a test notification from a contact point like `github-web-rollback` whose event is `web-slo-drill` (Grafana's receivers test, `POST /api/alertmanager/grafana/config/api/v1/receivers/test`); `rollback-web.yml` only prints how long it took. The two together must stay within 300 s.
 - `github-web-rollback`, the contact point that asks `sereno-web` to roll back when the web's SLO burns fast in prod, holds a GitHub token, so a script creates it outside Terraform; run it before the first apply, and again to rotate the token. The token is a fine-grained PAT with `Contents: write` on `sereno-web` only:
 
   ```sh

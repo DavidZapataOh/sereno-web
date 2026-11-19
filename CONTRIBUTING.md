@@ -7,7 +7,7 @@ The rules in [AGENTS.md](AGENTS.md) apply to every change, whether it is written
 1. Branch from `main` with an English name (`feat/...`, `fix/...`, `chore/...`).
 2. Commit with Conventional Commits.
 3. Open a PR. CI must be green and the Vercel preview must be checked.
-4. Get explicit approval, then merge to `main`. Merging publishes sereno.finance.
+4. Get explicit approval, then merge to `main`. Merging publishes sereno.finance once the production deployment passes its Deployment Checks (below).
 
 ## Setup
 
@@ -55,7 +55,21 @@ BASE_URL=https://sereno.finance pnpm --filter web test:e2e --update-snapshots=al
 BASE_URL=<target url> pnpm --filter web test:e2e
 ```
 
-Without `BASE_URL` the tests start `pnpm start` on `http://localhost:3000`, so build first. For protected previews set `VERCEL_AUTOMATION_BYPASS_SECRET`. The `visual` workflow runs the same procedure on demand.
+Without `BASE_URL` the tests start `pnpm start` on `http://localhost:3000`, so build first. For protected previews set `VERCEL_AUTOMATION_BYPASS_SECRET`. The `visual` workflow runs the same procedure on demand, and on every production deployment as a Deployment Check.
+
+## Production releases of the web
+
+Vercel builds every push to `main`, but serves it on sereno.finance only once its Deployment Checks pass. `production-checks.yml` runs them when Vercel reports the deployment ready: Lighthouse CI and the visual parity suite against the deployment's own URL, from the commit it was built from, and sets the commit statuses `Vercel - sereno: lighthouse` and `Vercel - sereno: e2e`. Previews get Lighthouse only, as `Vercel - sereno: lighthouse (preview)`.
+
+Vercel has no API for the required checks, so set them once by hand: the project's **Settings → Build and Deployment → Deployment Checks → Add Checks**, provider **GitHub**, then select `Vercel - sereno: lighthouse` and `Vercel - sereno: e2e` (they are listed once each has run). Keep automatic aliasing for production on (**Settings → Environments → Production**). A deployment whose checks fail stays unpublished; **Force Promote** on its page publishes it anyway, for a deliberate visual change that the parity suite rejects.
+
+When the web's availability SLO burns fast in prod, `rollback-web.yml` rolls production back to the deployment before (infra/README.md, "Observability") and opens the issue "Web SLO fast burn in prod". A rollback turns off the auto-assignment of production domains, so later pushes build but do not go live. Once the fix is merged and its production deployment has passed its checks, promote it, which serves it and turns auto-assignment back on:
+
+```bash
+vercel promote <url of the fixed deployment> --scope <team>
+```
+
+or use **Manage** on the project's production deployment tile, then close the issue.
 
 ## Comparing against other products
 

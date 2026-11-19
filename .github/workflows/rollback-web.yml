@@ -1,0 +1,119 @@
+name: rollback-web
+
+# When the web's availability SLO burns fast in prod, Grafana's contact point github-web-rollback sends the
+# repository_dispatch event web-slo-fast-burn (client_payload: alert, fired_at, url) and repeats it every 4 hours
+# while the alert fires (infra/README.md, "Observability"). scripts/deploy/rollback-web.sh first confirms the burn
+# in Grafana, then rolls production back with Vercel's Instant Rollback only when the deployment it serves went
+# live inside the burn window; otherwise, and on every repeat, it changes nothing. One open issue says what
+# happened, and each repeat comments on it.
+# A rollback turns off Vercel's auto-assignment of production domains: pushes to main still build but no longer
+# go live until a person promotes a fixed deployment (`vercel promote`), as the issue explains.
+# Drills never touch production: workflow_dispatch rolls back a drill project, and the event web-slo-drill, sent
+# by a test contact point, only times Grafana to GitHub.
+on:
+  repository_dispatch:
+    types: [web-slo-fast-burn, web-slo-drill]
+  workflow_dispatch:
+    inputs:
+      project:
+        description: Vercel drill project (id or name) to roll back; production's is refused
+        required: true
+        type: string
+      fired_at:
+        description: When the drill's alert fired (RFC 3339), to time the rollback from it
+        required: false
+        type: string
+
+# One at a time and never cancelled: a repeat waits for the rollback before it and then finds it done.
+concurrency:
+  group: rollback-web
+  cancel-in-progress: false
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  rollback:
+    if: github.event.action != 'web-slo-drill'
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # Opens the issue, or comments on the open one.
+      issues: write
+    env:
+      DRILL_PROJECT: ${{ inputs.project }}
+      FIRED_AT: ${{ github.event.client_payload.fired_at }}${{ inputs.fired_at }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/deploy
+      # Grafana first, then Vercel; the rollback's own wait on Vercel is at most 3 minutes.
+      - name: Roll back
+        id: rollback
+        timeout-minutes: 5
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_API_TOKEN }}
+          VERCEL_TEAM_ID: ${{ vars.VERCEL_TEAM_ID }}
+          VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+          GRAFANA_URL: ${{ vars.GRAFANA_URL }}
+          GRAFANA_READ_TOKEN: ${{ secrets.GRAFANA_ALERTING_READ_TOKEN }}
+        run: |
+          if [ -n "$DRILL_PROJECT" ]; then set -- drill "$DRILL_PROJECT"; else set -- prod "$VERCEL_PROJECT_ID"; fi
+          code=0
+          scripts/deploy/rollback-web.sh "$@" >"$RUNNER_TEMP/rollback.json" || code=$?
+          jq . "$RUNNER_TEMP/rollback.json" || cat "$RUNNER_TEMP/rollback.json"
+          exit "$code"
+      - name: Report
+        if: always() && steps.checkout.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ALERT_URL: ${{ github.event.client_payload.url }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          touch "$RUNNER_TEMP/rollback.json"
+          result() { jq -r "$1 // empty" "$RUNNER_TEMP/rollback.json" 2>/dev/null || true; }
+          status="$(result .status)" reason="$(result .reason)"
+          if [ -n "$DRILL_PROJECT" ]; then
+            line="Drill on $DRILL_PROJECT: ${status:-no result}${reason:+ ($reason)}"
+            since="$(result .seconds_since_fired)"
+            [ "$status" != ROLLED_BACK ] || [ -z "$since" ] || line+=", done $since s after the alert fired"
+            echo "$line" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          case "$status" in
+            ROLLED_BACK) scripts/deploy/rollback-issue.sh "$ALERT_URL" "$FIRED_AT" "$(result .to.id)" "$(result .from.id)" >"$RUNNER_TEMP/body.md" ;;
+            NOT_ROLLED_BACK) echo "The web's availability SLO is burning fast in prod. Production was not rolled back: $reason." >"$RUNNER_TEMP/body.md" ;;
+            FAILED) echo "The web's availability SLO is burning fast in prod and rolling production back failed: $reason. Roll back by hand: the project's **Instant Rollback** on its production deployment tile, or \`vercel rollback <deployment> --scope <team>\`." >"$RUNNER_TEMP/body.md" ;;
+            *) echo "The web's availability SLO is burning fast in prod and the rollback ended without a result. Check which deployment serves production." >"$RUNNER_TEMP/body.md" ;;
+          esac
+          printf '\nRun: %s\n' "$RUN_URL" >>"$RUNNER_TEMP/body.md"
+          cat "$RUNNER_TEMP/body.md" >>"$GITHUB_STEP_SUMMARY"
+          title="Web SLO fast burn in prod"
+          number="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number,title \
+            --jq "map(select(.title == \"$title\")) | first | .number // empty")"
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/body.md"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body-file "$RUNNER_TEMP/body.md"
+          fi
+
+  # Times the alert's path from Grafana to a running job; it changes nothing.
+  drill-latency:
+    if: github.event.action == 'web-slo-drill'
+    runs-on: ubuntu-slim
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Time Grafana to GitHub
+        env:
+          FIRED_AT: ${{ github.event.client_payload.fired_at }}
+        run: |
+          received="$(date -u +%s)"
+          fired="$(date -u -d "$FIRED_AT" +%s)" || { echo "::error::The payload has no fired_at."; exit 1; }
+          echo "Grafana to GitHub: $((received - fired)) s (fired $FIRED_AT)" | tee -a "$GITHUB_STEP_SUMMARY"

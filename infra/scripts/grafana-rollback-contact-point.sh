@@ -22,7 +22,9 @@ umask 077
 printf 'Authorization: Bearer %s\n' "$GRAFANA_AUTH" >"$work/header"
 
 # https://docs.github.com/en/rest/repos/repos#create-a-repository-dispatch-event. Resolved alerts send
-# nothing: a resolve must not ask for another rollback.
+# nothing: a resolve must not ask for another rollback. The payload carries the alert's name, when its first
+# firing alert started (fired_at, RFC 3339) and that alert's rule (url), built with Grafana's JSON template
+# functions (https://grafana.com/docs/grafana/latest/alerting/configure-notifications/manage-contact-points/integrations/webhook-notifier/).
 if ! jq -Rse --arg uid "$uid" '
   rtrimstr("\n") as $token
   | if ($token | test("^[A-Za-z0-9_]+$")) then . else error("not a GitHub token") end
@@ -37,7 +39,7 @@ if ! jq -Rse --arg uid "$uid" '
         authorization_scheme: "Bearer",
         authorization_credentials: $token,
         headers: { Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" },
-        payload: { template: "{\"event_type\":\"web-slo-fast-burn\",\"client_payload\":{\"alert\":\"{{ .CommonLabels.alertname }}\"}}" }
+        payload: { template: "{{ coll.Dict \"event_type\" \"web-slo-fast-burn\" \"client_payload\" (coll.Dict \"alert\" .CommonLabels.alertname \"fired_at\" (index .Alerts.Firing 0).StartsAt \"url\" (index .Alerts.Firing 0).GeneratorURL) | data.ToJSON }}" }
       }
     }' >"$work/body.json" 2>/dev/null; then
   echo "stdin holds no GitHub token" >&2
