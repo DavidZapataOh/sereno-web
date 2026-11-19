@@ -2,7 +2,7 @@
 # instant PromQL query (A) against a threshold (B). Missing data is OK: staging is down between sessions and a
 # dormant environment sends nothing.
 locals {
-  probe_target = "https://${var.api_domain}/healthz"
+  probe_target = "https://${var.api_domain}/readyz"
 
   extra_rules = {
     # Zero tolerance: an unverified figure has no error budget, so it is a rule and not an SLO.

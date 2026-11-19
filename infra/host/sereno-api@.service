@@ -10,6 +10,8 @@ ConditionPathExists=/opt/sereno/api/current/api
 ExecStart=/opt/sereno/api/current/api
 Environment=PORT=%i DATABASE_USER=app_api
 EnvironmentFile=/etc/sereno/env
+# Only a rollback drill writes it (FAULT_5XX_RATIO); release builds ignore the variable.
+EnvironmentFile=-/etc/sereno/drill.env
 DynamicUser=yes
 ProtectSystem=strict
 NoNewPrivileges=yes

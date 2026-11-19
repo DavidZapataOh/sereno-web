@@ -4,17 +4,37 @@ use api::{
     AppState,
     user_hash_key::{self, SharedUserHasher},
 };
+use sqlx::postgres::PgPoolOptions;
 use telemetry::{TelemetryConfig, TelemetryGuard};
 use tokio::{net::TcpListener, signal};
 
 const DEFAULT_PORT: u16 = 8080;
+/// Per process; two run during a deploy, well under a `db.t4g.micro`'s limit.
+const DB_CONNECTIONS: u32 = 10;
 
 #[tokio::main]
 async fn main() -> ExitCode {
     // Declared first so it is dropped last, after the server has drained.
     let _telemetry = start_telemetry();
-    let state = AppState::default();
+    let pool = match store::pool_from_env(PgPoolOptions::new().max_connections(DB_CONNECTIONS)) {
+        Ok(pool) => pool,
+        Err(error) => {
+            eprintln!("database: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let state = AppState::new(pool);
     load_user_hash_key(&state.user_hasher);
+    let app = api::router(state);
+    #[cfg(feature = "fault-injection")]
+    let app = match api::fault::layer_from_env() {
+        Ok(Some(fault)) => app.layer(fault),
+        Ok(None) => app,
+        Err(error) => {
+            eprintln!("{error}");
+            return ExitCode::FAILURE;
+        }
+    };
 
     let port = match port_from_env() {
         Ok(port) => port,
@@ -32,7 +52,7 @@ async fn main() -> ExitCode {
         }
     };
 
-    if let Err(error) = axum::serve(listener, api::router(state))
+    if let Err(error) = axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
         .await
     {

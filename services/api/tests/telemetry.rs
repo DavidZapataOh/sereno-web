@@ -11,6 +11,7 @@ use axum::{
     http::{Request, StatusCode},
 };
 use opentelemetry::Value;
+use sqlx::postgres::PgPoolOptions;
 use telemetry::{Environment, TelemetryConfig};
 use tower::ServiceExt as _;
 
@@ -28,7 +29,10 @@ fn config() -> TelemetryConfig {
 #[tokio::test]
 async fn healthz_is_traced_with_route_template() {
     let t = telemetry::init_for_test(config());
-    let response = router(AppState::default())
+    let pool = PgPoolOptions::new().connect_lazy_with(
+        store::connect_options("postgres://sereno@127.0.0.1:1/sereno").expect("valid url"),
+    );
+    let response = router(AppState::new(pool))
         .oneshot(
             Request::get("/healthz")
                 .body(Body::empty())
@@ -67,7 +71,8 @@ async fn healthz_is_traced_with_route_template() {
 }
 
 /// The API starts and serves when the telemetry settings are missing: it says
-/// so once on stderr and runs without telemetry.
+/// so once on stderr and runs without telemetry. Its database refuses every
+/// connection, which `/healthz` never needs.
 #[test]
 fn api_serves_without_telemetry_config() {
     let port = TcpListener::bind("127.0.0.1:0")
@@ -76,6 +81,7 @@ fn api_serves_without_telemetry_config() {
         .port();
     let mut api = Command::new(env!("CARGO_BIN_EXE_api"))
         .env("PORT", port.to_string())
+        .env("DATABASE_URL", "postgres://sereno@127.0.0.1:1/sereno")
         .env_remove("SERENO_ENV")
         .env_remove("OTEL_EXPORTER_OTLP_ENDPOINT")
         .env_remove("TELEMETRY_USER_HASH_KEY_SECRET_ID")

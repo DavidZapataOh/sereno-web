@@ -202,7 +202,7 @@ jobs:
         env: &synthetic-env
           GRAFANA_SM_URL: ${{ vars.GRAFANA_SM_URL }}
           GRAFANA_SM_ACCESS_TOKEN: ${{ secrets.GRAFANA_SM_ACCESS_TOKEN }}
-        run: infra/scripts/synthetic-check.sh enable api-readyz https://api.staging.sereno.finance/healthz || echo "::warning::staging's synthetic check is off this session; api-down cannot fire for staging."
+        run: infra/scripts/synthetic-check.sh enable api-readyz https://api.staging.sereno.finance/readyz || echo "::warning::staging's synthetic check is off this session; api-down cannot fire for staging."
       # otelcol-secrets retries for half an hour after boot, then waits; reading the secrets again now
       # starts the Collector. Telemetry never holds the session back.
       - name: Start the Collector
@@ -296,7 +296,7 @@ jobs:
       - name: Stop probing the API
         if: steps.confirm.outputs.expired != 'false'
         env: *synthetic-env
-        run: infra/scripts/synthetic-check.sh disable api-readyz https://api.staging.sereno.finance/healthz || echo "::warning::staging's synthetic check is still on; switch it off in Grafana (Testing & synthetics) or it reports staging down."
+        run: infra/scripts/synthetic-check.sh disable api-readyz https://api.staging.sereno.finance/readyz || echo "::warning::staging's synthetic check is still on; switch it off in Grafana (Testing & synthetics) or it reports staging down."
       # The destroy deletes the secret that holds the workers' key ids, so the keys go first. Neither a
       # failure nor a stall holds staging up: a key left behind expires on its own within 75 days (ADR 0005).
       - name: Revoke the workers' Temporal API keys

@@ -141,7 +141,7 @@ run "six_slos_with_launch_objectives" {
       for r in grafana_rule_group.this["slo-extra"].rule : r.name => jsondecode(r.data[0].model).expr
       } == {
       "unverified-figures"           = "sum(increase(unverified_figure_sent_total{deployment_environment_name=\"prod\"}[5m]))"
-      "api-down"                     = "max(probe_success{job=\"api-readyz\",instance=\"https://api.sereno.finance/healthz\"})"
+      "api-down"                     = "max(probe_success{job=\"api-readyz\",instance=\"https://api.sereno.finance/readyz\"})"
       "worker-activity-failure-rate" = "sum by (service_version) (rate(temporal_activity_execution_failed_total{deployment_environment_name=\"prod\",job=\"worker\"}[10m])) / sum by (service_version) (rate(temporal_activity_execution_latency_seconds_count{deployment_environment_name=\"prod\",job=\"worker\"}[10m]))"
       "first-number-p50"             = "histogram_quantile(0.5, sum by (le) (rate(first_number_latency_seconds_bucket{deployment_environment_name=\"prod\"}[1h])))"
     }
@@ -177,11 +177,11 @@ run "synthetic_probe_within_free_quota" {
       grafana_synthetic_monitoring_check.api_readyz[0].frequency == 120000
       && grafana_synthetic_monitoring_check.api_readyz[0].probes == toset([11, 22])
       && grafana_synthetic_monitoring_check.api_readyz[0].job == "api-readyz"
-      && grafana_synthetic_monitoring_check.api_readyz[0].target == "https://api.sereno.finance/healthz"
+      && grafana_synthetic_monitoring_check.api_readyz[0].target == "https://api.sereno.finance/readyz"
       && grafana_synthetic_monitoring_check.api_readyz[0].enabled == true
       && one(one(grafana_synthetic_monitoring_check.api_readyz[0].settings).http).method == "GET"
     )
-    error_message = "A live environment probes GET /healthz every 2 minutes from two probes."
+    error_message = "A live environment probes GET /readyz every 2 minutes from two probes."
   }
 }
 
@@ -207,7 +207,7 @@ run "staging_check_waits_for_sessions" {
   assert {
     condition = (
       grafana_synthetic_monitoring_check.api_readyz[0].enabled == false
-      && grafana_synthetic_monitoring_check.api_readyz[0].target == "https://api.staging.sereno.finance/healthz"
+      && grafana_synthetic_monitoring_check.api_readyz[0].target == "https://api.staging.sereno.finance/readyz"
     )
     error_message = "Staging's check exists disabled; the staging workflow switches it on and off."
   }
@@ -294,7 +294,7 @@ run "dashboards_per_environment" {
           v.name == "env" ? v.type == "constant" && v.query == "prod" && v.hide == 2 :
           v.name == "datasource" ? v.type == "datasource" && v.current.value == "grafanacloud-prom" && v.regex == "/^grafanacloud-example-prom$/" && v.hide == 2 :
           v.name == "usage" ? v.type == "datasource" && v.current.value == "grafanacloud-usage" && v.regex == "/^grafanacloud-example-usage$/" && v.hide == 2 :
-          v.name == "probe_target" ? v.type == "constant" && v.query == "https://api.sereno.finance/healthz" :
+          v.name == "probe_target" ? v.type == "constant" && v.query == "https://api.sereno.finance/readyz" :
           v.name == "slo"
         )
       ]

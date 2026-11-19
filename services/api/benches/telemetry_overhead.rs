@@ -16,6 +16,7 @@ use api::{AppState, router};
 use axum::{Router, body::Body, http::Request};
 use criterion::{Criterion, criterion_group, criterion_main};
 use http_body_util::BodyExt as _;
+use sqlx::postgres::PgPoolOptions;
 use telemetry::{Environment, TelemetryConfig};
 use tokio::{net::TcpListener, runtime::Runtime};
 use tower::ServiceExt as _;
@@ -51,7 +52,14 @@ fn healthz_over_tcp(stream: &mut TcpStream, buffer: &mut [u8]) {
 
 fn telemetry_overhead(c: &mut Criterion) {
     let runtime = Runtime::new().expect("tokio runtime");
-    let router = router(AppState::default());
+    // `/healthz` never touches the database, so the pool never connects.
+    let pool = {
+        let _runtime = runtime.enter();
+        PgPoolOptions::new().connect_lazy_with(
+            store::connect_options("postgres://sereno@127.0.0.1:1/sereno").expect("valid url"),
+        )
+    };
+    let router = router(AppState::new(pool));
     let listener = runtime
         .block_on(TcpListener::bind("127.0.0.1:0"))
         .expect("bind loopback");

@@ -37,7 +37,9 @@ jobs:
           done
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo nextest run --workspace --locked --profile ci
+      # The drill build's fault layer is linted and tested here; release builds leave it out.
+      - run: cargo clippy -p api --all-targets --locked --features fault-injection -- -D warnings
+      - run: cargo nextest run --workspace --locked --profile ci --features api/fault-injection
       - run: cargo deny check
 
   # Scans the whole history, so a secret removed in a later commit still fails the build.

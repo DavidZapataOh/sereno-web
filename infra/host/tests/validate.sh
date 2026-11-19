@@ -33,13 +33,14 @@ caddy() {
 log="$(caddy validate 2>&1)" || { echo "$log" >&2; exit 1; }
 if grep '"level":"warn"' <<<"$log" >&2; then exit 1; fi
 
-# The canary relies on these two loading as written: all traffic on 8081, none on 8082, and the
-# chosen upstream in every access log entry.
+# The canary relies on these loading as written: all traffic on 8081, none on 8082, only to an
+# instance whose /readyz answers 200, and the chosen upstream in every access log entry.
 adapted="$(caddy adapt 2>/dev/null)"
 jq -e '[.. | objects | select(.handler? == "reverse_proxy" and any(.upstreams[]; .dial == "127.0.0.1:8081"))]
   | length == 1
   and .[0].load_balancing.selection_policy == {policy: "weighted_round_robin", weights: [100, 0]}
-  and ([.[0].upstreams[].dial] == ["127.0.0.1:8081", "127.0.0.1:8082"])' <<<"$adapted" >/dev/null
+  and ([.[0].upstreams[].dial] == ["127.0.0.1:8081", "127.0.0.1:8082"])
+  and .[0].health_checks.active.uri == "/readyz"' <<<"$adapted" >/dev/null
 # The web's traces: only POST /v1/traces reaches the Collector's OTLP/HTTP receiver, which checks the
 # bearer token; anything else on the otel host answers 404 without leaving Caddy.
 otel="$(jq -c '[.apps.http.servers[].routes[] | select(any(.match[]?.host[]?; . == "otel.staging.sereno.finance"))]' <<<"$adapted")"
@@ -80,6 +81,8 @@ grep -qx 'MemoryDenyWriteExecute=yes' "$host/otelcol.service"
 grep -qx 'IPAddressDeny=169.254.169.254/32 fd00:ec2::254/128' "$host/otelcol.service"
 grep -qx 'Requires=otelcol-secrets.service' "$host/otelcol.service"
 grep -qx 'EnvironmentFile=/run/otelcol/env' "$host/otelcol.service"
+# A rollback drill sets FAULT_5XX_RATIO in this optional file; release builds ignore the variable.
+grep -qx 'EnvironmentFile=-/etc/sereno/drill.env' "$host/sereno-api@.service"
 if grep -q '^IPAddressDeny' "$host/otelcol-secrets.service"; then echo "otelcol-secrets.service must reach instance metadata" >&2; exit 1; fi
 grep -qx 'Before=otelcol.service' "$host/otelcol-secrets.service"
 grep -qx 'RuntimeDirectory=otelcol' "$host/otelcol-secrets.service"

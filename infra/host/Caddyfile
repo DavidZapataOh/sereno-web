@@ -19,10 +19,11 @@
 {$API_DOMAIN}, {$AUTH_DOMAIN}, {$MCP_DOMAIN} {
 	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
 
-	# All traffic goes to 8081; a deploy shifts weight to the release on 8082.
+	# All traffic goes to 8081; a deploy shifts weight to the release on 8082. An instance gets
+	# traffic only while its /readyz answers 200.
 	reverse_proxy 127.0.0.1:8081 127.0.0.1:8082 {
 		lb_policy weighted_round_robin 100 0
-		health_uri /healthz
+		health_uri /readyz
 		health_interval 5s
 	}
 
