@@ -12,9 +12,10 @@ ignore = [
 allow = ["MIT", "Apache-2.0", "Unicode-3.0", "BSD-3-Clause", "ISC", "Zlib"]
 confidence-threshold = 0.93
 private = { ignore = true }
-# Mozilla root certificate data, through rustls-platform-verifier (reqwest).
+# Mozilla root certificate data, through rustls-platform-verifier (reqwest) and sqlx's rustls TLS.
 exceptions = [
   { crate = "webpki-root-certs", allow = ["CDLA-Permissive-2.0"] },
+  { crate = "webpki-roots", allow = ["CDLA-Permissive-2.0"] },
 ]
 
 [bans]

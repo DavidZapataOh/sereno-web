@@ -24,6 +24,8 @@ node_modules
 # misc
 .DS_Store
 *.pem
+# Public certificates only: Amazon RDS root CAs, pinned for verify-full.
+!/crates/store/rds-ca.pem
 
 # debug
 npm-debug.log*

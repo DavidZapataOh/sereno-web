@@ -10,14 +10,18 @@ publish.workspace = true
 testing = ["dep:testcontainers", "dep:testcontainers-modules"]
 
 [dependencies]
-sqlx = { workspace = true, features = ["postgres", "runtime-tokio", "migrate", "macros"] }
+aws-config.workspace = true
+aws-sdk-rds.workspace = true
+sqlx = { workspace = true, features = ["postgres", "runtime-tokio", "migrate", "macros", "tls-rustls-aws-lc-rs"] }
 testcontainers = { workspace = true, optional = true }
 testcontainers-modules = { workspace = true, features = ["postgres"], optional = true }
+thiserror.workspace = true
+tokio = { workspace = true, features = ["time"] }
+tracing.workspace = true
 
 [dev-dependencies]
 store = { path = ".", features = ["testing"] }
-tokio.workspace = true
-tracing.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
 tracing-subscriber.workspace = true
 
 [lints]

@@ -1,9 +1,12 @@
-//! Sereno's Postgres schema and connection settings.
+//! Sereno's Postgres schema and how services connect to it.
 
 use sqlx::{ConnectOptions as _, postgres::PgConnectOptions};
 
+mod connect;
 #[cfg(feature = "testing")]
 pub mod testing;
+
+pub use connect::{ConfigError, Rds, Target, pool_from_env};
 
 /// Schema migrations, in order.
 pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
