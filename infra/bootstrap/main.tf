@@ -30,7 +30,7 @@ locals {
   # Prod's deploy records the commit of each service's last promoted release here (deploy-prod.yml), and
   # ships the next commits by comparing with it. The deploy role writes it, not the host: the host's role is
   # also what its internet-facing services run with, and a forged value would stop deploys.
-  deployed_parameters          = var.env == "prod" ? { for service in ["api"] : service => "/sereno/prod/deployed/${service}" } : {}
+  deployed_parameters          = var.env == "prod" ? { for service in ["api", "worker"] : service => "/sereno/prod/deployed/${service}" } : {}
   artifacts_bucket_arn         = "arn:aws:s3:::sereno-artifacts-${local.account_id}"
   release_public_key_parameter = "/sereno/${var.env}/release-signing/public-key"
   region                       = data.aws_region.current.region

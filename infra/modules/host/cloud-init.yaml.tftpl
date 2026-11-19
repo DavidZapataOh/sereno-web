@@ -19,7 +19,7 @@ bootcmd:
 
 packages:
   - aws-nitro-enclaves-cli
-  # The deploy filters (sereno-canary).
+  # Unpacks the host bundle; the deploy filters (sereno-canary, sereno-worker-rollout).
   - jq
 
 write_files:
@@ -75,6 +75,15 @@ runcmd:
     systemctl daemon-reload
     systemctl enable --now sereno-expiry.timer
 %{ endif ~}
+    # The host's units, configuration and tooling: one artifact, checked by its SHA-256 before any file is written.
+    aws s3 cp s3://${artifacts_bucket}/${host_bundle_key} /tmp/host.json --only-show-errors
+    echo "${host_bundle_sha}  /tmp/host.json" | sha256sum --check --quiet -
+    jq -r 'to_entries[] | "\(.value.mode) \(.key)"' /tmp/host.json | while read -r mode path; do
+      install -d -m 0755 "$(dirname "$path")"
+      jq -j --arg path "$path" '.[$path].content' /tmp/host.json >"$path"
+      chmod "$mode" "$path"
+    done
+    rm /tmp/host.json
     curl -fsSL --retry 5 --retry-all-errors -o /tmp/caddy.tar.gz https://github.com/caddyserver/caddy/releases/download/v${caddy_version}/caddy_${caddy_version}_linux_arm64.tar.gz
     echo "${caddy_sha256}  /tmp/caddy.tar.gz" | sha256sum --check --quiet -
     mkdir /tmp/caddy
@@ -91,6 +100,12 @@ runcmd:
     echo "${otelcol_config_sha}  /tmp/otelcol.yaml" | sha256sum --check --quiet -
     install -D -o root -g root -m 0644 /tmp/otelcol.yaml /etc/otelcol/config.yaml
     rm -r /tmp/otelcol /tmp/otelcol.tar.gz /tmp/otelcol.yaml
+    curl -fsSL --retry 5 --retry-all-errors -o /tmp/temporal.tar.gz https://github.com/temporalio/cli/releases/download/v${temporal_cli_version}/temporal_cli_${temporal_cli_version}_linux_arm64.tar.gz
+    echo "${temporal_cli_sha256}  /tmp/temporal.tar.gz" | sha256sum --check --quiet -
+    mkdir /tmp/temporal
+    tar -xzf /tmp/temporal.tar.gz -C /tmp/temporal temporal
+    install -o root -g root -m 0755 /tmp/temporal/temporal /usr/local/bin/temporal
+    rm -r /tmp/temporal /tmp/temporal.tar.gz
 %{ if restore_caddy ~}
     aws s3 sync s3://${artifacts_bucket}/caddy/ /var/lib/caddy/.local/share/caddy/ --only-show-errors
     chown -R caddy:caddy /var/lib/caddy

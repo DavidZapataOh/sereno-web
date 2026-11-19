@@ -1,5 +1,6 @@
 # A fake `aws`, first on PATH, that plays one environment's host for the deploy scripts. SSM Parameter Store
-# holds its instance id and the API's deployed commit ($FAKE_DEPLOYED: a commit, none, or missing); EC2 says
+# holds its instance id and each service's deployed commit ($FAKE_DEPLOYED for the API, $FAKE_DEPLOYED_WORKER
+# for the worker: a commit, none, or missing); EC2 says
 # it runs and its agent is online; Run Command hands each command to the test's $FAKE_RUN, which prints the
 # GetCommandInvocation response the command gets (fake-invocation builds one). Every call is logged to
 # $CALLS and every command sent to $COMMANDS, one per line.
@@ -17,12 +18,17 @@ printf 'aws %s\n' "$*" >>"$CALLS"
 arg() { local name="$1"; shift; while [ $# -gt 0 ]; do [ "$1" = "$name" ] && { echo "$2"; return; }; shift; done; }
 case "$1 $2" in
   "ssm get-parameter")
-    if [ "$(arg --name "$@")" = "/sereno/$FAKE_ENV/deployed/api" ]; then
-      if [ "${FAKE_DEPLOYED:-none}" = missing ]; then
+    case "$(arg --name "$@")" in
+      "/sereno/$FAKE_ENV/deployed/api") deployed="${FAKE_DEPLOYED:-none}" ;;
+      "/sereno/$FAKE_ENV/deployed/worker") deployed="${FAKE_DEPLOYED_WORKER:-none}" ;;
+      *) deployed= ;;
+    esac
+    if [ -n "$deployed" ]; then
+      if [ "$deployed" = missing ]; then
         echo "An error occurred (ParameterNotFound) when calling the GetParameter operation: " >&2
         exit 254
       fi
-      echo "${FAKE_DEPLOYED:-none}"
+      echo "$deployed"
       exit 0
     fi
     [ "$(arg --name "$@")" = "/sereno/$FAKE_ENV/host/instance_id" ] || exit 1

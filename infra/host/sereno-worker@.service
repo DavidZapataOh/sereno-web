@@ -1,5 +1,9 @@
-# One Temporal worker per instance; the instance name is its slot (a or b) for blue-green deploys, and
-# /opt/sereno/worker/<slot> links each to its version.
+# One Temporal worker per instance; the instance name is its slot (a or b), and /opt/sereno/worker/<slot> links
+# each to its version. Each slot polls as one version of the Worker Deployment sereno-worker, its Build ID the
+# release's commit (build.env, written by sereno-deploy), with Worker Versioning on: new workflows start on the
+# current version and stay Pinned to it, long-lived ones opt into AutoUpgrade; sereno-worker-rollout ramps a
+# new version and stops a slot once its version drained. The worker reports its telemetry with
+# service.version = TEMPORAL_BUILD_ID, which worker-activity-failure-rate groups by.
 [Unit]
 Description=Sereno worker, slot %i
 After=network-online.target
@@ -8,8 +12,9 @@ ConditionPathExists=/opt/sereno/worker/%i/worker
 
 [Service]
 ExecStart=/opt/sereno/worker/%i/worker
-Environment=DATABASE_USER=app_worker
+Environment=DATABASE_USER=app_worker TEMPORAL_DEPLOYMENT_NAME=sereno-worker
 EnvironmentFile=/etc/sereno/env
+EnvironmentFile=/opt/sereno/worker/%i/build.env
 DynamicUser=yes
 ProtectSystem=strict
 NoNewPrivileges=yes

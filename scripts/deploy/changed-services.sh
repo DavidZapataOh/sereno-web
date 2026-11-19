@@ -2,6 +2,7 @@
 # Prints, for each service the prod deploy ships, whether to ship it at <head>: one "<service>=true|false"
 # line each, for $GITHUB_OUTPUT, and why on stderr. Each service is compared with its deployed commit, the
 # one its last promoted release was built from (deployed-commit.sh; none before the first):
+#   - <head> has no services/<service>: it does not ship (the service is not built yet).
 #   - none: it ships.
 #   - <head> descends from it: it ships when its inputs (what its binary is built from) changed since.
 #   - otherwise (a re-run of a run older than the deployed release, or a commit this history lacks): it does
@@ -11,8 +12,10 @@
 # Usage: changed-services.sh <head> <service>=<deployed commit|none>...   (every service, once)
 set -euo pipefail
 
+shared="crates/** Cargo.lock Cargo.toml rust-toolchain.toml infra/build/** infra/host/build-release.sh"
 declare -A inputs=(
-  [api]="services/api/** crates/** Cargo.lock Cargo.toml rust-toolchain.toml infra/build/** infra/host/build-release.sh"
+  [api]="services/api/** $shared"
+  [worker]="services/worker/** $shared"
 )
 
 if [ -n "${SERVICE_INPUTS:-}" ]; then
@@ -34,7 +37,10 @@ done
 
 for service in $(printf '%s\n' "${!inputs[@]}" | sort); do
   base="${deployed[$service]}"
-  if [ "$base" = none ]; then
+  if ! git cat-file -e "$head:services/$service/Cargo.toml" 2>/dev/null; then
+    echo "$service: not shipped: $head has no services/$service" >&2
+    changed=false
+  elif [ "$base" = none ]; then
     echo "$service: never deployed; shipping" >&2
     changed=true
   elif ! git merge-base --is-ancestor "$base" "$head" 2>/dev/null; then

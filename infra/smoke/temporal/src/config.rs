@@ -11,7 +11,26 @@ pub struct WorkerConfig {
     pub namespace: String,
     /// Empty only against the local dev server: no API key and no TLS.
     pub api_key_secret_id: String,
-    pub codec_key_secret_id: String,
+    pub codec_key: CodecKeySource,
+    /// Set when the worker runs as a version of a Worker Deployment.
+    pub deployment: Option<Deployment>,
+}
+
+/// Where the payload codec key comes from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CodecKeySource {
+    /// A Secrets Manager secret name, which doubles as the key id.
+    Secret(String),
+    /// A local file holding the base64 key: only against the local dev server, for drills.
+    File(String),
+}
+
+/// The Worker Deployment version a worker polls as, with Worker Versioning on.
+/// <https://docs.temporal.io/production-deployment/worker-deployments/worker-versioning>
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Deployment {
+    pub name: String,
+    pub build_id: String,
 }
 
 /// Messages never include secret material.
@@ -33,18 +52,40 @@ pub enum ConfigError {
     EmptySecret(String),
     #[error("SMOKE_CODEC_KEY_SECRET_ID must be a secret name, not an ARN")]
     CodecKeyIdIsArn,
+    #[error("set exactly one of SMOKE_CODEC_KEY_SECRET_ID and SMOKE_CODEC_KEY_FILE")]
+    CodecKeySource,
+    #[error("SMOKE_CODEC_KEY_FILE is only for a local dev server reached over http")]
+    CodecKeyFileNeedsDevServer,
+    #[error("could not read the codec key file")]
+    CodecKeyFile(#[source] std::io::Error),
+    #[error("set both TEMPORAL_DEPLOYMENT_NAME and TEMPORAL_BUILD_ID, or neither")]
+    PartialDeployment,
 }
 
-/// Reads `TEMPORAL_ADDRESS`, `TEMPORAL_NAMESPACE`, `TEMPORAL_API_KEY_SECRET_ID` (may be empty)
-/// and `SMOKE_CODEC_KEY_SECRET_ID`.
+/// Reads `TEMPORAL_ADDRESS`, `TEMPORAL_NAMESPACE`, `TEMPORAL_API_KEY_SECRET_ID` (may be empty), one of
+/// `SMOKE_CODEC_KEY_SECRET_ID` and `SMOKE_CODEC_KEY_FILE`, and optionally `TEMPORAL_DEPLOYMENT_NAME` with
+/// `TEMPORAL_BUILD_ID`.
 ///
 /// # Errors
-/// A variable is missing, or a required one is empty.
+/// A variable is missing, a required one is empty, or the settings contradict each other.
 pub fn from_env() -> Result<WorkerConfig, ConfigError> {
-    let var = |name: &'static str| {
-        std::env::var(name)
+    from_lookup(|name| std::env::var(name).ok())
+}
+
+/// [`from_env`] over any source of variables.
+///
+/// # Errors
+/// As [`from_env`].
+pub fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<WorkerConfig, ConfigError> {
+    let optional = |name: &'static str| {
+        lookup(name)
             .map(|value| value.trim().to_owned())
-            .map_err(|_| ConfigError::MissingVar(name))
+            .unwrap_or_default()
+    };
+    let var = |name: &'static str| {
+        lookup(name)
+            .map(|value| value.trim().to_owned())
+            .ok_or(ConfigError::MissingVar(name))
     };
     let required = |name: &'static str| {
         var(name).and_then(|value| {
@@ -55,11 +96,38 @@ pub fn from_env() -> Result<WorkerConfig, ConfigError> {
             }
         })
     };
+    let address = required("TEMPORAL_ADDRESS")?;
+    let codec_key = match (
+        optional("SMOKE_CODEC_KEY_SECRET_ID"),
+        optional("SMOKE_CODEC_KEY_FILE"),
+    ) {
+        (id, file) if file.is_empty() && !id.is_empty() => {
+            CodecKeySource::Secret(codec_key_id(&id)?.to_owned())
+        }
+        (id, file) if id.is_empty() && !file.is_empty() => {
+            if !address.starts_with("http://") {
+                return Err(ConfigError::CodecKeyFileNeedsDevServer);
+            }
+            CodecKeySource::File(file)
+        }
+        _ => return Err(ConfigError::CodecKeySource),
+    };
+    let deployment = match (
+        optional("TEMPORAL_DEPLOYMENT_NAME"),
+        optional("TEMPORAL_BUILD_ID"),
+    ) {
+        (name, build_id) if name.is_empty() && build_id.is_empty() => None,
+        (name, build_id) if !name.is_empty() && !build_id.is_empty() => {
+            Some(Deployment { name, build_id })
+        }
+        _ => return Err(ConfigError::PartialDeployment),
+    };
     Ok(WorkerConfig {
-        address: required("TEMPORAL_ADDRESS")?,
+        address,
         namespace: required("TEMPORAL_NAMESPACE")?,
         api_key_secret_id: var("TEMPORAL_API_KEY_SECRET_ID")?,
-        codec_key_secret_id: codec_key_id(&required("SMOKE_CODEC_KEY_SECRET_ID")?)?.to_owned(),
+        codec_key,
+        deployment,
     })
 }
 
@@ -134,6 +202,81 @@ mod tests {
         assert!(parse_codec_key(&STANDARD.encode([0; 31])).is_err());
         assert!(parse_codec_key(&STANDARD.encode([0; 32])).is_ok());
         assert!(parse_codec_key(&format!("{}\n", STANDARD.encode([0; 32]))).is_ok());
+    }
+
+    fn lookup<'a>(vars: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {
+        move |name| {
+            vars.iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| (*value).to_owned())
+        }
+    }
+
+    const DEV: [(&str, &str); 3] = [
+        ("TEMPORAL_ADDRESS", "http://localhost:7233"),
+        ("TEMPORAL_NAMESPACE", "default"),
+        ("TEMPORAL_API_KEY_SECRET_ID", ""),
+    ];
+
+    #[test]
+    fn deployment_needs_both_name_and_build_id() {
+        let with = |extra: &[(&'static str, &'static str)]| {
+            let vars = [&DEV[..], &[("SMOKE_CODEC_KEY_FILE", "/tmp/key")], extra].concat();
+            from_lookup(lookup(&vars)).map(|config| config.deployment)
+        };
+        assert_eq!(with(&[]).ok(), Some(None));
+        assert_eq!(
+            with(&[
+                ("TEMPORAL_DEPLOYMENT_NAME", "sereno-worker"),
+                ("TEMPORAL_BUILD_ID", "v1")
+            ])
+            .ok(),
+            Some(Some(Deployment {
+                name: "sereno-worker".to_owned(),
+                build_id: "v1".to_owned()
+            }))
+        );
+        assert!(matches!(
+            with(&[("TEMPORAL_BUILD_ID", "v1")]),
+            Err(ConfigError::PartialDeployment)
+        ));
+        assert!(matches!(
+            with(&[("TEMPORAL_DEPLOYMENT_NAME", "sereno-worker")]),
+            Err(ConfigError::PartialDeployment)
+        ));
+    }
+
+    #[test]
+    fn codec_key_comes_from_exactly_one_source_and_a_file_only_on_the_dev_server() {
+        let with = |vars: &[(&'static str, &'static str)]| {
+            from_lookup(lookup(&[&DEV[..], vars].concat())).map(|config| config.codec_key)
+        };
+        assert_eq!(
+            with(&[("SMOKE_CODEC_KEY_SECRET_ID", "smoke/k")]).ok(),
+            Some(CodecKeySource::Secret("smoke/k".to_owned()))
+        );
+        assert_eq!(
+            with(&[("SMOKE_CODEC_KEY_FILE", "/tmp/key")]).ok(),
+            Some(CodecKeySource::File("/tmp/key".to_owned()))
+        );
+        assert!(matches!(with(&[]), Err(ConfigError::CodecKeySource)));
+        assert!(matches!(
+            with(&[
+                ("SMOKE_CODEC_KEY_SECRET_ID", "smoke/k"),
+                ("SMOKE_CODEC_KEY_FILE", "/tmp/key")
+            ]),
+            Err(ConfigError::CodecKeySource)
+        ));
+        let cloud = [
+            ("TEMPORAL_ADDRESS", "https://ns.acct.tmprl.cloud:7233"),
+            ("TEMPORAL_NAMESPACE", "ns.acct"),
+            ("TEMPORAL_API_KEY_SECRET_ID", "k"),
+            ("SMOKE_CODEC_KEY_FILE", "/tmp/key"),
+        ];
+        assert!(matches!(
+            from_lookup(lookup(&cloud)),
+            Err(ConfigError::CodecKeyFileNeedsDevServer)
+        ));
     }
 
     #[test]

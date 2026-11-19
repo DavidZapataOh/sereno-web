@@ -1,16 +1,19 @@
 name: deploy-prod
 
-# Ships to prod what changed on main, one service after the other in a single run: the API now; the
-# worker's jobs go after the API's, in this same run. Each service is compared with its deployed commit, the
+# Ships to prod what changed on main, one service after the other in a single run: the API, then the worker.
+# Each service is compared with its deployed commit, the
 # one its last promoted release was built from (SSM /sereno/prod/deployed/<service>), and ships when its
 # inputs changed since (scripts/deploy/changed-services.sh); a re-run of a run older than that commit ships
 # nothing. For a service that ships, release.yml builds, signs and publishes it; the Grafana gate must pass;
 # the host installs it (verifying its signature against the prod release key before anything changes) and
 # applies its migrations as the migrator user; then the host's canary puts it in service and promotes it or
 # rolls it back on its own. Anything but PROMOTED fails the run; a canary cut short is finished with
-# sereno-deploy rollback api; only a promoted release becomes the deployed commit. The merged pull request
-# gets the outcome, naming the stage that failed, and an issue opens when traffic may be left on a release
-# nobody vouches for.
+# sereno-deploy rollback api; only a promoted release becomes the deployed commit. The worker's histories
+# must replay on its new code before it is released; the host installs it on a free slot (sereno-worker-rollout
+# free-slot) and starts it as a new version of the Worker Deployment, which sereno-worker-rollout ramps to 10 %
+# of new workflows, watches 10 minutes and makes current, or rolls back on its own; then the slots whose
+# version drained stop. The merged pull request gets each outcome, naming the stage that failed, and an issue
+# opens when work may be left on a release nobody vouches for.
 # Runs only while prod is enabled (repository variable PROD_ENABLE_APPROVED, infra/README.md).
 on:
   push:
@@ -18,6 +21,7 @@ on:
     # Every service's inputs, as changed-services.sh lists them (a test keeps the two equal).
     paths:
       - services/api/**
+      - services/worker/**
       - crates/**
       - Cargo.lock
       - Cargo.toml
@@ -49,6 +53,7 @@ jobs:
       id-token: write
     outputs:
       api: ${{ steps.changes.outputs.api }}
+      worker: ${{ steps.changes.outputs.worker }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,7 +67,8 @@ jobs:
         id: changes
         run: |
           api="$(scripts/deploy/deployed-commit.sh get prod api)"
-          scripts/deploy/changed-services.sh "$GITHUB_SHA" "api=$api" 2>"$RUNNER_TEMP/why" >>"$GITHUB_OUTPUT"
+          worker="$(scripts/deploy/deployed-commit.sh get prod worker)"
+          scripts/deploy/changed-services.sh "$GITHUB_SHA" "api=$api" "worker=$worker" 2>"$RUNNER_TEMP/why" >>"$GITHUB_OUTPUT"
           cat "$RUNNER_TEMP/why"
           sed 's/^/- /' "$RUNNER_TEMP/why" >>"$GITHUB_STEP_SUMMARY"
 
@@ -185,32 +191,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          pr="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '[.[] | select(.merged_at != null)][0].number // empty')"
-          if [ -z "$pr" ]; then
-            echo "No merged pull request has $GITHUB_SHA."
-            exit 0
-          fi
-          stage="$(jq -r '.failed_stage // empty' "$RUNNER_TEMP/outcome.json")"
-          status="$(jq -r '.status // empty' "$RUNNER_TEMP/outcome.json")"
-          {
-            if [ -z "$stage" ]; then
-              echo "Deploy of api \`${VERSION:-$GITHUB_SHA}\` to prod: **${status}** ([run]($RUN_URL))."
-            else
-              echo "Deploy of api \`${VERSION:-$GITHUB_SHA}\` to prod failed at **${stage}**${status:+ (canary: $status)} ([run]($RUN_URL))."
-            fi
-            if jq -e .needs_person "$RUNNER_TEMP/outcome.json" >/dev/null; then
-              echo
-              echo "Traffic may still reach this release: an issue is open for it."
-            fi
-            if [ -s "$RUNNER_TEMP/canary.json" ]; then
-              echo
-              echo '```json'
-              jq . "$RUNNER_TEMP/canary.json" 2>/dev/null || echo null
-              echo '```'
-            fi
-          } >"$RUNNER_TEMP/comment.md"
-          gh pr comment "$pr" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/comment.md"
+        run: scripts/deploy/comment-deploy.sh api canary "$RUNNER_TEMP/canary.json" "$RUNNER_TEMP/outcome.json"
 
   # Only when traffic may be left on a release nobody vouches for; the only job that may open issues.
   alert-api:
@@ -229,3 +210,173 @@ jobs:
         run: |
           gh issue create --repo "$GITHUB_REPOSITORY" --title "Prod API deploy of ${GITHUB_SHA:0:7} needs a person" \
             --body "The canary of api \`$GITHUB_SHA\` in prod ended ${STATUS:-without a result} and was not rolled back, so traffic may still reach that release. On the host, once the old instance serves, run \`sereno-deploy rollback api\` (infra/README.md). Run: $RUN_URL"
+
+  # The worker's code must still replay the workflow histories recorded from the versions it replaces
+  # (tests/temporal-histories), with the SDK's replayer, before anything is built.
+  replay-worker:
+    needs: changes
+    if: needs.changes.outputs.worker == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      SQLX_OFFLINE: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: taiki-e/install-action@682ce6c3c696a4cd5168a05f98e51aa02b877941 # v2.89.1
+        with:
+          tool: cargo-nextest@0.9.150
+      - run: cargo nextest run -p worker --test replay
+
+  release-worker:
+    needs: [changes, replay-worker]
+    if: needs.changes.outputs.worker == 'true'
+    uses: ./.github/workflows/release.yml
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      service: worker
+      environment: prod
+
+  # After the API's job, whatever its outcome, so the two never overlap on the host; not while the API may have
+  # traffic on a release nobody vouches for (two instances of it may still run).
+  worker:
+    needs: [changes, release-worker, api]
+    if: ${{ !cancelled() && needs.changes.outputs.worker == 'true' && needs.api.outputs.needs_person != 'true' }}
+    runs-on: ubuntu-slim
+    # Every step's own limit, the rollback's included, fits inside.
+    timeout-minutes: 85
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    outputs:
+      needs_person: ${{ steps.outcome.outputs.needs_person }}
+      status: ${{ steps.outcome.outputs.status }}
+    env:
+      VERSION: ${{ needs.release-worker.outputs.version }}
+      SHA256: ${{ needs.release-worker.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/deploy
+            infra/scripts
+      - name: Check the release
+        id: release
+        env:
+          RELEASE: ${{ needs.release-worker.result }}
+        run: '[ "$RELEASE" = success ] || { echo "::error::worker was not released ($RELEASE)."; exit 1; }'
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        id: credentials
+        with:
+          role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID_PROD }}:role/github-deploy
+          aws-region: us-east-1
+      # worker-activity-failure-rate is judged per build by the rollout: a failing old build must not stop the
+      # release that fixes it.
+      - name: Check the alerts
+        id: gate
+        timeout-minutes: 5
+        env:
+          GRAFANA_URL: ${{ vars.GRAFANA_URL }}
+          GRAFANA_READ_TOKEN: ${{ secrets.GRAFANA_ALERTING_READ_TOKEN }}
+          SERENO_ENV: prod
+        run: scripts/deploy/assert-grafana-ok.sh unverified-figures
+      - name: Find a free slot
+        id: slot
+        timeout-minutes: 5
+        run: |
+          slot="$(infra/scripts/ssm-run.sh "$(scripts/deploy/host-id.sh prod)" 120 "sereno-worker-rollout free-slot")"
+          [[ "$slot" =~ ^(a|b)$ ]] || { echo "::error::No worker slot is free."; exit 1; }
+          echo "slot=$slot" >>"$GITHUB_OUTPUT"
+      # Verifies the release as for the API, then starts it on the slot as Build ID $VERSION.
+      - name: Install
+        id: install
+        timeout-minutes: 20
+        env:
+          SLOT: ${{ steps.slot.outputs.slot }}
+        run: infra/scripts/ssm-run.sh "$(scripts/deploy/host-id.sh prod)" 900 "sereno-deploy worker $SLOT $VERSION $SHA256"
+      # The rollout's Run Command has 20 minutes; the step a little more, so the next step always gets its turn.
+      - name: Roll out
+        id: rollout
+        timeout-minutes: 25
+        env:
+          SLOT: ${{ steps.slot.outputs.slot }}
+        run: |
+          code=0
+          SSM_POLL_SECONDS=15 infra/scripts/ssm-run.sh "$(scripts/deploy/host-id.sh prod)" 1200 \
+            "sereno-worker-rollout $VERSION $SLOT" >"$RUNNER_TEMP/rollout.json" || code=$?
+          jq . "$RUNNER_TEMP/rollout.json" || cat "$RUNNER_TEMP/rollout.json"
+          exit "$code"
+      # A rollout that ended without a result (its time ran out, or the run was cancelled) may have left the
+      # build ramping.
+      - name: Finish a rollout cut short
+        id: rollback
+        if: always() && steps.rollout.outcome != 'skipped' && steps.rollout.outcome != 'success'
+        timeout-minutes: 12
+        run: |
+          if jq -eR 'fromjson? | objects | select(.status | type == "string")' "$RUNNER_TEMP/rollout.json" >/dev/null 2>&1; then
+            echo "The rollout gave its result; nothing to finish."
+            exit 0
+          fi
+          infra/scripts/ssm-run.sh "$(scripts/deploy/host-id.sh prod)" 600 "sereno-worker-rollout rollback"
+      - name: Record the deployed commit
+        id: record
+        run: scripts/deploy/deployed-commit.sh set prod worker "$VERSION"
+      # The previous version keeps its slot until its pinned workflows finish; whatever drained stops here.
+      - name: Retire drained slots
+        id: retire
+        timeout-minutes: 8
+        run: infra/scripts/ssm-run.sh "$(scripts/deploy/host-id.sh prod)" 300 "sereno-worker-rollout retire"
+      - name: Sum up
+        id: outcome
+        if: always() && steps.checkout.outcome == 'success'
+        env:
+          CHECKOUT: ${{ steps.checkout.outcome }}
+          RELEASE: ${{ steps.release.outcome }}
+          CREDENTIALS: ${{ steps.credentials.outcome }}
+          GATE: ${{ steps.gate.outcome }}
+          SLOT: ${{ steps.slot.outcome }}
+          INSTALL: ${{ steps.install.outcome }}
+          ROLLOUT: ${{ steps.rollout.outcome }}
+          RECORD: ${{ steps.record.outcome }}
+          RETIRE: ${{ steps.retire.outcome }}
+          ROLLBACK: ${{ steps.rollback.outcome }}
+        run: |
+          touch "$RUNNER_TEMP/rollout.json"
+          scripts/deploy/deploy-outcome.sh "$RUNNER_TEMP/rollout.json" checkout="$CHECKOUT" release="$RELEASE" \
+            credentials="$CREDENTIALS" gate="$GATE" slot="$SLOT" install="$INSTALL" rollout="$ROLLOUT" \
+            record="$RECORD" retire="$RETIRE" rollback="$ROLLBACK" >"$RUNNER_TEMP/outcome.json"
+          jq -r '"needs_person=\(.needs_person)", "status=\(.status // "")", "failed_stage=\(.failed_stage // "")"' \
+            "$RUNNER_TEMP/outcome.json" >>"$GITHUB_OUTPUT"
+      - name: Comment on the pull request
+        if: always() && steps.outcome.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: scripts/deploy/comment-deploy.sh worker rollout "$RUNNER_TEMP/rollout.json" "$RUNNER_TEMP/outcome.json"
+
+  alert-worker:
+    needs: worker
+    if: always() && needs.worker.outputs.needs_person == 'true'
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      STATUS: ${{ needs.worker.outputs.status }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Open an issue
+        run: |
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "Prod worker deploy of ${GITHUB_SHA:0:7} needs a person" \
+            --body "The rollout of worker \`$GITHUB_SHA\` in prod ended ${STATUS:-without a result} and its ramp may still send it new workflows. On the host, run \`sereno-worker-rollout rollback\` (infra/README.md). Run: $RUN_URL"

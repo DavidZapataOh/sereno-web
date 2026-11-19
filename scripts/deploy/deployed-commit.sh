@@ -7,10 +7,10 @@
 # Usage: deployed-commit.sh get <env> <service> | set <env> <service> <commit>
 set -euo pipefail
 
-usage() { echo "usage: $(basename "$0") get <staging|prod> <api> | set <staging|prod> <api> <commit>" >&2; exit 2; }
+usage() { echo "usage: $(basename "$0") get <staging|prod> <api|worker> | set <staging|prod> <api|worker> <commit>" >&2; exit 2; }
 
 case "${1:-} $#" in "get 3" | "set 4") ;; *) usage ;; esac
-[[ "$2" =~ ^(staging|prod)$ ]] && [[ "$3" =~ ^(api)$ ]] || usage
+[[ "$2" =~ ^(staging|prod)$ ]] && [[ "$3" =~ ^(api|worker)$ ]] || usage
 name="/sereno/$2/deployed/$3"
 
 if [ "$1" = set ]; then

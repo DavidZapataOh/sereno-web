@@ -18,16 +18,21 @@ setup() {
   mkdir -p "$RUNNER_TEMP" "$workspace"
   : >"$GITHUB_STEP_SUMMARY"
 
-  # The host: the canary answers $CANARY_RESULT (exit 1 unless PROMOTED); a rollback exits $ROLLBACK_EXIT;
-  # anything else succeeds.
+  # The host: the canary answers $CANARY_RESULT and the worker's rollout $ROLLOUT_RESULT (exit 1 unless
+  # PROMOTED); a rollback exits $ROLLBACK_EXIT; free-slot prints $FREE_SLOT (fails when empty); anything else
+  # succeeds.
+  export ROLLOUT_RESULT="$fixtures/rollout-promoted.json" FREE_SLOT=b
   cat >"$FAKE_RUN" <<'EOF'
 #!/usr/bin/env bash
+promoted() { [ "$(jq -r .status "$1" 2>/dev/null)" = PROMOTED ]; }
 case "$1" in
-  "sereno-deploy canary api "*)
-    code=1
-    [ "$(jq -r .status "$CANARY_RESULT" 2>/dev/null)" != PROMOTED ] || code=0
-    fake-invocation "$code" "$CANARY_RESULT" ;;
-  "sereno-deploy rollback api") fake-invocation "${ROLLBACK_EXIT:-0}" ;;
+  "sereno-deploy canary api "*) if promoted "$CANARY_RESULT"; then fake-invocation 0 "$CANARY_RESULT"; else fake-invocation 1 "$CANARY_RESULT"; fi ;;
+  "sereno-deploy rollback api" | "sereno-worker-rollout rollback") fake-invocation "${ROLLBACK_EXIT:-0}" ;;
+  "sereno-worker-rollout free-slot")
+    if [ -n "$FREE_SLOT" ]; then echo "$FREE_SLOT" >"$BATS_TEST_TMPDIR/slot.out"; fake-invocation 0 "$BATS_TEST_TMPDIR/slot.out"
+    else fake-invocation 1 /dev/null "sereno-worker-rollout: no slot is free"; fi ;;
+  "sereno-worker-rollout retire") fake-invocation 0 ;;
+  "sereno-worker-rollout "*) if promoted "$ROLLOUT_RESULT"; then fake-invocation 0 "$ROLLOUT_RESULT"; else fake-invocation 1 "$ROLLOUT_RESULT"; fi ;;
   *) fake-invocation 0 ;;
 esac
 EOF
@@ -48,7 +53,7 @@ EOF
 # context <release result> [fake json]: the job's context, as GitHub would fill it.
 context() {
   jq -n --arg result "$1" --argjson fake "${2:-{\}}" --arg sha "$GITHUB_SHA" '{
-    needs: {"release-api": {result: $result, outputs: (if $result == "success" then {version: $sha, sha256: ("a" * 64)} else {} end)}},
+    needs: (["release-api", "release-worker"] | map({key: ., value: {result: $result, outputs: (if $result == "success" then {version: $sha, sha256: ("a" * 64)} else {} end)}}) | from_entries),
     vars: {AWS_ACCOUNT_ID_PROD: "111111111111", GRAFANA_URL: "https://example.grafana.net"},
     secrets: {GRAFANA_ALERTING_READ_TOKEN: "glsa_readtoken0123456789abcdef"},
     github: {token: "ghs_test", server_url: "https://github.com", repository: "DavidZapataOh/sereno-web", run_id: "7"},
@@ -143,11 +148,96 @@ outcome() { jq -r --arg step "$1" '.[$step]' <<<"$output"; }
   grep -qF 'an issue is open for it' "$BATS_TEST_TMPDIR/comment.md"
 }
 
+@test "worker: takes the free slot, installs there, rolls out, records the deployed commit and retires drained slots" {
+  context success
+  grafana_ok
+
+  job worker
+
+  for step in slot install rollout record retire; do [ "$(outcome "$step")" = success ] || { echo "$step"; false; }; done
+  [ "$(outcome rollback)" = skipped ]
+  [ "$(cat "$COMMANDS")" = "$(printf '%s\n' "sereno-worker-rollout free-slot" "sereno-deploy worker b $GITHUB_SHA $(printf 'a%.0s' {1..64})" \
+    "sereno-worker-rollout $GITHUB_SHA b" "sereno-worker-rollout retire")" ]
+  grep -qx "aws ssm put-parameter --name /sereno/prod/deployed/worker --value $GITHUB_SHA --type String --overwrite" "$CALLS"
+  grep -qF "Deploy of worker \`$GITHUB_SHA\` to prod: **PROMOTED**" "$BATS_TEST_TMPDIR/comment.md"
+}
+
+@test "worker: the gate reads unverified-figures only; the rollout judges the worker's own rule by build" {
+  context success
+  cat >"$fakes/curl" <<EOF
+#!/usr/bin/env bash
+cat "$fixtures/rules-worker-v1-firing.json"
+EOF
+  chmod +x "$fakes/curl"
+
+  job worker
+
+  [ "$(outcome gate)" = success ]
+}
+
+@test "worker: a rolled-back rollout is not recorded, retires nothing and needs no one" {
+  context success
+  grafana_ok
+  export ROLLOUT_RESULT="$fixtures/rollout-rolled-back.json"
+
+  job worker
+
+  [ "$(outcome rollout)" = failure ] && [ "$(outcome record)" = skipped ] && [ "$(outcome retire)" = skipped ]
+  [ "$(outcome rollback)" = success ]
+  [ "$(grep -c 'put-parameter' "$CALLS")" -eq 0 ]
+  [ "$(grep -c 'sereno-worker-rollout rollback' "$COMMANDS")" -eq 0 ]
+  grep -qF 'failed at **rollout** (rollout: ROLLED_BACK)' "$BATS_TEST_TMPDIR/comment.md"
+  jq -e '.needs_person == false' "$RUNNER_TEMP/outcome.json"
+}
+
+@test "worker: no free slot installs nothing and names the stage" {
+  context success
+  grafana_ok
+  export FREE_SLOT=
+
+  job worker
+
+  [ "$(outcome slot)" = failure ] && [ "$(outcome install)" = skipped ]
+  [ "$(cat "$COMMANDS")" = "sereno-worker-rollout free-slot" ]
+  grep -qF 'to prod failed at **slot**' "$BATS_TEST_TMPDIR/comment.md"
+}
+
+@test "worker: a rollout cut short is finished on the host, and needs a person when that fails" {
+  context success
+  grafana_ok
+  printf 'cut short' >"$BATS_TEST_TMPDIR/cut.out"
+  export ROLLOUT_RESULT="$BATS_TEST_TMPDIR/cut.out"
+
+  job worker
+  [ "$(outcome rollback)" = success ]
+  grep -qx 'sereno-worker-rollout rollback' "$COMMANDS"
+  jq -e '.failed_stage == "rollout" and .needs_person == false' "$RUNNER_TEMP/outcome.json"
+
+  export ROLLBACK_EXIT=1
+  : >"$COMMANDS"
+  job worker
+  [ "$(outcome rollback)" = failure ]
+  jq -e '.needs_person == true' "$RUNNER_TEMP/outcome.json"
+  grep -qF 'an issue is open for it' "$BATS_TEST_TMPDIR/comment.md"
+}
+
+@test "alert: the worker's issue names the status, the commit and the run" {
+  jq -n '{needs: {worker: {outputs: {status: "ROLLBACK_FAILED"}}}, github: {token: "ghs_test", server_url: "https://github.com", repository: "DavidZapataOh/sereno-web", run_id: "7"}}' \
+    >"$BATS_TEST_TMPDIR/context.json"
+
+  job alert-worker
+
+  grep -qx 'Prod worker deploy of 0123456 needs a person' "$BATS_TEST_TMPDIR/issue"
+  grep -qF "ended ROLLBACK_FAILED" "$BATS_TEST_TMPDIR/issue"
+  grep -qF "sereno-worker-rollout rollback" "$BATS_TEST_TMPDIR/issue"
+}
+
 @test "changes: ships what changed since the deployed commit, skips a stale re-run, and says why" {
   git -C "$workspace" init -q && git -C "$workspace" config user.email t@example.com && git -C "$workspace" config user.name t
-  mkdir -p "$workspace/docs" && touch "$workspace/docs/a" && git -C "$workspace" add -A && git -C "$workspace" commit -qm a
+  mkdir -p "$workspace/docs" "$workspace/services/api" && touch "$workspace/docs/a" "$workspace/services/api/Cargo.toml"
+  git -C "$workspace" add -A && git -C "$workspace" commit -qm a
   export FAKE_DEPLOYED="$(git -C "$workspace" rev-parse HEAD)"
-  mkdir -p "$workspace/services/api" && touch "$workspace/services/api/x"
+  touch "$workspace/services/api/x"
   git -C "$workspace" add services && git -C "$workspace" commit -qm b
   export GITHUB_SHA="$(git -C "$workspace" rev-parse HEAD)"
   context success
@@ -182,9 +272,24 @@ yaml() { ruby -ryaml -e "w = YAML.load_file(ARGV[0]); puts($1)" "${2:-$workflow}
   [ "$(yaml 'w["jobs"]["api"]["timeout-minutes"]')" -ge $((steps + 5)) ]
 }
 
-@test "workflow: only alert-api may open issues" {
-  [ "$(yaml 'w["jobs"].select { |_, j| (j["permissions"] || {}).key?("issues") }.keys.join(",")')" = alert-api ]
+@test "workflow: only the alert jobs may open issues" {
+  [ "$(yaml 'w["jobs"].select { |_, j| (j["permissions"] || {}).key?("issues") }.keys.join(",")')" = alert-api,alert-worker ]
   [ "$(yaml 'w["jobs"]["alert-api"]["permissions"].keys.join(",")')" = issues ]
+  [ "$(yaml 'w["jobs"]["alert-worker"]["permissions"].keys.join(",")')" = issues ]
+}
+
+@test "workflow: the worker ships after the API, never beside it, from a release its histories replay on" {
+  [ "$(yaml 'Array(w["jobs"]["worker"]["needs"]).sort.join(",")')" = api,changes,release-worker ]
+  [[ "$(yaml 'w["jobs"]["worker"]["if"]')" == *"needs.api.outputs.needs_person != 'true'"* ]]
+  [ "$(yaml 'Array(w["jobs"]["release-worker"]["needs"]).sort.join(",")')" = changes,replay-worker ]
+  [ "$(yaml 'w["jobs"]["release-worker"]["with"]["service"]')" = worker ]
+  [ "$(yaml 'w["jobs"]["replay-worker"]["steps"].map { |s| s["run"] }.compact.last')" = "cargo nextest run -p worker --test replay" ]
+  [ "$(yaml 'w["jobs"]["worker"]["steps"][0]["uses"].split("@").first')" = actions/checkout ]
+  steps="$(yaml 'w["jobs"]["worker"]["steps"].sum { |s| s["timeout-minutes"] || 0 }')"
+  [ "$(yaml 'w["jobs"]["worker"]["timeout-minutes"]')" -ge $((steps + 5)) ]
+  # The rollout's Run Command (20 minutes) ends before its step does, so the step after always gets its turn.
+  [ "$(yaml 'w["jobs"]["worker"]["steps"].find { |s| s["id"] == "rollout" }["timeout-minutes"]')" -ge 25 ]
+  [ "$(yaml 'w["concurrency"]["group"]')" = deploy-prod ] && [ "$(yaml 'w["concurrency"]["cancel-in-progress"]')" = false ]
 }
 
 @test "drill: staging comes up only once the drill build exists" {

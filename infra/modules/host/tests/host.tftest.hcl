@@ -238,7 +238,7 @@ run "contract_files_and_pinned_caddy" {
     condition = (
       strcontains(local.user_data, "https://github.com/caddyserver/caddy/releases/download/v2.11.7/caddy_2.11.7_linux_arm64.tar.gz")
       && strcontains(local.user_data, "d8fc6d179a5d283028a472a5618564f6ad8a86fed513e64f032b3b0b7cc45e42")
-      && strcontains(local.user_data, "disable_http_challenge")
+      && strcontains(jsondecode(local.host_bundle)["/etc/caddy/Caddyfile"].content, "disable_http_challenge")
       && strcontains(local.user_data, "install -o root -g root -m 0755 /tmp/caddy/caddy /usr/bin/caddy")
     )
     error_message = "Caddy comes from the pinned GitHub release, checked by SHA-256, with the Caddyfile that disables HTTP-01."
@@ -267,8 +267,8 @@ run "staging_restores_caddy_certificates" {
 
   assert {
     condition = (
-      strcontains(local.user_data, "path: /usr/local/bin/sereno-tls-backup")
-      && strcontains(local.user_data, "aws s3 sync \"$data/\" \"s3://$ARTIFACTS_BUCKET/caddy/\"")
+      jsondecode(local.host_bundle)["/usr/local/bin/sereno-tls-backup"].mode == "0755"
+      && strcontains(jsondecode(local.host_bundle)["/usr/local/bin/sereno-tls-backup"].content, "aws s3 sync \"$data/\" \"s3://$ARTIFACTS_BUCKET/caddy/\"")
     )
     error_message = "In staging the host carries sereno-tls-backup, which copies Caddy's certificates back to artifacts/caddy/."
   }
@@ -288,7 +288,7 @@ run "prod_keeps_certificates_on_the_host" {
   }
 
   assert {
-    condition     = !strcontains(local.user_data, "sereno-tls-backup")
+    condition     = !strcontains(local.user_data, "sereno-tls-backup") && !contains(keys(jsondecode(local.host_bundle)), "/usr/local/bin/sereno-tls-backup")
     error_message = "Prod has no certificate backup script."
   }
 
@@ -299,8 +299,9 @@ run "prod_keeps_certificates_on_the_host" {
       "arn:aws:s3:::sereno-staging-documents-111111111111/*",
       "arn:aws:s3:::sereno-artifacts-111111111111/releases/*",
       "arn:aws:s3:::sereno-artifacts-111111111111/config/otelcol/*",
+      "arn:aws:s3:::sereno-artifacts-111111111111/config/host/*",
     ])
-    error_message = "The host reads documents, releases and the Collector's configuration only."
+    error_message = "The host reads documents, releases, the Collector's configuration and its own bundle only."
   }
 }
 
@@ -502,12 +503,12 @@ run "collector_secrets_by_reference_only" {
   }
 
   assert {
-    condition = alltrue([for line in [
-      "path: /etc/systemd/system/otelcol.service",
-      "path: /etc/systemd/system/otelcol-secrets.service",
-      "path: /usr/local/bin/otelcol-secrets",
-    ] : strcontains(local.user_data, line)])
-    error_message = "cloud-init installs the Collector's two units and its credentials script."
+    condition = (
+      jsondecode(local.host_bundle)["/etc/systemd/system/otelcol.service"].mode == "0644"
+      && jsondecode(local.host_bundle)["/etc/systemd/system/otelcol-secrets.service"].mode == "0644"
+      && jsondecode(local.host_bundle)["/usr/local/bin/otelcol-secrets"].mode == "0755"
+    )
+    error_message = "The host bundle carries the Collector's two units and its credentials script."
   }
 
   assert {
@@ -518,7 +519,7 @@ run "collector_secrets_by_reference_only" {
       "EnvironmentFile=/run/otelcol/env",
       "Requires=otelcol-secrets.service",
       "Restart=on-failure",
-    ] : strcontains(regex("(?s)path: /etc/systemd/system/otelcol.service\n(.*?)\n  - path:", local.user_data)[0], line)])
+    ] : strcontains(jsondecode(local.host_bundle)["/etc/systemd/system/otelcol.service"].content, line)])
     error_message = "The Collector runs as a dynamic user under its memory limits, with the credentials otelcol-secrets.service writes to tmpfs."
   }
 
@@ -534,7 +535,7 @@ run "collector_secrets_by_reference_only" {
       "RestartSec=5min\n",
       "StartLimitIntervalSec=1h\n",
       "StartLimitBurst=6\n",
-    ] : strcontains(regex("(?s)path: /etc/systemd/system/otelcol-secrets.service\n(.*?)\n  - path:", local.user_data)[0], line)])
+    ] : strcontains(jsondecode(local.host_bundle)["/etc/systemd/system/otelcol-secrets.service"].content, line)])
     error_message = "A separate one-shot unit reads the Collector's credentials into /run/otelcol before the Collector starts."
   }
 }
@@ -567,12 +568,12 @@ run "collector_cannot_reach_instance_metadata" {
   command = plan
 
   assert {
-    condition     = strcontains(regex("(?s)path: /etc/systemd/system/otelcol.service\n(.*?)\n  - path:", local.user_data)[0], "IPAddressDeny=169.254.169.254/32 fd00:ec2::254/128\n")
+    condition     = strcontains(jsondecode(local.host_bundle)["/etc/systemd/system/otelcol.service"].content, "IPAddressDeny=169.254.169.254/32 fd00:ec2::254/128\n")
     error_message = "otelcol.service cannot reach instance metadata over IPv4 or IPv6."
   }
 
   assert {
-    condition     = !strcontains(regex("(?s)path: /etc/systemd/system/otelcol-secrets.service\n(.*?)\n  - path:", local.user_data)[0], "IPAddressDeny")
+    condition     = !strcontains(jsondecode(local.host_bundle)["/etc/systemd/system/otelcol-secrets.service"].content, "IPAddressDeny")
     error_message = "otelcol-secrets.service, which reads the credentials with the host role, is the one that reaches instance metadata."
   }
 }
@@ -610,30 +611,31 @@ run "deploy_tooling" {
   command = plan
 
   assert {
-    condition = alltrue([for line in [
-      "path: /usr/local/bin/sereno-deploy",
-      "path: /usr/local/bin/sereno-canary",
-      "path: /usr/local/bin/sereno-verify-artifact",
-      "path: /usr/local/share/sereno/jq/canary-verdict.jq",
-      "path: /usr/local/share/sereno/jq/idle-port.jq",
-      "path: /usr/local/share/sereno/jq/api-weights.jq",
-      "path: /usr/local/share/sereno/jq/grafana-alerts-ok.jq",
-    ] : strcontains(local.user_data, line)])
-    error_message = "cloud-init installs sereno-deploy, the canary, the release verifier and the canary's jq filters."
+    condition = (
+      alltrue([for name, file in {
+        "sereno-deploy"          = "../../host/sereno-deploy.sh"
+        "sereno-canary"          = "../../host/canary.sh"
+        "sereno-worker-rollout"  = "../../../scripts/deploy/temporal-rollout.sh"
+        "sereno-verify-artifact" = "../../../scripts/deploy/verify-artifact.sh"
+      } : jsondecode(local.host_bundle)["/usr/local/bin/${name}"] == { mode = "0755", content = file(file) }])
+      && alltrue([for filter in ["canary-verdict", "idle-port", "api-weights", "grafana-alerts-ok", "slot-free", "version-healthy"] :
+      jsondecode(local.host_bundle)["/usr/local/share/sereno/jq/${filter}.jq"].mode == "0644"])
+    )
+    error_message = "The host bundle carries sereno-deploy, the API canary, the worker rollout, the release verifier and their jq filters."
   }
 
   assert {
-    condition     = strcontains(local.user_data, "packages:\n  - aws-nitro-enclaves-cli\n  # The deploy filters (sereno-canary).\n  - jq\n")
-    error_message = "The host installs jq from the AL2023 repository for the canary's filters."
+    condition     = strcontains(local.user_data, "packages:\n  - aws-nitro-enclaves-cli\n  # Unpacks the host bundle; the deploy filters (sereno-canary, sereno-worker-rollout).\n  - jq\n")
+    error_message = "The host installs jq from the AL2023 repository for the bundle and the deploy filters."
   }
 
   assert {
-    condition     = strcontains(regex("(?s)path: /etc/caddy/weights.env\n(.*?)\n  - path:", local.user_data)[0], "content: |\n      W8081=100\n      W8082=0")
+    condition     = strcontains(local.user_data, "  - path: /etc/caddy/weights.env\n    permissions: \"0644\"\n    content: |\n      W8081=100\n      W8082=0\n")
     error_message = "The first boot writes weights.env with all traffic on 8081."
   }
 
   assert {
-    condition     = strcontains(regex("(?s)path: /etc/systemd/system/caddy.service\n(.*?)\n  - path:", local.user_data)[0], "EnvironmentFile=/etc/caddy/weights.env\n")
+    condition     = strcontains(jsondecode(local.host_bundle)["/etc/systemd/system/caddy.service"].content, "EnvironmentFile=/etc/caddy/weights.env\n")
     error_message = "Caddy loads the API's weights from weights.env at every start and reload."
   }
 
@@ -648,6 +650,79 @@ run "deploy_tooling" {
     ])
     error_message = "deploy.env names the artifacts bucket, the environment whose release key verifies, and the Grafana stack and token secret the canary reads; never a token."
   }
+}
+
+run "host_bundle_is_a_checked_artifact" {
+  command = plan
+
+  assert {
+    condition = (
+      aws_s3_object.host_bundle.bucket == "sereno-artifacts-111111111111"
+      && aws_s3_object.host_bundle.key == "config/host/${sha256(local.host_bundle)}.json"
+      && aws_s3_object.host_bundle.content == local.host_bundle
+    )
+    error_message = "The apply uploads the host bundle under config/host/, named by its SHA-256."
+  }
+
+  assert {
+    condition = (
+      strcontains(local.user_data, "aws s3 cp s3://sereno-artifacts-111111111111/config/host/${sha256(local.host_bundle)}.json /tmp/host.json")
+      && strcontains(local.user_data, "echo \"${sha256(local.host_bundle)}  /tmp/host.json\" | sha256sum --check --quiet -")
+    )
+    error_message = "cloud-init fetches the bundle and writes its files only if its SHA-256 matches, so a new bundle is a new host."
+  }
+
+  assert {
+    condition     = strcontains(local.user_data, sha256(local.host_bundle))
+    error_message = "A change to any host file changes user_data, and so the host."
+  }
+
+  assert {
+    condition = alltrue([for file_path, file in jsondecode(local.host_bundle) :
+      startswith(file_path, "/etc/") || startswith(file_path, "/usr/local/")
+    ]) && !strcontains(local.user_data, "path: /usr/local/bin/sereno-deploy")
+    error_message = "The bundle writes only under /etc and /usr/local; user_data carries none of its files."
+  }
+
+  # Room for the worker's units and what comes after; the limit is 16 KB.
+  assert {
+    condition     = length(aws_instance.host.user_data_base64) / 4 * 3 < 8192
+    error_message = "user_data keeps to the bootstrap: under half of EC2's limit."
+  }
+}
+
+run "worker_versioning_tooling" {
+  command = plan
+
+  assert {
+    condition = (
+      strcontains(local.user_data, "https://github.com/temporalio/cli/releases/download/v1.10.0/temporal_cli_1.10.0_linux_arm64.tar.gz")
+      && strcontains(local.user_data, "echo \"6e526d2f089bf5acead2129f1f63e303b848410d5d9d86b9255359dcea6eaaa8  /tmp/temporal.tar.gz\" | sha256sum --check --quiet -")
+      && strcontains(local.user_data, "install -o root -g root -m 0755 /tmp/temporal/temporal /usr/local/bin/temporal")
+    )
+    error_message = "The Temporal CLI the rollout runs comes from the pinned release, checked by SHA-256."
+  }
+
+  assert {
+    condition = alltrue([for line in [
+      "Environment=DATABASE_USER=app_worker TEMPORAL_DEPLOYMENT_NAME=sereno-worker\n",
+      "EnvironmentFile=/etc/sereno/env\nEnvironmentFile=/opt/sereno/worker/%i/build.env\n",
+      "ExecStart=/opt/sereno/worker/%i/worker\n",
+    ] : strcontains(jsondecode(local.host_bundle)["/etc/systemd/system/sereno-worker@.service"].content, line)])
+    error_message = "Each worker slot polls as a version of sereno-worker whose Build ID sereno-deploy wrote beside its binary."
+  }
+}
+
+run "rejects_worker_versioning_env" {
+  command = plan
+
+  variables {
+    service_env = {
+      TEMPORAL_BUILD_ID = "main"
+    }
+  }
+
+  expect_failures = [var.service_env]
 }
 
 run "grafana_url_is_a_stack_url" {

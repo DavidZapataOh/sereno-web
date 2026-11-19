@@ -1,24 +1,27 @@
 #!/usr/bin/env bash
 # Installs a release from the artifacts bucket and puts it in service.
 # Usage:
-#   sereno-deploy <api|worker> <version> <sha256>          installs it and restarts the serving instance on it:
-#                                                          the API's port with weight 100 in /etc/caddy/weights.env,
-#                                                          the worker's slot a
+#   sereno-deploy api <version> <sha256>                   installs it and restarts the API's port with weight 100
+#                                                          in /etc/caddy/weights.env on it
+#   sereno-deploy worker <a|b> <version> <sha256>          installs it on that worker slot and starts it there, as
+#                                                          its Build ID; sereno-worker-rollout then rolls it out
 #   sereno-deploy install <api|worker> <version> <sha256>  installs it only
 #   sereno-deploy canary api <version> <sha256>            installs it and moves the API's traffic to it through
 #                                                          sereno-canary, whose result and exit status it returns
 #   sereno-deploy rollback api                             finishes a canary that was killed (sereno-canary rollback)
 #   sereno-deploy migrate api <version>                    runs its `api migrate` as the migrator database user
 # Each instance runs /opt/sereno/<service>/<port or slot>/<service>, a link to an installed version, so a reboot
-# starts what was serving. The binary, its signed statement and bundle are downloaded into a private directory,
-# checked there (the SHA-256 given, and sereno-verify-artifact against the environment's public key in SSM
-# /sereno/<env>/release-signing/public-key) and installed from it to /opt/sereno/<service>/<version>/.
+# starts what was serving. A worker version is installed with build.env, TEMPORAL_BUILD_ID=<version>, which its
+# slot's unit reads through the same link. The binary, its signed statement and bundle are downloaded into a
+# private directory, checked there (the SHA-256 given, and sereno-verify-artifact against the environment's
+# public key in SSM /sereno/<env>/release-signing/public-key) and installed from it to
+# /opt/sereno/<service>/<version>/.
 # Exits 2 on bad arguments, 3 when the download does not have the SHA-256 or does not verify, 4 when the
 # version is already installed with other bytes (in these three cases nothing on the host changes) and 5
 # while another deploy runs. Redeploying installed bytes (a rollback) only moves the link and restarts.
 set -euo pipefail
 
-usage() { echo "usage: $(basename "$0") [install | canary] <api|worker> <version> <sha256> | rollback api | migrate api <version>" >&2; exit 2; }
+usage() { echo "usage: $(basename "$0") api <version> <sha256> | worker <a|b> <version> <sha256> | [install | canary] <api|worker> <version> <sha256> | rollback api | migrate api <version>" >&2; exit 2; }
 
 mode=deploy
 case "${1:-}" in install | canary | rollback | migrate) mode="$1" && shift ;; esac
@@ -47,6 +50,12 @@ if [ "$mode" = migrate ]; then
     --property=MemoryMax=512M --setenv=DATABASE_USER=migrator \
     "$binary" migrate
 fi
+slot=
+if [ "$mode" = deploy ] && [ "${1:-}" = worker ]; then
+  [ $# -eq 4 ] && [[ "$2" =~ ^(a|b)$ ]] || usage
+  slot="$2"
+  set -- "$1" "$3" "$4"
+fi
 [ $# -eq 3 ] || usage
 service="$1" version="$2" sha256="$3"
 case "$service" in api | worker) ;; *) usage ;; esac
@@ -67,7 +76,7 @@ root="${SERENO_ROOT:-/opt/sereno}/$service"
 exec 9>"${SERENO_DEPLOY_LOCK:-/run/sereno-deploy.lock}"
 flock -n 9 || { echo "another deploy is running" >&2; exit 5; }
 
-# The instance a direct deploy restarts: the API port serving all traffic, or worker slot a.
+# The instance a direct deploy restarts: the API port serving all traffic, or the worker slot given.
 if [ "$mode" = deploy ]; then
   if [ "$service" = api ]; then
     if [ -e "${CANARY_STATE:-/var/lib/sereno/canary.state}" ]; then
@@ -81,7 +90,7 @@ if [ "$mode" = deploy ]; then
     esac
     unit="sereno-api@$instance.service"
   else
-    instance=a unit="sereno-worker@a.service"
+    instance="$slot" unit="sereno-worker@$slot.service"
   fi
 fi
 
@@ -113,6 +122,12 @@ else
   mkdir -p "$root/$version"
   install -m 0755 "$download/$service" "$installed"
 fi
+# The worker polls as Build ID <version> of the Worker Deployment its unit names.
+if [ "$service" = worker ]; then
+  printf 'TEMPORAL_BUILD_ID=%s\n' "$version" >"$root/$version/build.env.new"
+  chmod 0644 "$root/$version/build.env.new"
+  mv "$root/$version/build.env.new" "$root/$version/build.env"
+fi
 rm -rf "$download"
 trap - EXIT
 
@@ -127,6 +142,8 @@ case "$mode" in
     # rename(2) replaces the link in one step, so the unit never sees a missing binary.
     ln -sfn "$version" "$root/$instance.new"
     python3 -c 'import os, sys; os.replace(sys.argv[1], sys.argv[2])' "$root/$instance.new" "$root/$instance"
+    # A worker slot also starts at boot; the API's ports are enabled by its canary.
+    [ "$service" = api ] || systemctl enable "$unit"
     systemctl restart "$unit"
     echo "$service $version serves on $instance"
     ;;

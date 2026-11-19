@@ -168,14 +168,56 @@ untouched() {
   [ "$(grep -c '^systemctl' "$CALLS")" -eq 0 ]
 }
 
-@test "a worker release is linked to slot a and restarted there" {
+@test "a worker release is installed on the slot given, with its Build ID, and started there" {
   release worker v2 'echo worker'
+  mkdir -p "$SERENO_ROOT/worker/v1" && ln -s v1 "$SERENO_ROOT/worker/a"
 
-  run bash "$script" worker v2 "$(release_sha256 worker)"
+  run bash "$script" worker b v2 "$(release_sha256 worker)"
 
   [ "$status" -eq 0 ]
-  [ "$(readlink "$SERENO_ROOT/worker/a")" = v2 ]
-  grep -qx 'systemctl restart sereno-worker@a.service' "$CALLS"
+  [ "$(readlink "$SERENO_ROOT/worker/b")" = v2 ]
+  [ "$(cat "$SERENO_ROOT/worker/b/build.env")" = TEMPORAL_BUILD_ID=v2 ]
+  [ "$(stat -f %Lp "$SERENO_ROOT/worker/v2/build.env" 2>/dev/null || stat -c %a "$SERENO_ROOT/worker/v2/build.env")" = 644 ]
+  grep -qx 'systemctl enable sereno-worker@b.service' "$CALLS"
+  grep -qx 'systemctl restart sereno-worker@b.service' "$CALLS"
+  # The other slot keeps its version and its worker.
+  [ "$(readlink "$SERENO_ROOT/worker/a")" = v1 ]
+  [ "$(grep -c 'sereno-worker@a' "$CALLS")" -eq 0 ]
+}
+
+@test "install of a worker writes its Build ID beside it, and only that" {
+  release worker v2 'echo worker'
+
+  run bash "$script" install worker v2 "$(release_sha256 worker)"
+
+  [ "$status" -eq 0 ]
+  [ "$(cat "$SERENO_ROOT/worker/v2/build.env")" = TEMPORAL_BUILD_ID=v2 ]
+  [ ! -e "$SERENO_ROOT/worker/a" ] && [ ! -e "$SERENO_ROOT/worker/b" ]
+  [ "$(grep -c '^systemctl' "$CALLS")" -eq 0 ]
+}
+
+@test "a worker goes to a named slot only: no direct deploy, no other slot, no API slot" {
+  release worker v2 'echo worker'
+  for args in "worker v2 $(release_sha256 worker)" "worker c v2 $(release_sha256 worker)" "api a v2 $(release_sha256)" \
+    "canary worker v2 $(release_sha256 worker)"; do
+    # shellcheck disable=SC2086
+    run bash "$script" $args
+    [ "$status" -eq 2 ] || { echo "accepted $args"; false; }
+  done
+
+  [ ! -s "$CALLS" ]
+}
+
+@test "a worker release that does not verify leaves the slot untouched" {
+  release worker v2 'echo worker' foreign
+  mkdir -p "$SERENO_ROOT/worker/v1" && ln -s v1 "$SERENO_ROOT/worker/b"
+
+  run bash "$script" worker b v2 "$(release_sha256 worker)"
+
+  [ "$status" -eq 3 ]
+  [ "$(readlink "$SERENO_ROOT/worker/b")" = v1 ]
+  [ ! -e "$SERENO_ROOT/worker/v2" ]
+  [ "$(grep -c '^systemctl' "$CALLS")" -eq 0 ]
 }
 
 @test "install only installs: no link moves and no unit changes" {

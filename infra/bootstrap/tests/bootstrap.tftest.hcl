@@ -218,13 +218,19 @@ run "deploy_role_publishes_releases_and_runs_commands_on_the_host" {
       for s in jsondecode(module.github_oidc[0].role_policies["github-deploy"]).Statement :
       jsonencode([s.Action, s.Resource]) if contains(flatten([s.Action]), "ssm:PutParameter")
       ] == [
-      jsonencode([["ssm:GetParameter", "ssm:PutParameter"], ["arn:aws:ssm:us-east-1:111111111111:parameter/sereno/prod/deployed/api"]]),
+      jsonencode([["ssm:GetParameter", "ssm:PutParameter"], [
+        "arn:aws:ssm:us-east-1:111111111111:parameter/sereno/prod/deployed/api",
+        "arn:aws:ssm:us-east-1:111111111111:parameter/sereno/prod/deployed/worker",
+      ]]),
     ]
     error_message = "The deploy role reads and writes only prod's deployed-commit parameters."
   }
 
   assert {
-    condition     = aws_ssm_parameter.deployed["api"].name == "/sereno/prod/deployed/api" && aws_ssm_parameter.deployed["api"].value == "none" && aws_ssm_parameter.deployed["api"].type == "String"
+    condition = keys(aws_ssm_parameter.deployed) == ["api", "worker"] && alltrue([
+      for service, parameter in aws_ssm_parameter.deployed :
+      parameter.name == "/sereno/prod/deployed/${service}" && parameter.value == "none" && parameter.type == "String"
+    ])
     error_message = "Prod has a deployed-commit parameter per service, none until the first promoted release."
   }
 

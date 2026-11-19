@@ -17,7 +17,7 @@ locals {
   }
 
   # Set by the module and the units; systemd's EnvironmentFile would override the units' Environment.
-  reserved_env = ["PORT", "DATABASE_USER", "DATABASE_HOST", "DATABASE_PORT", "DATABASE_NAME"]
+  reserved_env = ["PORT", "DATABASE_USER", "DATABASE_HOST", "DATABASE_PORT", "DATABASE_NAME", "TEMPORAL_DEPLOYMENT_NAME", "TEMPORAL_BUILD_ID"]
   service_env = merge(var.service_env, {
     DATABASE_HOST = var.db_endpoint
     DATABASE_PORT = tostring(var.db_port)
@@ -72,53 +72,67 @@ locals {
 
   host_files   = "${path.module}/../../host"
   deploy_files = "${path.module}/../../../scripts/deploy"
-  user_data = templatefile("${path.module}/cloud-init.yaml.tftpl", {
-    enclave_cpu_count  = var.enclave_cpu_count
-    enclave_memory_mib = var.enclave_memory_mib
-    caddy_version      = var.caddy_version
-    caddy_sha256       = var.caddy_sha256
-    otelcol_version    = var.otelcol_version
-    otelcol_sha256     = var.otelcol_sha256
-    otelcol_config_key = aws_s3_object.collector_config.key
-    otelcol_config_sha = filesha256(local.collector_config)
-    collector_env      = local.collector_env
-    service_env        = local.service_env
-    caddy_env          = local.caddy_env
-    deploy_env         = local.deploy_env
-    artifacts_bucket   = var.artifacts_bucket_name
-    restore_caddy      = local.staging
-    stop_at_expiry     = var.stop_at_expiry
-    public_ip          = aws_eip.host.public_ip
-    files = merge(
+
+  # The host's units, configuration and tooling exceed what user_data can carry, so they travel as one
+  # artifact named by its SHA-256 (path => mode and content), which cloud-init checks before it writes them.
+  host_bundle = jsonencode(merge(
+    { for file_path, content in {
+      "/etc/caddy/Caddyfile"                            = file("${local.host_files}/Caddyfile")
+      "/etc/systemd/system/caddy.service"               = file("${local.host_files}/caddy.service")
+      "/etc/systemd/system/sereno-api@.service"         = file("${local.host_files}/sereno-api@.service")
+      "/etc/systemd/system/sereno-worker@.service"      = file("${local.host_files}/sereno-worker@.service")
+      "/etc/systemd/system/otelcol.service"             = file("${local.host_files}/otelcol.service")
+      "/etc/systemd/system/otelcol-secrets.service"     = file("${local.host_files}/otelcol-secrets.service")
+      "/usr/local/share/sereno/jq/canary-verdict.jq"    = file("${local.host_files}/jq/canary-verdict.jq")
+      "/usr/local/share/sereno/jq/idle-port.jq"         = file("${local.host_files}/jq/idle-port.jq")
+      "/usr/local/share/sereno/jq/api-weights.jq"       = file("${local.host_files}/jq/api-weights.jq")
+      "/usr/local/share/sereno/jq/grafana-alerts-ok.jq" = file("${local.deploy_files}/jq/grafana-alerts-ok.jq")
+      "/usr/local/share/sereno/jq/slot-free.jq"         = file("${local.deploy_files}/jq/slot-free.jq")
+      "/usr/local/share/sereno/jq/version-healthy.jq"   = file("${local.deploy_files}/jq/version-healthy.jq")
+    } : file_path => { mode = "0644", content = content } },
+    { for file_path, content in merge(
       {
-        "/etc/caddy/Caddyfile"                        = file("${local.host_files}/Caddyfile")
-        "/etc/systemd/system/caddy.service"           = file("${local.host_files}/caddy.service")
-        "/etc/systemd/system/sereno-api@.service"     = file("${local.host_files}/sereno-api@.service")
-        "/etc/systemd/system/sereno-worker@.service"  = file("${local.host_files}/sereno-worker@.service")
-        "/etc/systemd/system/otelcol.service"         = file("${local.host_files}/otelcol.service")
-        "/etc/systemd/system/otelcol-secrets.service" = file("${local.host_files}/otelcol-secrets.service")
-        # Only at the first boot: afterwards every deploy owns the weights, and a restart keeps them.
-        "/etc/caddy/weights.env"                          = "W8081=100\nW8082=0\n"
-        "/usr/local/share/sereno/jq/canary-verdict.jq"    = file("${local.host_files}/jq/canary-verdict.jq")
-        "/usr/local/share/sereno/jq/idle-port.jq"         = file("${local.host_files}/jq/idle-port.jq")
-        "/usr/local/share/sereno/jq/api-weights.jq"       = file("${local.host_files}/jq/api-weights.jq")
-        "/usr/local/share/sereno/jq/grafana-alerts-ok.jq" = file("${local.deploy_files}/jq/grafana-alerts-ok.jq")
+        "/usr/local/bin/sereno-deploy"          = file("${local.host_files}/sereno-deploy.sh")
+        "/usr/local/bin/sereno-canary"          = file("${local.host_files}/canary.sh")
+        "/usr/local/bin/sereno-worker-rollout"  = file("${local.deploy_files}/temporal-rollout.sh")
+        "/usr/local/bin/sereno-verify-artifact" = file("${local.deploy_files}/verify-artifact.sh")
+        "/usr/local/bin/otelcol-secrets"        = file("${local.host_files}/otelcol-secrets.sh")
       },
+      local.staging ? { "/usr/local/bin/sereno-tls-backup" = file("${local.host_files}/sereno-tls-backup.sh") } : {},
+    ) : file_path => { mode = "0755", content = content } },
+  ))
+
+  user_data = templatefile("${path.module}/cloud-init.yaml.tftpl", {
+    enclave_cpu_count    = var.enclave_cpu_count
+    enclave_memory_mib   = var.enclave_memory_mib
+    caddy_version        = var.caddy_version
+    caddy_sha256         = var.caddy_sha256
+    otelcol_version      = var.otelcol_version
+    otelcol_sha256       = var.otelcol_sha256
+    otelcol_config_key   = aws_s3_object.collector_config.key
+    otelcol_config_sha   = filesha256(local.collector_config)
+    temporal_cli_version = var.temporal_cli_version
+    temporal_cli_sha256  = var.temporal_cli_sha256
+    host_bundle_key      = aws_s3_object.host_bundle.key
+    host_bundle_sha      = sha256(local.host_bundle)
+    collector_env        = local.collector_env
+    service_env          = local.service_env
+    caddy_env            = local.caddy_env
+    deploy_env           = local.deploy_env
+    artifacts_bucket     = var.artifacts_bucket_name
+    restore_caddy        = local.staging
+    stop_at_expiry       = var.stop_at_expiry
+    public_ip            = aws_eip.host.public_ip
+    # The expiry backstop stays in user_data, so it runs even when the bundle cannot be fetched.
+    files = merge(
+      # Only at the first boot: afterwards every deploy owns the weights, and a restart keeps them.
+      { "/etc/caddy/weights.env" = "W8081=100\nW8082=0\n" },
       var.stop_at_expiry ? {
         "/etc/systemd/system/sereno-expiry.service" = file("${local.host_files}/sereno-expiry.service")
         "/etc/systemd/system/sereno-expiry.timer"   = file("${local.host_files}/sereno-expiry.timer")
       } : {},
     )
-    scripts = merge(
-      {
-        "/usr/local/bin/sereno-deploy"          = file("${local.host_files}/sereno-deploy.sh")
-        "/usr/local/bin/sereno-canary"          = file("${local.host_files}/canary.sh")
-        "/usr/local/bin/sereno-verify-artifact" = file("${local.deploy_files}/verify-artifact.sh")
-        "/usr/local/bin/otelcol-secrets"        = file("${local.host_files}/otelcol-secrets.sh")
-      },
-      local.staging ? { "/usr/local/bin/sereno-tls-backup" = file("${local.host_files}/sereno-tls-backup.sh") } : {},
-      var.stop_at_expiry ? { "/usr/local/bin/sereno-expiry" = file("${local.host_files}/sereno-expiry.sh") } : {},
-    )
+    scripts = var.stop_at_expiry ? { "/usr/local/bin/sereno-expiry" = file("${local.host_files}/sereno-expiry.sh") } : {}
   })
 }
 
@@ -131,6 +145,18 @@ resource "aws_s3_object" "collector_config" {
   source       = local.collector_config
   source_hash  = filemd5(local.collector_config)
   content_type = "application/yaml"
+
+  tags = {
+    component = "host"
+  }
+}
+
+resource "aws_s3_object" "host_bundle" {
+  #checkov:skip=CKV_AWS_186:The artifacts bucket encrypts with SSE-S3 like the releases beside it; the bundle holds no secret
+  bucket       = var.artifacts_bucket_name
+  key          = "config/host/${sha256(local.host_bundle)}.json"
+  content      = local.host_bundle
+  content_type = "application/json"
 
   tags = {
     component = "host"
@@ -191,10 +217,10 @@ resource "aws_iam_role_policy" "host" {
           Resource = ["${var.artifacts_bucket_arn}/releases/*"]
         },
         {
-          Sid      = "ReadCollectorConfig"
+          Sid      = "ReadHostConfig"
           Effect   = "Allow"
           Action   = ["s3:GetObject"]
-          Resource = ["${var.artifacts_bucket_arn}/config/otelcol/*"]
+          Resource = ["${var.artifacts_bucket_arn}/config/otelcol/*", "${var.artifacts_bucket_arn}/config/host/*"]
         },
         {
           Sid      = "UseObjectAndKeystoreKeys"

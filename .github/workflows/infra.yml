@@ -97,6 +97,10 @@ jobs:
               - infra/smoke/enclave-kms/**
               - infra/smoke/latency/**
               - infra/smoke/temporal/**
+              - scripts/deploy/temporal-rollout.sh
+              - scripts/deploy/worker-drill.sh
+              - scripts/deploy/jq/**
+              - scripts/deploy/test/fixtures/rules-*.json
             prod:
               - .github/workflows/infra.yml
               - infra/envs/prod/**
@@ -257,6 +261,11 @@ jobs:
       - run: cargo fmt --manifest-path infra/smoke/Cargo.toml --all --check
       - run: cargo clippy --manifest-path infra/smoke/Cargo.toml --workspace --all-targets -- -D warnings
       - run: cargo nextest run --manifest-path infra/smoke/Cargo.toml --workspace
+      # The worker rollout on its own dev server, with the CLI release the host installs.
+      - name: Worker rollout drill
+        run: |
+          cargo build --manifest-path infra/smoke/Cargo.toml -p smoke-temporal-worker --bins
+          PATH="$RUNNER_TEMP:$PATH" scripts/deploy/worker-drill.sh infra/smoke/target/debug
       - run: cargo deny --manifest-path infra/smoke/Cargo.toml --config infra/smoke/deny.toml check
 
   # Staging is planned when a session brings it up, so pull requests and the daily drift check plan prod only.

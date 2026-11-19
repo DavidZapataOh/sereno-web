@@ -92,6 +92,28 @@ variable "otelcol_sha256" {
   }
 }
 
+variable "temporal_cli_version" {
+  description = "Temporal CLI release installed from GitHub; sereno-worker-rollout runs it, and infra.yml's worker drill uses the same version."
+  type        = string
+  default     = "1.10.0"
+
+  validation {
+    condition     = can(regex("^[0-9]+\\.[0-9]+\\.[0-9]+$", var.temporal_cli_version))
+    error_message = "temporal_cli_version must be an exact x.y.z release."
+  }
+}
+
+variable "temporal_cli_sha256" {
+  description = "SHA-256 of temporal_cli_<version>_linux_arm64.tar.gz from the GitHub release's checksums."
+  type        = string
+  default     = "6e526d2f089bf5acead2129f1f63e303b848410d5d9d86b9255359dcea6eaaa8"
+
+  validation {
+    condition     = can(regex("^[0-9a-f]{64}$", var.temporal_cli_sha256))
+    error_message = "temporal_cli_sha256 must be a lowercase hex SHA-256."
+  }
+}
+
 variable "sampling_percentage" {
   description = "Share of the ordinary traces the Collector keeps; errors and slow traces are always kept. Null: 10 in prod, 100 in staging."
   type        = number

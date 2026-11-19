@@ -279,13 +279,14 @@ EOF
 
 # --- changed-services.sh ---
 
-# A repository whose first commit holds a file in each service's inputs; $base is that commit.
+# A repository whose first commit holds the API (no worker yet) and a file in each of its inputs; $base is that
+# commit.
 repo() {
   git init -q "$BATS_TEST_TMPDIR/repo"
   cd "$BATS_TEST_TMPDIR/repo"
   git config user.email t@example.com && git config user.name t
   mkdir -p services/api crates/store docs
-  touch services/api/main.rs crates/store/lib.rs Cargo.lock docs/a.md
+  touch services/api/Cargo.toml services/api/main.rs crates/store/lib.rs Cargo.lock docs/a.md
   git add -A && git commit -qm base
   base="$(git rev-parse HEAD)"
 }
@@ -304,8 +305,8 @@ changes() {
   for path in services/api/main.rs crates/store/lib.rs Cargo.lock Cargo.toml rust-toolchain.toml infra/build/al2023.Dockerfile infra/host/build-release.sh; do
     git reset -q --hard "$base"
     change "$path"
-    changes HEAD "api=$base"
-    [ "$output" = "api=true" ] || { echo "$path: $output"; false; }
+    changes HEAD "api=$base" "worker=$base"
+    [ "${lines[0]}" = "api=true" ] || { echo "$path: $output"; false; }
   done
 }
 
@@ -314,10 +315,10 @@ changes() {
   change docs/a.md
   change infra/host/Caddyfile
 
-  changes HEAD "api=$base"
+  changes HEAD "api=$base" "worker=$base"
 
   [ "$status" -eq 0 ]
-  [ "$output" = "api=false" ]
+  [ "${lines[0]}" = "api=false" ]
   [[ "$stderr" == *"api: nothing to ship since $base"* ]]
 }
 
@@ -325,9 +326,9 @@ changes() {
   repo
   change docs/a.md
 
-  changes HEAD api=none
+  changes HEAD api=none worker=none
 
-  [ "$output" = "api=true" ]
+  [ "${lines[0]}" = "api=true" ]
   [[ "$stderr" == *"api: never deployed"* ]]
 }
 
@@ -338,9 +339,9 @@ changes() {
   change services/api/main.rs
   change docs/a.md
 
-  changes HEAD "api=$base"
+  changes HEAD "api=$base" "worker=$base"
 
-  [ "$output" = "api=true" ]
+  [ "${lines[0]}" = "api=true" ]
 }
 
 @test "changes: a promoted release whose comment failed is not shipped again" {
@@ -349,9 +350,9 @@ changes() {
   promoted="$(git rev-parse HEAD)"
   change docs/a.md
 
-  changes HEAD "api=$promoted"
+  changes HEAD "api=$promoted" "worker=$promoted"
 
-  [ "$output" = "api=false" ]
+  [ "${lines[0]}" = "api=false" ]
 }
 
 @test "changes: a re-run of a run older than the deployed commit ships nothing and says so" {
@@ -361,29 +362,53 @@ changes() {
   change services/api/main.rs
   deployed="$(git rev-parse HEAD)"
 
-  changes "$old" "api=$deployed"
+  changes "$old" "api=$deployed" "worker=$deployed"
 
   [ "$status" -eq 0 ]
-  [ "$output" = "api=false" ]
+  [ "${lines[0]}" = "api=false" ]
   [[ "$stderr" == *"api: not shipped: $old does not descend from the deployed $deployed"* ]]
 
   # A deployed commit this history does not have is no ancestor either.
-  changes HEAD api=0123456789abcdef0123456789abcdef01234567
-  [ "$output" = "api=false" ]
+  changes HEAD api=0123456789abcdef0123456789abcdef01234567 worker=none
+  [ "${lines[0]}" = "api=false" ]
+}
+
+@test "changes: the worker ships only once its service exists, then as the API does" {
+  repo
+  change crates/store/lib.rs
+
+  changes HEAD "api=$base" "worker=$base"
+
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf 'api=true\nworker=false')" ]
+  [[ "$stderr" == *"worker: not shipped: HEAD has no services/worker"* ]]
+
+  change services/worker/Cargo.toml
+  changes HEAD "api=$base" "worker=$base"
+  [ "$output" = "$(printf 'api=true\nworker=true')" ]
+
+  # Nothing of the worker's changed since its deployed commit: only the API's own code moved.
+  worker="$(git rev-parse HEAD)"
+  change services/api/main.rs
+  changes HEAD "api=$base" "worker=$worker"
+  [ "$output" = "$(printf 'api=true\nworker=false')" ]
+  change services/worker/src/main.rs
+  changes HEAD "api=$base" "worker=$worker"
+  [ "$output" = "$(printf 'api=true\nworker=true')" ]
 }
 
 @test "changes: the same commit again ships nothing" {
   repo
 
-  changes HEAD "api=$base"
+  changes HEAD "api=$base" "worker=$base"
 
-  [ "$output" = "api=false" ]
+  [ "${lines[0]}" = "api=false" ]
 }
 
 @test "changes: every service needs its deployed commit, and nothing else is accepted" {
   repo
 
-  for args in "HEAD" "HEAD api=" "HEAD api=main" "HEAD api=none worker=none" "HEAD web=none"; do
+  for args in "HEAD" "HEAD api=none" "HEAD api= worker=none" "HEAD api=main worker=none" "HEAD api=none worker=none web=none" "HEAD web=none worker=none"; do
     run "$deploy/changed-services.sh" $args
     [ "$status" -eq 2 ] || { echo "accepted $args"; false; }
   done
@@ -432,9 +457,19 @@ changes() {
   grep -qx 'aws ssm put-parameter --name /sereno/prod/deployed/api --value 0123456789abcdef0123456789abcdef01234567 --type String --overwrite' "$CALLS"
 }
 
+@test "deployed commit: the worker has its own" {
+  fake_host prod
+  export FAKE_DEPLOYED_WORKER=0123456789abcdef0123456789abcdef01234567
+  run --separate-stderr "$deploy/deployed-commit.sh" get prod worker
+  [ "$status" -eq 0 ] && [ "$output" = "$FAKE_DEPLOYED_WORKER" ]
+  run "$deploy/deployed-commit.sh" set prod worker 89abcdef0123456789abcdef0123456789abcdef
+  [ "$status" -eq 0 ]
+  grep -qx 'aws ssm put-parameter --name /sereno/prod/deployed/worker --value 89abcdef0123456789abcdef0123456789abcdef --type String --overwrite' "$CALLS"
+}
+
 @test "deployed commit: refuses bad arguments" {
   fake_host prod
-  for args in "get prod" "get dev api" "get prod web" "set prod api" "set prod api abc" "put prod api 0123456789abcdef0123456789abcdef01234567"; do
+  for args in "get prod" "get dev api" "get prod web" "set prod api" "set prod api abc" "set prod web 0123456789abcdef0123456789abcdef01234567" "put prod api 0123456789abcdef0123456789abcdef01234567"; do
     run "$deploy/deployed-commit.sh" $args
     [ "$status" -eq 2 ] || { echo "accepted $args"; false; }
   done
@@ -510,6 +545,25 @@ ok_until() {
   run outcome "$(jq -c . "$fixtures/canary-promoted.json")" $(ok_until record) rollback=skipped
 
   jq -e '.failed_stage == "record" and .status == "PROMOTED" and .needs_person == false' <<<"$output"
+}
+
+@test "outcome: the worker's stages count in the order given, its rollout as the result" {
+  stages=(checkout=success release=success credentials=success gate=success slot=success install=success)
+  run outcome "$(jq -c '.status = "PROMOTED"' "$fixtures/canary-promoted.json")" "${stages[@]}" rollout=success record=success retire=failure rollback=skipped
+  jq -e '.failed_stage == "retire" and .status == "PROMOTED" and .needs_person == false' <<<"$output"
+
+  run outcome '{"status":"ROLLED_BACK"}' "${stages[@]}" rollout=failure record=skipped retire=skipped rollback=success
+  jq -e '.failed_stage == "rollout" and .status == "ROLLED_BACK" and .needs_person == false' <<<"$output"
+
+  run outcome '{"status":"ROLLBACK_FAILED"}' "${stages[@]}" rollout=failure record=skipped retire=skipped rollback=success
+  jq -e '.needs_person == true' <<<"$output"
+
+  # Cut short, and the step that finishes it failed too.
+  run outcome "" "${stages[@]}" rollout=cancelled record=skipped retire=skipped rollback=failure
+  jq -e '.failed_stage == "rollout" and .status == null and .needs_person == true' <<<"$output"
+
+  run outcome "" checkout=success release=success credentials=success gate=success slot=failure install=skipped rollout=skipped record=skipped retire=skipped rollback=skipped
+  jq -e '.failed_stage == "slot" and .needs_person == false' <<<"$output"
 }
 
 @test "outcome: refuses unknown stages or outcomes" {
