@@ -1,57 +1,88 @@
 #!/usr/bin/env bats
-# Runs verify-artifact.sh with the real cosign against a real public Sigstore bundle: syft 1.56.0's
-# checksums.txt, signed keyless by https://github.com/anchore/syft/.github/workflows/release.yaml on
-# main. cosign fetches Sigstore's trusted root, so these tests need the network.
+# Runs verify-artifact.sh against bundles that cosign writes with the release signing config and a local
+# P-256 key: the same ECDSA P-256 SHA-256 signature AWS KMS returns for the release key. Offline.
+
+setup_file() {
+  export KEYS="$BATS_FILE_TMPDIR"
+  local config="$BATS_TEST_DIRNAME/../signing-config.json"
+  for name in release foreign; do
+    openssl ecparam -name prime256v1 -genkey -noout -out "$KEYS/$name.ec.pem"
+    openssl pkcs8 -topk8 -nocrypt -in "$KEYS/$name.ec.pem" -out "$KEYS/$name.key.pem"
+    openssl ec -in "$KEYS/$name.ec.pem" -pubout -out "$KEYS/$name.pub" 2>/dev/null
+    COSIGN_PASSWORD=test cosign import-key-pair --key "$KEYS/$name.key.pem" --output-key-prefix "$KEYS/$name" >/dev/null
+  done
+  head -c 4096 /dev/urandom >"$KEYS/api"
+  for name in release foreign; do
+    COSIGN_PASSWORD=test cosign sign-blob --key "$KEYS/$name.key" --signing-config "$config" \
+      --bundle "$KEYS/api.$name.sigstore.json" "$KEYS/api" >/dev/null 2>&1
+  done
+}
 
 setup() {
   script="$BATS_TEST_DIRNAME/../verify-artifact.sh"
-  fixtures="$BATS_TEST_DIRNAME/fixtures"
 }
 
-@test "accepts a blob signed by the identity it is told to trust" {
-  CERTIFICATE_IDENTITY_REGEXP='^https://github\.com/anchore/syft/\.github/workflows/release\.yaml@refs/heads/main$' \
-    run "$script" "$fixtures/foreign.bin" "$fixtures/foreign.sigstore.json"
+@test "accepts a release signed by the release key" {
+  run "$script" "$KEYS/api" "$KEYS/api.release.sigstore.json" "$KEYS/release.pub"
 
   [ "$status" -eq 0 ]
 }
 
-@test "rejects a blob signed by another identity" {
-  run "$script" "$fixtures/foreign.bin" "$fixtures/foreign.sigstore.json"
+@test "agrees with cosign, which accepts the same bundle offline" {
+  run cosign verify-blob --key "$KEYS/release.pub" --bundle "$KEYS/api.release.sigstore.json" \
+    --insecure-ignore-tlog=true "$KEYS/api"
 
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 0 ]
 }
 
-@test "rejects a blob signed by the right identity but from another issuer" {
-  CERTIFICATE_IDENTITY_REGEXP='^https://github\.com/anchore/syft/\.github/workflows/release\.yaml@refs/heads/main$' \
-    CERTIFICATE_OIDC_ISSUER=https://accounts.google.com \
-    run "$script" "$fixtures/foreign.bin" "$fixtures/foreign.sigstore.json"
+@test "rejects a release signed by another key" {
+  run "$script" "$KEYS/api" "$KEYS/api.foreign.sigstore.json" "$KEYS/release.pub"
 
   [ "$status" -eq 1 ]
 }
 
 @test "rejects bytes that are not the ones signed" {
-  { cat "$fixtures/foreign.bin"; echo; } >"$BATS_TEST_TMPDIR/tampered.bin"
+  { cat "$KEYS/api"; echo; } >"$BATS_TEST_TMPDIR/api"
 
-  CERTIFICATE_IDENTITY_REGEXP='^https://github\.com/anchore/syft/\.github/workflows/release\.yaml@refs/heads/main$' \
-    run "$script" "$BATS_TEST_TMPDIR/tampered.bin" "$fixtures/foreign.sigstore.json"
+  run "$script" "$BATS_TEST_TMPDIR/api" "$KEYS/api.release.sigstore.json" "$KEYS/release.pub"
+
+  [ "$status" -eq 1 ]
+}
+
+@test "rejects a bundle without a signature" {
+  jq 'del(.messageSignature.signature)' "$KEYS/api.release.sigstore.json" >"$BATS_TEST_TMPDIR/bundle.json"
+
+  run "$script" "$KEYS/api" "$BATS_TEST_TMPDIR/bundle.json" "$KEYS/release.pub"
+
+  [ "$status" -eq 1 ]
+}
+
+@test "rejects a file that is not a bundle" {
+  run "$script" "$KEYS/api" "$KEYS/api" "$KEYS/release.pub"
 
   [ "$status" -eq 1 ]
 }
 
 @test "rejects a missing bundle" {
-  run "$script" "$fixtures/foreign.bin" /nonexistent
+  run "$script" "$KEYS/api" /nonexistent "$KEYS/release.pub"
 
   [ "$status" -eq 2 ]
 }
 
 @test "rejects a missing file" {
-  run "$script" /nonexistent "$fixtures/foreign.sigstore.json"
+  run "$script" /nonexistent "$KEYS/api.release.sigstore.json" "$KEYS/release.pub"
 
   [ "$status" -eq 2 ]
 }
 
-@test "rejects a call without exactly a file and a bundle" {
-  run "$script" "$fixtures/foreign.bin"
+@test "rejects a missing public key" {
+  run "$script" "$KEYS/api" "$KEYS/api.release.sigstore.json" /nonexistent
+
+  [ "$status" -eq 2 ]
+}
+
+@test "rejects a call without a file, a bundle and a public key" {
+  run "$script" "$KEYS/api" "$KEYS/api.release.sigstore.json"
 
   [ "$status" -eq 2 ]
 }

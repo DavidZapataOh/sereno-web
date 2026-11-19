@@ -27,8 +27,9 @@ locals {
     [for w in ["release", "deploy-api", "deploy-worker"] : ".github/workflows/${w}.yml@refs/heads/main"],
     var.env == "staging" ? [for w in ["canary-drill", "migration-drill"] : ".github/workflows/${w}.yml@refs/heads/main"] : [],
   )
-  artifacts_bucket_arn = "arn:aws:s3:::sereno-artifacts-${local.account_id}"
-  region               = data.aws_region.current.region
+  artifacts_bucket_arn         = "arn:aws:s3:::sereno-artifacts-${local.account_id}"
+  release_public_key_parameter = "/sereno/${var.env}/release-signing/public-key"
+  region                       = data.aws_region.current.region
 
   ci_roles = local.member ? {
     github-terraform-plan = {
@@ -75,10 +76,13 @@ locals {
             Resource = "arn:aws:ssm:${local.region}::document/AWS-RunShellScript"
           },
           {
-            Sid      = "FindTheHost"
-            Effect   = "Allow"
-            Action   = "ssm:GetParameter"
-            Resource = "arn:aws:ssm:${local.region}:${local.account_id}:parameter/sereno/${var.env}/host/instance_id"
+            Sid    = "FindTheHostAndTheReleaseKey"
+            Effect = "Allow"
+            Action = "ssm:GetParameter"
+            Resource = [
+              "arn:aws:ssm:${local.region}:${local.account_id}:parameter/sereno/${var.env}/host/instance_id",
+              "arn:aws:ssm:${local.region}:${local.account_id}:parameter${local.release_public_key_parameter}",
+            ]
           },
           # These actions have no resource-level permissions.
           {
@@ -253,6 +257,90 @@ resource "aws_secretsmanager_secret" "temporal_rotator" {
   lifecycle {
     prevent_destroy = true
   }
+}
+
+# Signs every release (release.yml, full-cycle.sh) without a public transparency log: the hosts verify
+# with its public key, published in SSM (scripts/deploy/verify-artifact.sh). About USD 1 a month.
+resource "aws_kms_key" "release_signing" {
+  #checkov:skip=CKV_AWS_7:AWS KMS does not rotate asymmetric keys
+  count = local.member ? 1 : 0
+
+  description              = "Signs the releases the ${var.env} hosts run"
+  key_usage                = "SIGN_VERIFY"
+  customer_master_key_spec = "ECC_NIST_P256"
+  deletion_window_in_days  = 30
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      # https://docs.aws.amazon.com/kms/latest/developerguide/key-policy-default.html
+      {
+        Sid       = "EnableIAMUserPermissions"
+        Effect    = "Allow"
+        Principal = { AWS = "arn:aws:iam::${local.account_id}:root" }
+        Action    = "kms:*"
+        Resource  = "*"
+      },
+      # cosign's AWS KMS signer reads the key's metadata and public key before it signs.
+      {
+        Sid       = "SignReleases"
+        Effect    = "Allow"
+        Principal = { AWS = "arn:aws:iam::${local.account_id}:role/github-deploy" }
+        Action    = ["kms:Sign", "kms:GetPublicKey", "kms:DescribeKey"]
+        Resource  = "*"
+      },
+      {
+        Sid       = "DenySigningToOthers"
+        Effect    = "Deny"
+        Principal = { AWS = "*" }
+        Action    = "kms:Sign"
+        Resource  = "*"
+        Condition = {
+          ArnNotEquals = { "aws:PrincipalArn" = ["arn:aws:iam::${local.account_id}:role/github-deploy", local.founder_role] }
+        }
+      },
+      {
+        Sid       = "DenyKeyDeletionExceptFounder"
+        Effect    = "Deny"
+        Principal = { AWS = "*" }
+        Action    = ["kms:ScheduleKeyDeletion", "kms:DisableKey", "kms:PutKeyPolicy"]
+        Resource  = "*"
+        Condition = {
+          ArnNotEquals = { "aws:PrincipalArn" = local.founder_role }
+        }
+      },
+    ]
+  })
+
+  lifecycle {
+    prevent_destroy = true
+  }
+
+  # KMS rejects a policy that names a role that does not exist yet.
+  depends_on = [module.github_oidc]
+}
+
+resource "aws_kms_alias" "release_signing" {
+  count = local.member ? 1 : 0
+
+  name          = "alias/sereno-release-signing"
+  target_key_id = aws_kms_key.release_signing[0].key_id
+}
+
+data "aws_kms_public_key" "release_signing" {
+  count = local.member ? 1 : 0
+
+  key_id = aws_kms_alias.release_signing[0].name
+}
+
+# Public, so a plain String: the hosts read it through AmazonSSMManagedInstanceCore's ssm:GetParameter.
+resource "aws_ssm_parameter" "release_signing_public_key" {
+  #checkov:skip=CKV2_AWS_34:A public key, not a secret
+  count = local.member ? 1 : 0
+
+  name        = local.release_public_key_parameter
+  description = "Public key that verifies the ${var.env} releases"
+  type        = "String"
+  value       = data.aws_kms_public_key.release_signing[0].public_key_pem
 }
 
 module "github_oidc" {

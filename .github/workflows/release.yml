@@ -1,7 +1,7 @@
 name: release
 
 # Builds a service for the host (Amazon Linux 2023 on arm64, infra/host/build-release.sh), describes it
-# with an SBOM, signs it keyless with Sigstore and publishes it to the environment's artifacts bucket:
+# with an SBOM, signs it with the environment's AWS KMS key and publishes it to its artifacts bucket:
 # releases/<service>/<version>/{<service>,<service>.sha256,<service>.sigstore.json,<service>.spdx.json}.
 # The version is the commit, or drill-<commit> for a build with Cargo features (staging drills only), so a
 # drill build never passes for a release. The deploy workflows call it; run by hand on main it publishes
@@ -60,7 +60,7 @@ jobs:
     timeout-minutes: 90
     permissions:
       contents: read
-      # Sigstore's keyless certificate and the deploy role both rest on the job's OIDC token.
+      # Assumes the deploy role, which publishes and signs, with the job's OIDC token.
       id-token: write
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -74,7 +74,7 @@ jobs:
     steps:
       - name: Check the inputs
         run: |
-          # The deploy role and verify-artifact.sh trust release.yml on main only.
+          # The deploy role trusts release.yml on main only.
           [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::Releases are built from main only."; exit 1; }
           case "$SERVICE" in api | worker | restore-validator) ;; *) echo "::error::Unknown service."; exit 1 ;; esac
           case "$ENVIRONMENT" in staging | prod) ;; *) echo "::error::environment must be staging or prod."; exit 1 ;; esac
@@ -147,16 +147,21 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
           SYFT_CHECK_FOR_APP_UPDATE: "false"
         run: syft scan file:Cargo.lock --source-name "$SERVICE" --source-version "$VERSION" -o "spdx-json=dist/$SERVICE.spdx.json"
-      # Keyless: Fulcio certifies the job's OIDC identity (this workflow on main) and Rekor logs the signature.
-      - name: Sign
-        run: |
-          cosign sign-blob --yes --bundle "dist/$SERVICE.sigstore.json" "dist/$SERVICE"
-          scripts/deploy/verify-artifact.sh "dist/$SERVICE" "dist/$SERVICE.sigstore.json"
-      # Credentials only now: nothing in the build runs with access to the account.
+      # Credentials only after the build: nothing in it runs with access to the account.
       - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
           role-to-assume: arn:aws:iam::${{ env.ACCOUNT }}:role/github-deploy
           aws-region: us-east-1
+      # The environment's KMS key signs (bootstrap); the signing config names no transparency log, so
+      # nothing about the release leaves the account. The check verifies as the hosts do.
+      - name: Sign
+        run: |
+          cosign sign-blob --key awskms:///alias/sereno-release-signing \
+            --signing-config scripts/deploy/signing-config.json \
+            --bundle "dist/$SERVICE.sigstore.json" "dist/$SERVICE"
+          aws ssm get-parameter --name "/sereno/$ENVIRONMENT/release-signing/public-key" \
+            --query Parameter.Value --output text >"$RUNNER_TEMP/release-signing.pem"
+          scripts/deploy/verify-artifact.sh "dist/$SERVICE" "dist/$SERVICE.sigstore.json" "$RUNNER_TEMP/release-signing.pem"
       # The binary goes last: a release is listed (infra/scripts/latest-release.sh) once its binary exists,
       # so its checksum, signature and SBOM are already there.
       - name: Publish

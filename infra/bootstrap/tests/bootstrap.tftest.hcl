@@ -33,6 +33,13 @@ mock_provider "aws" {
     }
   }
 
+  mock_resource "aws_kms_key" {
+    defaults = {
+      arn    = "arn:aws:kms:us-east-1:111111111111:key/1234abcd-12ab-34cd-56ef-1234567890ab"
+      key_id = "1234abcd-12ab-34cd-56ef-1234567890ab"
+    }
+  }
+
   mock_resource "aws_secretsmanager_secret" {
     defaults = {
       arn = "arn:aws:secretsmanager:us-east-1:111111111111:secret:sereno/prod/temporal/rotator-api-key-AbCdEf"
@@ -227,11 +234,81 @@ run "deploy_role_publishes_releases_and_runs_commands_on_the_host" {
   }
 
   assert {
-    condition = alltrue([
-      for s in jsondecode(module.github_oidc[0].role_policies["github-deploy"]).Statement :
-      s.Resource == "arn:aws:ssm:us-east-1:111111111111:parameter/sereno/prod/host/instance_id" if s.Action == "ssm:GetParameter"
+    condition = toset(flatten([
+      for s in jsondecode(module.github_oidc[0].role_policies["github-deploy"]).Statement : s.Resource if s.Action == "ssm:GetParameter"
+      ])) == toset([
+      "arn:aws:ssm:us-east-1:111111111111:parameter/sereno/prod/host/instance_id",
+      "arn:aws:ssm:us-east-1:111111111111:parameter/sereno/prod/release-signing/public-key",
     ])
-    error_message = "The deploy role reads only its environment's host id parameter."
+    error_message = "The deploy role reads only its environment's host id and release public key parameters."
+  }
+}
+
+run "releases_are_signed_with_a_kms_key_whose_public_key_is_published" {
+  command = plan
+
+  variables {
+    env = "prod"
+  }
+
+  assert {
+    condition = (
+      aws_kms_key.release_signing[0].key_usage == "SIGN_VERIFY" && aws_kms_key.release_signing[0].customer_master_key_spec == "ECC_NIST_P256"
+      && aws_kms_key.release_signing[0].deletion_window_in_days == 30
+    )
+    error_message = "The release key is an ECC P-256 signing key with the longest deletion window."
+  }
+
+  assert {
+    condition     = aws_kms_alias.release_signing[0].name == "alias/sereno-release-signing" && aws_kms_alias.release_signing[0].target_key_id == aws_kms_key.release_signing[0].key_id
+    error_message = "release.yml and full-cycle.sh sign with awskms:///alias/sereno-release-signing."
+  }
+
+  assert {
+    condition = (
+      aws_ssm_parameter.release_signing_public_key[0].name == "/sereno/prod/release-signing/public-key"
+      && aws_ssm_parameter.release_signing_public_key[0].type == "String"
+    )
+    error_message = "The release key's public key is published in SSM, where the hosts read it (release_signing.tftest.hcl checks its value)."
+  }
+}
+
+run "only_the_deploy_role_and_the_founder_sign_and_no_ci_role_deletes_the_key" {
+  command = plan
+
+  variables {
+    env = "staging"
+  }
+
+  assert {
+    condition = anytrue([
+      for s in jsondecode(aws_kms_key.release_signing[0].policy).Statement :
+      s.Effect == "Allow" && s.Principal == { AWS = "arn:aws:iam::111111111111:role/github-deploy" }
+      && toset(flatten([s.Action])) == toset(["kms:Sign", "kms:GetPublicKey", "kms:DescribeKey"])
+    ])
+    error_message = "The deploy role may sign and read the public key, and nothing else."
+  }
+
+  assert {
+    condition = anytrue([
+      for s in jsondecode(aws_kms_key.release_signing[0].policy).Statement :
+      s.Effect == "Deny" && s.Principal == { AWS = "*" } && toset(flatten([s.Action])) == toset(["kms:Sign"])
+      && toset(try(s.Condition.ArnNotEquals["aws:PrincipalArn"], [])) == toset([
+        "arn:aws:iam::111111111111:role/github-deploy",
+        "arn:aws:iam::111111111111:role/OrganizationAccountAccessRole",
+      ])
+    ])
+    error_message = "No one but the deploy role and the founder signs with the release key, whatever their IAM policies allow."
+  }
+
+  assert {
+    condition = anytrue([
+      for s in jsondecode(aws_kms_key.release_signing[0].policy).Statement :
+      s.Effect == "Deny" && s.Principal == { AWS = "*" }
+      && length(setsubtract(toset(["kms:ScheduleKeyDeletion", "kms:DisableKey", "kms:PutKeyPolicy"]), toset(flatten([s.Action])))) == 0
+      && try(s.Condition.ArnNotEquals["aws:PrincipalArn"], null) == "arn:aws:iam::111111111111:role/OrganizationAccountAccessRole"
+    ])
+    error_message = "Only the founder may delete or disable the release key or change its policy; no CI role can."
   }
 }
 
@@ -256,7 +333,7 @@ run "staging_deploy_role_also_trusts_the_drills" {
   assert {
     condition = anytrue([
       for s in jsondecode(module.github_oidc[0].role_policies["github-deploy"]).Statement :
-      s.Resource == "arn:aws:ssm:us-east-1:111111111111:parameter/sereno/staging/host/instance_id"
+      contains(flatten([s.Resource]), "arn:aws:ssm:us-east-1:111111111111:parameter/sereno/staging/host/instance_id")
     ])
     error_message = "In staging the deploy role reads staging's host id parameter."
   }
@@ -351,8 +428,8 @@ run "management_has_no_ci_roles" {
   }
 
   assert {
-    condition     = !contains(keys(aws_s3_bucket.this), "artifacts") && length(aws_secretsmanager_secret.temporal_rotator) == 0
-    error_message = "The management account runs no stack: no artifacts bucket and no rotator key."
+    condition     = !contains(keys(aws_s3_bucket.this), "artifacts") && length(aws_secretsmanager_secret.temporal_rotator) == 0 && length(aws_kms_key.release_signing) == 0
+    error_message = "The management account runs no stack: no artifacts bucket, no rotator key and no release key."
   }
 
   assert {

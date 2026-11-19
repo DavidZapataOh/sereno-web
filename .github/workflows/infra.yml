@@ -189,7 +189,7 @@ jobs:
           tar -xzf "$RUNNER_TEMP/bats.tar.gz" -C "$RUNNER_TEMP"
           "$RUNNER_TEMP/bats-core-1.14.0/install.sh" "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/bin" >>"$GITHUB_PATH"
-      # verify-artifact.sh's tests run the real cosign against a real Sigstore bundle.
+      # verify-artifact.sh's tests sign with the real cosign, as release.yml does, with a local key.
       - name: Install cosign
         run: |
           curl -sSfL -o "$RUNNER_TEMP/bin/cosign" \

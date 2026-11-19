@@ -209,7 +209,7 @@ fi
 caller="$(as_account staging aws sts get-caller-identity --query Account --output text)"
 [ "$caller" = "$account_id" ] || die "the credentials reach account $caller, not the staging account $account_id" 2
 
-for tool in terraform jq curl dig openssl git; do
+for tool in terraform jq curl dig openssl git cosign; do
   command -v "$tool" >/dev/null || die "$tool is not installed" 2
 done
 
@@ -347,12 +347,18 @@ version="$(git -C "$root" rev-parse HEAD)"
 [ -z "$(git -C "$root" status --porcelain -- Cargo.toml Cargo.lock rust-toolchain.toml crates services infra/build)" ] ||
   die "the API's sources have uncommitted changes; commit them so the release matches $version" 2
 release="s3://$artifacts/releases/api/$version"
-if as_account staging aws s3api head-object --bucket "$artifacts" --key "releases/api/$version/api.sha256" >/dev/null 2>&1; then
+# The binary is uploaded last, so its presence means the release is complete.
+if as_account staging aws s3api head-object --bucket "$artifacts" --key "releases/api/$version/api" >/dev/null 2>&1; then
   log "api $version is already published"
 else
   "$root/infra/host/build-release.sh" api
-  as_account staging aws s3 cp "$root/dist/api" "$release/api" --only-show-errors
-  as_account staging aws s3 cp "$root/dist/api.sha256" "$release/api.sha256" --only-show-errors
+  # Signed as release.yml signs, with staging's KMS key and no transparency log; the SBOM is release.yml's.
+  as_account staging cosign sign-blob --key awskms:///alias/sereno-release-signing \
+    --signing-config "$root/scripts/deploy/signing-config.json" \
+    --bundle "$root/dist/api.sigstore.json" "$root/dist/api" >/dev/null
+  for file in api.sha256 api.sigstore.json api; do
+    as_account staging aws s3 cp "$root/dist/$file" "$release/$file" --only-show-errors
+  done
   log "published api $version"
 fi
 sha256="$(as_account staging aws s3 cp "$release/api.sha256" - | cut -d' ' -f1)"
