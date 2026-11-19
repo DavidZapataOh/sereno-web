@@ -298,11 +298,14 @@ resource "aws_kms_key" "release_signing" {
           ArnNotEquals = { "aws:PrincipalArn" = ["arn:aws:iam::${local.account_id}:role/github-deploy", local.founder_role] }
         }
       },
+      # An explicit deny in the key policy binds every principal, AdministratorAccess roles included. It does
+      # not cover what they can change outside the key: the SSM public key (the hosts' trust root) and the
+      # artifacts bucket's policy.
       {
         Sid       = "DenyKeyDeletionExceptFounder"
         Effect    = "Deny"
         Principal = { AWS = "*" }
-        Action    = ["kms:ScheduleKeyDeletion", "kms:DisableKey", "kms:PutKeyPolicy"]
+        Action    = ["kms:ScheduleKeyDeletion", "kms:DisableKey", "kms:PutKeyPolicy", "kms:UpdateAlias", "kms:DeleteAlias"]
         Resource  = "*"
         Condition = {
           ArnNotEquals = { "aws:PrincipalArn" = local.founder_role }
@@ -332,7 +335,8 @@ data "aws_kms_public_key" "release_signing" {
   key_id = aws_kms_alias.release_signing[0].name
 }
 
-# Public, so a plain String: the hosts read it through AmazonSSMManagedInstanceCore's ssm:GetParameter.
+# The hosts' trust root for releases (scripts/deploy/verify-artifact.sh): public, so a plain String, read
+# through AmazonSSMManagedInstanceCore's ssm:GetParameter.
 resource "aws_ssm_parameter" "release_signing_public_key" {
   #checkov:skip=CKV2_AWS_34:A public key, not a secret
   count = local.member ? 1 : 0

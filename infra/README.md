@@ -23,7 +23,7 @@ Terraform for Sereno's AWS accounts. Region `us-east-1`; Terraform `1.17.1`.
 - In staging and prod only:
   - GitHub's OIDC provider and three roles. `github-terraform-plan` (`ReadOnlyAccess`; reads the state and writes only `*.tflock`; denied Caddy's certificates under `caddy/`, DynamoDB items, log contents, RDS log files, Run Command output and EC2 consoles, listed below) trusts pull requests and `main`. `github-terraform-apply` (`AdministratorAccess`; reads and writes the state) trusts only `.github/workflows/infra.yml` running on `main` (`sub` and `job_workflow_ref`), and in staging also `.github/workflows/staging.yml` on `main`, which brings sessions up and down. `github-deploy` (no state access) publishes and signs releases (`s3:PutObject` under `releases/`; the release key's policy lets it sign) and runs commands on the host (`ssm:SendCommand` with `AWS-RunShellScript` on instances tagged `component=host`, and reading their results); it trusts `release.yml`, `deploy-api.yml` and `deploy-worker.yml` on `main`, and in staging also the drills `canary-drill.yml` and `migration-drill.yml`.
   - `sereno-artifacts-<account_id>`: releases (`releases/`) and staging's Caddy certificates (`caddy/`). Same hardening as the state bucket; it outlives staging sessions. Only `github-deploy` and the founder may write or delete under `releases/`; the hosts only read it.
-  - The release signing key, `alias/sereno-release-signing`: an AWS KMS ECC P-256 signing key (about USD 1 a month per account). Its policy lets only `github-deploy` and the founder sign, and only the founder disable, delete or re-policy it. Its public key is the SSM parameter `/sereno/<env>/release-signing/public-key`, which the hosts read.
+  - The release signing key, `alias/sereno-release-signing`: an AWS KMS ECC P-256 signing key (about USD 1 a month per account). Its policy lets only `github-deploy` and the founder sign, and only the founder disable or delete it, change its policy or move or delete its alias. Those denies are in the key policy, so they bind every other principal, `github-terraform-apply` with `AdministratorAccess` included. What they do not cover: an `AdministratorAccess` role can still act through IAM on everything outside the key, including the SSM public key and the artifacts bucket's policy. The public key is the SSM parameter `/sereno/<env>/release-signing/public-key`, and it is the hosts' trust root for releases: whoever can write that parameter decides which releases they accept.
   - The empty secret `sereno/<stack>/temporal/rotator-api-key` (see below).
 
 The repository uses immutable OIDC subject claims, so the roles trust `repo:DavidZapataOh@37819456/sereno-web@1460251128:…`, not `repo:DavidZapataOh/sereno-web:…` (`gh api repos/DavidZapataOh/sereno-web/actions/oidc/customization/sub`). The OIDC roles must exist before any KMS key is created: key policies name them.
@@ -154,12 +154,25 @@ rm "$ledger"
 
 The latest API release is the newest `s3://sereno-artifacts-<account_id>/releases/api/<commit>/api`, with its SHA-256 in `api.sha256` beside it (`infra/scripts/latest-release.sh`); drill builds, under `releases/api/drill-<commit>/`, never count.
 
-Releases come from `.github/workflows/release.yml` on `main`, which the deploy workflows call (or run it by hand with a service and an environment). It builds `<service>` with `infra/host/build-release.sh`, fails if a release carries the fault-injection layer, writes an SPDX SBOM from `Cargo.lock` (every crate of the workspace, a superset of what the service links), signs the binary with the environment's release key (`cosign sign-blob --key awskms:///alias/sereno-release-signing` with `scripts/deploy/signing-config.json`, which names no transparency log or certificate authority, so nothing about the release is published outside the account) and uploads `<service>.sha256`, `<service>.sigstore.json`, `<service>.spdx.json` and, last, `<service>` to `releases/<service>/<version>/`. The version is the commit, or `drill-<commit>` for a staging-only drill build with Cargo features. With `check_reproducible` it builds twice without cache and fails unless both give the same bytes. `infra/scripts/full-cycle.sh` signs the releases it publishes the same way, with the founder's access. To check a release before using it (`openssl` and `python3` only, as on the hosts):
+Releases come from `.github/workflows/release.yml` on `main`, which the deploy workflows call (or run it by hand with a service and an environment). It builds `<service>` with `infra/host/build-release.sh`, fails if a release carries the fault-injection layer, writes an SPDX SBOM from `Cargo.lock` (every crate of the workspace, a superset of what the service links), writes the release statement `<service>.release` (one line: `<service> <version> <sha256>`), signs it with the environment's release key (`cosign sign-blob --key awskms:///alias/sereno-release-signing` with `scripts/deploy/signing-config.json`, which names no transparency log or certificate authority, so nothing about the release is published outside the account) and uploads `<service>.sha256`, `<service>.release`, `<service>.sigstore.json`, `<service>.spdx.json` and, last, `<service>` to `releases/<service>/<version>/`. The statement binds the bytes to their service and version, so a release copied under another service or version, or a drill build under its commit, does not verify. The version is the commit, or `drill-<commit>` for a staging-only drill build with Cargo features. With `check_reproducible` it builds twice without cache and fails unless both give the same bytes. `infra/scripts/full-cycle.sh` signs the releases it publishes the same way, with the founder's access, and verifies them before uploading. To check a release downloaded into `<dir>` before installing it (`openssl` and `python3` only, as on the hosts):
 
 ```sh
 aws ssm get-parameter --name /sereno/<env>/release-signing/public-key --query Parameter.Value --output text >release-signing.pem
-scripts/deploy/verify-artifact.sh api api.sigstore.json release-signing.pem   # 0 signed by the release key, 1 not, 2 missing file
-``` Caddy's certificates live under `caddy/` in the same bucket; a new staging host restores them before Caddy starts, so sessions do not ask Let's Encrypt again.
+scripts/deploy/verify-artifact.sh api <version> <dir> release-signing.pem   # 0 verified, 1 not, 2 missing file
+```
+
+The tests of `verify-artifact.sh` (`bats scripts/deploy/test`) sign with cosign; to run them locally, install the release CI uses into a temporary directory:
+
+```sh
+bin="$(mktemp -d)"
+curl -sSfL -o "$bin/cosign" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-darwin-arm64
+echo "9f9b8cd557cf2e5b3df3373a00baa005a86b02391e3e06dd0ce37b3a1533d3a4  $bin/cosign" | shasum -a 256 -c -
+chmod +x "$bin/cosign"
+PATH="$bin:$PATH" bats scripts/deploy/test
+rm -r "$bin"
+```
+
+Caddy's certificates live under `caddy/` in the same bucket; a new staging host restores them before Caddy starts, so sessions do not ask Let's Encrypt again.
 
 `guard-destructive.sh` (a plan file, or `-` for stdin) exits 1 and lists the addresses when the plan deletes or replaces a database, KMS key or replica, DynamoDB table, S3 bucket, Elastic IP, Secrets Manager secret, Sentry project, or Temporal namespace or service account; it also fails on input that is not a plan. Run it before every prod apply and stop when it fails: changing such a resource on purpose is a reviewed migration, not a routine apply.
 

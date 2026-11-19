@@ -352,11 +352,17 @@ if as_account staging aws s3api head-object --bucket "$artifacts" --key "release
   log "api $version is already published"
 else
   "$root/infra/host/build-release.sh" api
-  # Signed as release.yml signs, with staging's KMS key and no transparency log; the SBOM is release.yml's.
+  # Signed as release.yml signs, with staging's KMS key and no transparency log, and verified as the hosts
+  # verify before anything is uploaded; the SBOM is release.yml's.
+  printf 'api %s %s\n' "$version" "$(cut -d' ' -f1 "$root/dist/api.sha256")" >"$root/dist/api.release"
   as_account staging cosign sign-blob --key awskms:///alias/sereno-release-signing \
     --signing-config "$root/scripts/deploy/signing-config.json" \
-    --bundle "$root/dist/api.sigstore.json" "$root/dist/api" >/dev/null
-  for file in api.sha256 api.sigstore.json api; do
+    --bundle "$root/dist/api.sigstore.json" "$root/dist/api.release" >/dev/null
+  as_account staging aws ssm get-parameter --name /sereno/staging/release-signing/public-key \
+    --query Parameter.Value --output text >"$work/release-signing.pem"
+  "$root/scripts/deploy/verify-artifact.sh" api "$version" "$root/dist" "$work/release-signing.pem" ||
+    die "the signed release does not verify against staging's release public key" 1
+  for file in api.sha256 api.release api.sigstore.json api; do
     as_account staging aws s3 cp "$root/dist/$file" "$release/$file" --only-show-errors
   done
   log "published api $version"

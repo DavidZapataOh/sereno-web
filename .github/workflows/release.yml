@@ -2,7 +2,9 @@ name: release
 
 # Builds a service for the host (Amazon Linux 2023 on arm64, infra/host/build-release.sh), describes it
 # with an SBOM, signs it with the environment's AWS KMS key and publishes it to its artifacts bucket:
-# releases/<service>/<version>/{<service>,<service>.sha256,<service>.sigstore.json,<service>.spdx.json}.
+# releases/<service>/<version>/{<service>,<service>.sha256,<service>.release,<service>.sigstore.json,
+# <service>.spdx.json}: the binary, its checksum, the signed statement "<service> <version> <sha256>", the
+# statement's signature bundle and the SBOM.
 # The version is the commit, or drill-<commit> for a build with Cargo features (staging drills only), so a
 # drill build never passes for a release. The deploy workflows call it; run by hand on main it publishes
 # too, and with check_reproducible it builds twice without cache and fails unless the bytes match.
@@ -95,8 +97,8 @@ jobs:
       # Exposes the cache service's URL and token to the buildx CLI that build-release.sh runs:
       # https://docs.docker.com/build/cache/backends/gha/#authentication
       - uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
-      # The cache holds the image up to the toolchain (the build layer keeps only the binary); only main
-      # writes it, and check_reproducible builds without it.
+      # The cache holds the toolchain and the dependencies cargo-chef cooked, so a commit that changes no
+      # manifest compiles only the workspace; only main writes it, and check_reproducible builds without it.
       - name: Build
         id: build
         run: |
@@ -152,24 +154,28 @@ jobs:
         with:
           role-to-assume: arn:aws:iam::${{ env.ACCOUNT }}:role/github-deploy
           aws-region: us-east-1
-      # The environment's KMS key signs (bootstrap); the signing config names no transparency log, so
-      # nothing about the release leaves the account. The check verifies as the hosts do.
+      # The environment's KMS key (bootstrap) signs the release statement, which binds the binary's SHA-256
+      # to its service and version. The signing config names no transparency log, so nothing about the
+      # release leaves the account. The check verifies as the hosts do, with the public key in SSM.
       - name: Sign
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
+          printf '%s %s %s\n' "$SERVICE" "$VERSION" "$(cut -d' ' -f1 "dist/$SERVICE.sha256")" >"dist/$SERVICE.release"
           cosign sign-blob --key awskms:///alias/sereno-release-signing \
             --signing-config scripts/deploy/signing-config.json \
-            --bundle "dist/$SERVICE.sigstore.json" "dist/$SERVICE"
+            --bundle "dist/$SERVICE.sigstore.json" "dist/$SERVICE.release"
           aws ssm get-parameter --name "/sereno/$ENVIRONMENT/release-signing/public-key" \
             --query Parameter.Value --output text >"$RUNNER_TEMP/release-signing.pem"
-          scripts/deploy/verify-artifact.sh "dist/$SERVICE" "dist/$SERVICE.sigstore.json" "$RUNNER_TEMP/release-signing.pem"
+          scripts/deploy/verify-artifact.sh "$SERVICE" "$VERSION" dist "$RUNNER_TEMP/release-signing.pem"
       # The binary goes last: a release is listed (infra/scripts/latest-release.sh) once its binary exists,
-      # so its checksum, signature and SBOM are already there.
+      # so its checksum, statement, signature and SBOM are already there.
       - name: Publish
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           release="s3://sereno-artifacts-$ACCOUNT/releases/$SERVICE/$VERSION"
-          for file in "$SERVICE.sha256" "$SERVICE.sigstore.json" "$SERVICE.spdx.json" "$SERVICE"; do
+          for file in "$SERVICE.sha256" "$SERVICE.release" "$SERVICE.sigstore.json" "$SERVICE.spdx.json" "$SERVICE"; do
             aws s3 cp "dist/$file" "$release/$file" --only-show-errors
           done
           echo "Published $SERVICE $VERSION ($(cut -d' ' -f1 "dist/$SERVICE.sha256")) to $ENVIRONMENT." >>"$GITHUB_STEP_SUMMARY"

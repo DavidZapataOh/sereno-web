@@ -298,17 +298,17 @@ run "only_the_deploy_role_and_the_founder_sign_and_no_ci_role_deletes_the_key" {
         "arn:aws:iam::111111111111:role/OrganizationAccountAccessRole",
       ])
     ])
-    error_message = "No one but the deploy role and the founder signs with the release key, whatever their IAM policies allow."
+    error_message = "No one but the deploy role and the founder signs with the release key: the key policy's deny overrides any IAM allow, AdministratorAccess included."
   }
 
   assert {
     condition = anytrue([
       for s in jsondecode(aws_kms_key.release_signing[0].policy).Statement :
       s.Effect == "Deny" && s.Principal == { AWS = "*" }
-      && length(setsubtract(toset(["kms:ScheduleKeyDeletion", "kms:DisableKey", "kms:PutKeyPolicy"]), toset(flatten([s.Action])))) == 0
+      && length(setsubtract(toset(["kms:ScheduleKeyDeletion", "kms:DisableKey", "kms:PutKeyPolicy", "kms:UpdateAlias", "kms:DeleteAlias"]), toset(flatten([s.Action])))) == 0
       && try(s.Condition.ArnNotEquals["aws:PrincipalArn"], null) == "arn:aws:iam::111111111111:role/OrganizationAccountAccessRole"
     ])
-    error_message = "Only the founder may delete or disable the release key or change its policy; no CI role can."
+    error_message = "Only the founder may delete or disable the release key, change its policy or move its alias; the key policy's deny binds every other principal, AdministratorAccess roles included."
   }
 }
 
