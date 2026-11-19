@@ -9,6 +9,23 @@ mock_provider "grafana" {
   }
 }
 
+# The stack's data sources, by the names Grafana Cloud gives them.
+override_data {
+  target          = data.grafana_data_source.prometheus
+  override_during = plan
+  values = {
+    name = "grafanacloud-example-prom"
+  }
+}
+
+override_data {
+  target          = data.grafana_data_source.usage
+  override_during = plan
+  values = {
+    name = "grafanacloud-example-usage"
+  }
+}
+
 variables {
   env                      = "prod"
   mode                     = "live"
@@ -275,8 +292,8 @@ run "dashboards_per_environment" {
       for d in grafana_dashboard.this : [
         for v in jsondecode(d.config_json).templating.list : (
           v.name == "env" ? v.type == "constant" && v.query == "prod" && v.hide == 2 :
-          v.name == "datasource" ? v.type == "datasource" && v.current.value == "grafanacloud-prom" && v.hide == 2 :
-          v.name == "usage" ? v.type == "datasource" && v.current.value == "grafanacloud-usage" && v.hide == 2 :
+          v.name == "datasource" ? v.type == "datasource" && v.current.value == "grafanacloud-prom" && v.regex == "/^grafanacloud-example-prom$/" && v.hide == 2 :
+          v.name == "usage" ? v.type == "datasource" && v.current.value == "grafanacloud-usage" && v.regex == "/^grafanacloud-example-usage$/" && v.hide == 2 :
           v.name == "probe_target" ? v.type == "constant" && v.query == "https://api.sereno.finance/healthz" :
           v.name == "slo"
         )
@@ -357,6 +374,14 @@ run "dashboards_per_environment" {
     )
     error_message = "Host memory is read against the parent's budget: warning at 75 %, red at 84 % (about 3 GiB of its 3.58 GiB)."
   }
+
+  assert {
+    condition = (
+      [for p in jsondecode(grafana_dashboard.this["operations"].config_json).panels : [for t in p.targets : t.expr] if p.title == "Oldest task waiting, by task queue and type"]
+      == [["max by (temporal_task_queue, task_type) (temporal_cloud_v1_approximate_backlog_age{temporal_namespace=~\"sereno-$env[.].+\"})"]]
+    )
+    error_message = "The backlog age separates activity tasks from workflow tasks, per Temporal Cloud's task_type label."
+  }
 }
 
 run "cost_alerts" {
@@ -386,9 +411,9 @@ run "cost_alerts" {
       "cost-guard-hard-block"  = "sum by (kind) (increase(cost_guard_blocked_total{deployment_environment_name=\"prod\",limit=\"hard\"}[15m]))"
       "cost-guard-unavailable" = "sum by (kind) (increase(cost_guard_blocked_total{deployment_environment_name=\"prod\",limit=\"unavailable\"}[5m]))"
       "ai-spend-daily"         = "sum(increase(ai_cost_usd_total{deployment_environment_name=\"prod\"}[24h]))"
-      "free-quota-80"          = "label_replace(max(grafanacloud_org_logs_usage) / 50, \"quota\", \"logs-gb\", \"\", \"\") or label_replace(sum(grafanacloud_instance_active_series) / 10000, \"quota\", \"metrics-series\", \"\", \"\") or label_replace(max(grafanacloud_org_sm_billable_check_executions) / 100000, \"quota\", \"synthetic-executions\", \"\", \"\") or label_replace(max(grafanacloud_org_traces_usage) / 50, \"quota\", \"traces-gb\", \"\", \"\")"
+      "free-quota-80"          = "label_replace(max(grafanacloud_org_logs_usage) / 50, \"quota\", \"logs-gb\", \"\", \"\") or label_replace(absent(grafanacloud_org_logs_usage), \"quota\", \"logs-gb-missing\", \"\", \"\") or label_replace(sum(grafanacloud_instance_active_series) / 10000, \"quota\", \"metrics-series\", \"\", \"\") or label_replace(absent(grafanacloud_instance_active_series), \"quota\", \"metrics-series-missing\", \"\", \"\") or label_replace(max(grafanacloud_org_sm_billable_check_executions) / 100000, \"quota\", \"synthetic-executions\", \"\", \"\") or label_replace(absent(grafanacloud_org_sm_billable_check_executions), \"quota\", \"synthetic-executions-missing\", \"\", \"\") or label_replace(max(grafanacloud_org_traces_usage) / 50, \"quota\", \"traces-gb\", \"\", \"\") or label_replace(absent(grafanacloud_org_traces_usage), \"quota\", \"traces-gb-missing\", \"\", \"\")"
     }
-    error_message = "Each cost rule reads its own signal; the quota compares month-to-date usage with Grafana Cloud Free's 10k series, 50 GB of logs and traces and 100k synthetic executions."
+    error_message = "Each cost rule reads its own signal; the quota compares month-to-date usage with Grafana Cloud Free's 10k series, 50 GB of logs and traces and 100k synthetic executions, and a usage metric that goes missing alerts as <quota>-missing."
   }
 
   assert {

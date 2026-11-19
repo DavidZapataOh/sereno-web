@@ -10,6 +10,7 @@ trap 'rm -rf "$work"' EXIT
 mkdir "$work/bin" "$work/store"
 cat >"$work/bin/curl" <<'FAKE'
 #!/usr/bin/env bash
+printf '%s\n' "$*" >>"$FAKE_ARGV_LOG"
 method=GET out="" header="" url="" data="" connect="" max=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -53,7 +54,7 @@ FAKE
 chmod +x "$work/bin/curl"
 
 export PATH="$work/bin:$PATH"
-export FAKE_CURL_LOG="$work/curl.log" FAKE_STORE="$work/store"
+export FAKE_CURL_LOG="$work/curl.log" FAKE_ARGV_LOG="$work/argv.log" FAKE_STORE="$work/store"
 export FAKE_CONNECTIONS_TOKEN=glc_not_a_real_access_policy_token
 export GRAFANA_CONNECTIONS_API_URL=https://connections-api.example.grafana.net/ GRAFANA_STACK_ID=12345
 export GRAFANA_CONNECTIONS_API_ACCESS_TOKEN="$FAKE_CONNECTIONS_TOKEN"
@@ -74,6 +75,7 @@ report() {
 reset() {
   rm -f "$work"/store/*
   : >"$FAKE_CURL_LOG"
+  : >"$FAKE_ARGV_LOG"
   unset FAKE_WRITE_FAIL
 }
 
@@ -114,7 +116,9 @@ check "no basic credentials and no extra labels" stored 'has("basic_username") o
 check "the key is never printed" never_printed "$key"
 check "the Grafana token is never printed" never_printed "$FAKE_CONNECTIONS_TOKEN"
 not_in_log() { ! grep -q -e "$key" -e "$FAKE_CONNECTIONS_TOKEN" "$FAKE_CURL_LOG"; }
-check "no secret reaches curl's argv" not_in_log
+check "no secret reaches the requests' log" not_in_log
+not_in_argv() { [ -s "$FAKE_ARGV_LOG" ] && ! grep -q -e "$key" -e "$FAKE_CONNECTIONS_TOKEN" "$FAKE_ARGV_LOG"; }
+check "neither the Temporal key nor the Grafana token is in curl's argv" not_in_argv
 check "every call has time limits" test "$(grep -vc ' 10/30$' "$FAKE_CURL_LOG")" -eq 0
 
 # Second run: the same job is updated in place, so the script also rotates the key.

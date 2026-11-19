@@ -482,8 +482,8 @@
     {
       "id": 12,
       "type": "timeseries",
-      "title": "Oldest task waiting, by task queue",
-      "description": "Temporal Cloud: age of the oldest task no worker has picked up, the queue's schedule-to-start delay.",
+      "title": "Oldest task waiting, by task queue and type",
+      "description": "Temporal Cloud: age of the oldest task no worker has picked up, the queue's schedule-to-start delay; task_type separates activity tasks from workflow tasks.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -503,8 +503,8 @@
           },
           "range": true,
           "instant": false,
-          "expr": "max by (temporal_task_queue) (temporal_cloud_v1_approximate_backlog_age{temporal_namespace=~\"sereno-$env[.].+\"})",
-          "legendFormat": "{{temporal_task_queue}}"
+          "expr": "max by (temporal_task_queue, task_type) (temporal_cloud_v1_approximate_backlog_age{temporal_namespace=~\"sereno-$env[.].+\"})",
+          "legendFormat": "{{temporal_task_queue}} {{task_type}}"
         }
       ],
       "fieldConfig": {

@@ -334,7 +334,7 @@
       "id": 9,
       "type": "bargauge",
       "title": "Free quota used (whole stack)",
-      "description": "Month-to-date share of each Grafana Cloud Free allowance the stack has used, the same in both environments: 10k active series, 50 GB of logs, 50 GB of traces, 100k synthetic test executions. free-quota-80 notifies above 80 %, the point to move to Grafana Pro.",
+      "description": "Month-to-date share of each Grafana Cloud Free allowance the stack has used, the same in both environments: 10k active series, 50 GB of logs, 50 GB of traces, 100k synthetic test executions. free-quota-80 notifies above 80 %, the point to move to Grafana Pro. A quota whose usage metric goes missing shows as <quota>-missing at 100 %, so it cannot drop out unnoticed.",
       "datasource": {
         "type": "prometheus",
         "uid": "${usage}"
@@ -354,7 +354,7 @@
           },
           "range": false,
           "instant": true,
-          "expr": "label_replace(max(grafanacloud_org_logs_usage) / 50, \"quota\", \"logs-gb\", \"\", \"\") or label_replace(sum(grafanacloud_instance_active_series) / 10000, \"quota\", \"metrics-series\", \"\", \"\") or label_replace(max(grafanacloud_org_sm_billable_check_executions) / 100000, \"quota\", \"synthetic-executions\", \"\", \"\") or label_replace(max(grafanacloud_org_traces_usage) / 50, \"quota\", \"traces-gb\", \"\", \"\")",
+          "expr": "label_replace(max(grafanacloud_org_logs_usage) / 50, \"quota\", \"logs-gb\", \"\", \"\") or label_replace(absent(grafanacloud_org_logs_usage), \"quota\", \"logs-gb-missing\", \"\", \"\") or label_replace(sum(grafanacloud_instance_active_series) / 10000, \"quota\", \"metrics-series\", \"\", \"\") or label_replace(absent(grafanacloud_instance_active_series), \"quota\", \"metrics-series-missing\", \"\", \"\") or label_replace(max(grafanacloud_org_sm_billable_check_executions) / 100000, \"quota\", \"synthetic-executions\", \"\", \"\") or label_replace(absent(grafanacloud_org_sm_billable_check_executions), \"quota\", \"synthetic-executions-missing\", \"\", \"\") or label_replace(max(grafanacloud_org_traces_usage) / 50, \"quota\", \"traces-gb\", \"\", \"\") or label_replace(absent(grafanacloud_org_traces_usage), \"quota\", \"traces-gb-missing\", \"\", \"\")",
           "legendFormat": "{{quota}}"
         }
       ],
