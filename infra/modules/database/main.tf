@@ -85,6 +85,10 @@ resource "aws_db_instance" "this" {
   db_name        = local.db_name
   username       = "sereno_admin"
 
+  # AWS Backup keeps an RDS recovery point as a DB snapshot; a restore brings its data, users and roles, and
+  # RDS keeps the snapshot's key, which must be kms_key_arn.
+  snapshot_identifier = var.restore_from_recovery_point
+
   manage_master_user_password         = true
   iam_database_authentication_enabled = true
 

@@ -48,6 +48,14 @@ resource "aws_subnet" "public" {
     Name      = "${local.name}-public"
     component = "network"
   }
+
+  # The zones are variables so the same network runs in the recovery region; they must be that region's.
+  lifecycle {
+    precondition {
+      condition     = alltrue([for zone in concat([var.az], var.db_azs) : startswith(zone, data.aws_region.current.region)])
+      error_message = "az and db_azs must be zones of ${data.aws_region.current.region}, the provider's region."
+    }
+  }
 }
 
 resource "aws_route_table" "public" {

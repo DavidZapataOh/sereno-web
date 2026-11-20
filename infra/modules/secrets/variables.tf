@@ -32,3 +32,9 @@ variable "temporal_rotator_secret_arn" {
     error_message = "temporal_rotator_secret_arn must be a Secrets Manager secret ARN."
   }
 }
+
+variable "replica_region" {
+  description = "Region where every secret keeps a replica, read there by a recovered stack; null keeps them in one region."
+  type        = string
+  default     = null
+}

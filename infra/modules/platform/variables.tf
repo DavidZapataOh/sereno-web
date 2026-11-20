@@ -139,3 +139,14 @@ variable "alert_email" {
   type        = string
   default     = "accounts@sereno.finance"
 }
+
+variable "replicate" {
+  description = "Staging only: replicate keys, documents, backups and secrets to the recovery region for a regional recovery drill. Prod always does."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.replicate || var.env == "staging"
+    error_message = "Only staging chooses; prod always replicates."
+  }
+}

@@ -113,3 +113,44 @@ run "db_ingress_only_from_host" {
     error_message = "The only ingress to the database must be 5432 from the host group."
   }
 }
+
+run "zones_follow_the_region" {
+  command = plan
+
+  override_data {
+    target          = data.aws_region.current
+    override_during = plan
+    values = {
+      region = "us-east-2"
+    }
+  }
+
+  variables {
+    az     = "us-east-2a"
+    db_azs = ["us-east-2a", "us-east-2b"]
+  }
+
+  assert {
+    condition     = aws_subnet.public.availability_zone == "us-east-2a" && sort([for s in aws_subnet.db : s.availability_zone]) == tolist(["us-east-2a", "us-east-2b"])
+    error_message = "The subnets must sit in the zones given for the region."
+  }
+
+  assert {
+    condition     = aws_vpc_endpoint.gateway["s3"].service_name == "com.amazonaws.us-east-2.s3"
+    error_message = "The gateway endpoints must be the region's."
+  }
+}
+
+run "rejects_zones_of_another_region" {
+  command = plan
+
+  override_data {
+    target          = data.aws_region.current
+    override_during = plan
+    values = {
+      region = "us-east-2"
+    }
+  }
+
+  expect_failures = [aws_subnet.public]
+}

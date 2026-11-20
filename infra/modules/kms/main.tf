@@ -123,3 +123,12 @@ resource "aws_kms_alias" "this" {
   name          = "alias/sereno/${each.key}"
   target_key_id = aws_kms_key.this[each.key].key_id
 }
+
+# Aliases are not replicated with the keys, and a recovery in the other region finds its keys by name.
+resource "aws_kms_alias" "recovery" {
+  for_each = local.replicated
+  provider = aws.recovery
+
+  name          = "alias/sereno/${each.key}"
+  target_key_id = aws_kms_replica_key.this[each.key].key_id
+}

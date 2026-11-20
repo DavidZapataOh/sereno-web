@@ -169,8 +169,15 @@ run "staging_apply_role_also_trusts_the_staging_workflow" {
     condition = toset(module.github_oidc[0].role_workflows["github-terraform-apply"]) == toset([
       "DavidZapataOh/sereno-web/.github/workflows/infra.yml@refs/heads/main",
       "DavidZapataOh/sereno-web/.github/workflows/staging.yml@refs/heads/main",
+      "DavidZapataOh/sereno-web/.github/workflows/region-drill.yml@refs/heads/main",
     ])
-    error_message = "The staging apply role trusts the infra and staging workflows on main, and no other."
+    error_message = "The staging apply role trusts the infra, staging and region drill workflows on main, and no other."
+  }
+
+  # The region drill applies the recovery stack for up to its 4-hour budget plus the backups before it.
+  assert {
+    condition     = module.github_oidc[0].role_max_session_hours["github-terraform-apply"] == 6 && module.github_oidc[0].role_max_session_hours["github-terraform-plan"] == 1
+    error_message = "The staging apply role's sessions last 6 hours; every other role keeps one hour."
   }
 }
 

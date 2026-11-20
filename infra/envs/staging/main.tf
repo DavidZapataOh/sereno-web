@@ -14,6 +14,12 @@ variable "enabled" {
   type        = bool
 }
 
+variable "replicate" {
+  description = "Replicate this session's keys, documents, backups and secrets to the recovery region, for a regional recovery drill (TF_VAR_replicate)."
+  type        = bool
+  default     = false
+}
+
 variable "cidr" {
   description = "VPC CIDR block."
   type        = string
@@ -140,6 +146,7 @@ module "platform" {
 
   env                = local.env
   enabled            = var.enabled
+  replicate          = var.replicate
   cidr               = var.cidr
   cloudflare_zone_id = var.cloudflare_zone_id
   sentry_dsns        = var.sentry_dsns

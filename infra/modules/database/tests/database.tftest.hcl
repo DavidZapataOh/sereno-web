@@ -165,3 +165,53 @@ run "performance_insights_free_tier" {
     error_message = "Performance Insights must keep the free 7 days, encrypted with the db key."
   }
 }
+
+run "new_instance_by_default" {
+  command = plan
+
+  assert {
+    condition     = output.restored_from == null
+    error_message = "Without a recovery point the instance starts empty."
+  }
+
+  assert {
+    condition     = output.kms_key_arn == var.kms_key_arn
+    error_message = "The module must report the key that encrypts the instance."
+  }
+}
+
+run "restores_from_a_recovery_point" {
+  command = plan
+
+  variables {
+    az                          = "us-east-2a"
+    kms_key_arn                 = "arn:aws:kms:us-east-2:111111111111:key/mrk-0123456789abcdef0123456789abcdef"
+    restore_from_recovery_point = "arn:aws:rds:us-east-2:111111111111:snapshot:awsbackup:copyjob-0a1b2c3d-4e5f-6789-abcd-ef0123456789"
+  }
+
+  assert {
+    condition     = aws_db_instance.this.snapshot_identifier == var.restore_from_recovery_point && output.restored_from == var.restore_from_recovery_point
+    error_message = "The instance must be restored from the recovery point AWS Backup keeps as an RDS snapshot."
+  }
+
+  # RDS restores a snapshot with the snapshot's key, so a different key here would replace the instance.
+  assert {
+    condition     = aws_db_instance.this.kms_key_id == var.kms_key_arn && aws_db_instance.this.storage_encrypted
+    error_message = "The restored instance stays encrypted with the db key of its region."
+  }
+
+  assert {
+    condition     = aws_db_instance.this.iam_database_authentication_enabled && aws_db_instance.this.manage_master_user_password
+    error_message = "The restored instance keeps IAM authentication and a master password RDS manages."
+  }
+}
+
+run "rejects_a_recovery_point_that_is_no_snapshot" {
+  command = plan
+
+  variables {
+    restore_from_recovery_point = "arn:aws:backup:us-east-2:111111111111:recovery-point:continuous:db-abcdefghijklmnopqrstuvwxyz-0a1b2c3d"
+  }
+
+  expect_failures = [var.restore_from_recovery_point]
+}

@@ -61,3 +61,14 @@ variable "multi_az" {
   type        = bool
   default     = false
 }
+
+variable "restore_from_recovery_point" {
+  description = "ARN of an AWS Backup recovery point of the database (an RDS snapshot, such as a copy in the recovery region) to restore the instance from; null starts it empty."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.restore_from_recovery_point == null || can(regex("^arn:aws:rds:[a-z0-9-]+:[0-9]{12}:snapshot:awsbackup:[A-Za-z0-9-]+$", var.restore_from_recovery_point))
+    error_message = "restore_from_recovery_point must be the ARN of an AWS Backup RDS snapshot."
+  }
+}

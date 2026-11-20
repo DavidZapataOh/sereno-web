@@ -169,3 +169,45 @@ run "rejects_wildcard_workflows" {
 
   expect_failures = [var.roles]
 }
+
+run "sessions_last_an_hour_unless_a_role_says_otherwise" {
+  command = plan
+
+  variables {
+    roles = {
+      github-terraform-plan = {
+        subjects     = ["pull_request"]
+        policy_arns  = ["arn:aws:iam::aws:policy/ReadOnlyAccess"]
+        state_access = "read"
+      }
+      github-terraform-apply = {
+        subjects          = ["ref:refs/heads/main"]
+        policy_arns       = ["arn:aws:iam::aws:policy/AdministratorAccess"]
+        state_access      = "write"
+        max_session_hours = 6
+      }
+    }
+  }
+
+  assert {
+    condition     = aws_iam_role.this["github-terraform-plan"].max_session_duration == 3600 && aws_iam_role.this["github-terraform-apply"].max_session_duration == 21600
+    error_message = "A role's sessions last one hour by default, or the hours it asks for."
+  }
+}
+
+run "rejects_sessions_beyond_twelve_hours" {
+  command = plan
+
+  variables {
+    roles = {
+      github-terraform-apply = {
+        subjects          = ["ref:refs/heads/main"]
+        policy_arns       = ["arn:aws:iam::aws:policy/AdministratorAccess"]
+        state_access      = "write"
+        max_session_hours = 13
+      }
+    }
+  }
+
+  expect_failures = [var.roles]
+}

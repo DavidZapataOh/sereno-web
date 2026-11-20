@@ -21,6 +21,12 @@ mock_provider "aws" {
       account_id = "111111111111"
     }
   }
+
+  mock_data "aws_region" {
+    defaults = {
+      region = "us-east-2"
+    }
+  }
 }
 
 mock_provider "cloudflare" {}
@@ -118,6 +124,11 @@ run "prod_replicates_keys_and_runs_detection" {
   assert {
     condition     = sort(keys(module.kms[0].replica_key_arns)) == tolist(["db", "keystore", "objects"])
     error_message = "Prod keys must be Multi-Region with replicas: multi_region cannot change after the first apply."
+  }
+
+  assert {
+    condition     = module.secrets[0].replica_region == "us-east-2"
+    error_message = "Prod secrets must stay readable in the recovery region."
   }
 
   assert {
@@ -442,4 +453,77 @@ run "staging_requires_the_persistent_namespace" {
   }
 
   expect_failures = [var.temporal]
+}
+
+# A regional recovery drill needs a staging session whose keys, documents, backups and secrets reach the
+# recovery region; multi_region is set when a key is created, so the session asks for it at up.
+run "staging_drill_session_replicates" {
+  command = plan
+
+  variables {
+    env                  = "staging"
+    replicate            = true
+    cidr                 = "10.20.0.0/16"
+    break_glass_role_arn = null
+    vercel_team_id       = null
+    vercel_project_id    = null
+    sentry_organization  = null
+    sentry_team          = null
+    sentry_dsns = {
+      api    = "https://0123456789abcdef0123456789abcdef@o1.ingest.us.sentry.io/1"
+      worker = "https://0123456789abcdef0123456789abcdef@o1.ingest.us.sentry.io/2"
+      web    = "https://0123456789abcdef0123456789abcdef@o1.ingest.us.sentry.io/3"
+    }
+    temporal = {
+      namespace          = "sereno-staging.abcde"
+      address            = "us-east-1.aws.api.temporal.io:7233"
+      service_account_id = "d6f8a1b2c3d44e5f8a9b0c1d2e3f4a5b"
+    }
+    temporal_rotator_secret_arn = "arn:aws:secretsmanager:us-east-1:111111111111:secret:sereno/staging/temporal/rotator-api-key-AbCdEf"
+  }
+
+  assert {
+    condition     = sort(keys(module.kms[0].replica_key_arns)) == tolist(["db", "keystore", "objects"])
+    error_message = "A drill session replicates the db, objects and keystore keys."
+  }
+
+  assert {
+    condition     = module.secrets[0].replica_region == "us-east-2"
+    error_message = "A drill session replicates its secrets to the recovery region."
+  }
+
+  assert {
+    condition     = alltrue([for bounds in values(module.backup[0].lock_retention_days) : bounds == null])
+    error_message = "Staging copies to the recovery region but never locks a vault."
+  }
+}
+
+run "staging_replicates_nothing_by_default" {
+  command = plan
+
+  variables {
+    env                  = "staging"
+    cidr                 = "10.20.0.0/16"
+    break_glass_role_arn = null
+    vercel_team_id       = null
+    vercel_project_id    = null
+    sentry_organization  = null
+    sentry_team          = null
+    sentry_dsns = {
+      api    = "https://0123456789abcdef0123456789abcdef@o1.ingest.us.sentry.io/1"
+      worker = "https://0123456789abcdef0123456789abcdef@o1.ingest.us.sentry.io/2"
+      web    = "https://0123456789abcdef0123456789abcdef@o1.ingest.us.sentry.io/3"
+    }
+    temporal = {
+      namespace          = "sereno-staging.abcde"
+      address            = "us-east-1.aws.api.temporal.io:7233"
+      service_account_id = "d6f8a1b2c3d44e5f8a9b0c1d2e3f4a5b"
+    }
+    temporal_rotator_secret_arn = "arn:aws:secretsmanager:us-east-1:111111111111:secret:sereno/staging/temporal/rotator-api-key-AbCdEf"
+  }
+
+  assert {
+    condition     = module.secrets[0].replica_region == null && length(module.kms[0].replica_key_arns) == 0
+    error_message = "An ordinary staging session stays in one region."
+  }
 }

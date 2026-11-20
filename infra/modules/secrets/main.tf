@@ -26,6 +26,16 @@ resource "aws_secretsmanager_secret" "this" {
   description             = each.value
   recovery_window_in_days = var.env == "prod" ? 30 : 0
 
+  # A replica keeps the value readable in the recovery region while this region is down.
+  # https://docs.aws.amazon.com/secretsmanager/latest/userguide/create-manage-multi-region-secrets.html
+  dynamic "replica" {
+    for_each = var.replica_region == null ? [] : [var.replica_region]
+
+    content {
+      region = replica.value
+    }
+  }
+
   tags = {
     component = "secrets"
   }

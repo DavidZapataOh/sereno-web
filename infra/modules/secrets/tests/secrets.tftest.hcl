@@ -246,3 +246,26 @@ run "manual_secrets_track_expiry" {
     error_message = "Every secret must carry the component tag."
   }
 }
+
+run "no_replicas_by_default" {
+  command = plan
+
+  assert {
+    condition     = alltrue([for s in aws_secretsmanager_secret.this : length(s.replica) == 0])
+    error_message = "Without a replica region the secrets live in one region."
+  }
+}
+
+# A replica stays readable when its primary's region is down, with the same value: the codec key above all.
+run "replicas_in_the_recovery_region" {
+  command = plan
+
+  variables {
+    replica_region = "us-east-2"
+  }
+
+  assert {
+    condition     = alltrue([for s in aws_secretsmanager_secret.this : [for r in s.replica : r.region] == ["us-east-2"]])
+    error_message = "Every secret must have a replica in the recovery region."
+  }
+}

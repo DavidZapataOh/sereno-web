@@ -17,10 +17,11 @@ locals {
   # Without GitHub environments (not available for private repositories on the Free plan),
   # apply is bound to the infra workflow on main and plan also runs on pull requests. In staging,
   # the staging workflow on main also applies: it brings sessions up and down. In prod, the backup
-  # checks try, as the administrator, to delete a recovery point that the vault lock must protect.
+  # checks try, as the administrator, to delete a recovery point that the vault lock must protect. The staging
+  # region drill applies a recovery stack in the recovery region, for hours, so its sessions last 6.
   apply_workflows = concat(
     [".github/workflows/infra.yml@refs/heads/main"],
-    var.env == "staging" ? [".github/workflows/staging.yml@refs/heads/main"] : [],
+    var.env == "staging" ? [for w in ["staging", "region-drill"] : ".github/workflows/${w}.yml@refs/heads/main"] : [],
     var.env == "prod" ? [".github/workflows/backup-checks.yml@refs/heads/main"] : [],
   )
   # Releases are built and signed by release.yml, which the prod deploy workflow calls; in staging the
@@ -39,11 +40,12 @@ locals {
 
   ci_roles = local.member ? {
     github-terraform-plan = {
-      subjects     = ["pull_request", "ref:refs/heads/main"]
-      workflows    = []
-      policy_arns  = ["arn:aws:iam::aws:policy/ReadOnlyAccess"]
-      policy       = null
-      state_access = "read"
+      subjects          = ["pull_request", "ref:refs/heads/main"]
+      workflows         = []
+      policy_arns       = ["arn:aws:iam::aws:policy/ReadOnlyAccess"]
+      policy            = null
+      state_access      = "read"
+      max_session_hours = 1
     }
     github-terraform-apply = {
       subjects     = ["ref:refs/heads/main"]
@@ -51,13 +53,16 @@ locals {
       policy_arns  = ["arn:aws:iam::aws:policy/AdministratorAccess"]
       policy       = null
       state_access = "write"
+      # Only staging's: the region drill runs for up to its 4-hour budget plus the backups before it.
+      max_session_hours = var.env == "staging" ? 6 : 1
     }
     # Publishes releases and runs sereno-deploy on the host; never touches the state.
     github-deploy = {
-      subjects     = ["ref:refs/heads/main"]
-      workflows    = local.deploy_workflows
-      policy_arns  = []
-      state_access = "none"
+      subjects          = ["ref:refs/heads/main"]
+      workflows         = local.deploy_workflows
+      policy_arns       = []
+      state_access      = "none"
+      max_session_hours = 1
       policy = jsonencode({
         Version = "2012-10-17"
         Statement = concat([

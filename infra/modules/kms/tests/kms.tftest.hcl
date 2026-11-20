@@ -111,3 +111,27 @@ run "prod_requires_break_glass" {
 
   expect_failures = [var.break_glass_role_arn]
 }
+
+# Aliases do not replicate, so each replica gets its own: the recovery region finds its keys by name.
+run "replicas_carry_the_aliases" {
+  command = plan
+
+  assert {
+    condition     = { for p, a in aws_kms_alias.recovery : p => a.name } == { db = "alias/sereno/db", keystore = "alias/sereno/keystore", objects = "alias/sereno/objects" }
+    error_message = "Each replica must carry alias/sereno/<purpose> in the recovery region."
+  }
+}
+
+run "no_recovery_aliases_without_replicas" {
+  command = plan
+
+  variables {
+    env       = "staging"
+    replicate = false
+  }
+
+  assert {
+    condition     = length(aws_kms_alias.recovery) == 0
+    error_message = "Unreplicated keys have nothing to alias in the recovery region."
+  }
+}

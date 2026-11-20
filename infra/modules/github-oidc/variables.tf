@@ -10,13 +10,15 @@ variable "repository" {
 }
 
 variable "roles" {
-  description = "CI roles by name: OIDC subjects after repo:<repository>: (exact, no wildcards), optional workflows (path@ref inside the repository, matched against job_workflow_ref), managed policies, an optional inline policy (JSON), and state access (none; read: read the state and write only lock files; write: read and write the state)."
+  description = "CI roles by name: OIDC subjects after repo:<repository>: (exact, no wildcards), optional workflows (path@ref inside the repository, matched against job_workflow_ref), managed policies, an optional inline policy (JSON), state access (none; read: read the state and write only lock files; write: read and write the state), and optional session hours (1 by default)."
   type = map(object({
     subjects     = list(string)
     workflows    = optional(list(string), [])
     policy_arns  = list(string)
     policy       = optional(string)
     state_access = string
+    # How long one session's credentials last; IAM allows 1 to 12 hours.
+    max_session_hours = optional(number, 1)
   }))
 
   validation {
@@ -32,6 +34,11 @@ variable "roles" {
       for role in values(var.roles) : [for w in role.workflows : can(regex("^\\.github/workflows/[A-Za-z0-9._-]+\\.ya?ml@refs/heads/[A-Za-z0-9._/-]+$", w))]
     ]))
     error_message = "Workflows are exact .github/workflows/<file>.yml@refs/heads/<branch> paths: no wildcards."
+  }
+
+  validation {
+    condition     = alltrue([for role in values(var.roles) : role.max_session_hours >= 1 && role.max_session_hours <= 12 && floor(role.max_session_hours) == role.max_session_hours])
+    error_message = "max_session_hours must be a whole number of hours from 1 to 12."
   }
 
   validation {

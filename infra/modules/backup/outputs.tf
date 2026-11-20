@@ -25,3 +25,8 @@ output "lock_retention_days" {
     recovery = var.lock && var.replicate ? local.lock_retention_days.recovery : null
   }
 }
+
+output "role_arn" {
+  description = "Role AWS Backup runs this stack's backup, copy and restore jobs as."
+  value       = aws_iam_role.backup.arn
+}

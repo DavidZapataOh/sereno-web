@@ -11,6 +11,9 @@ locals {
   name    = "sereno-${var.stack}-host"
   staging = var.env == "staging"
 
+  # The artifacts bucket lives in bootstrap's region, which a host in the recovery region does not share.
+  artifacts_region = coalesce(var.artifacts_region, data.aws_region.current.region)
+
   domains = {
     for service in ["api", "auth", "mcp", "otel"] :
     "${upper(service)}_DOMAIN" => one([for h in var.hostnames : h if startswith(h, "${service}.")])
@@ -145,6 +148,7 @@ locals {
 # by its SHA-256, which cloud-init checks: a new configuration is a new host, like any user_data change.
 resource "aws_s3_object" "collector_config" {
   #checkov:skip=CKV_AWS_186:The artifacts bucket encrypts with SSE-S3 like the releases beside it; the file holds no secret
+  region       = local.artifacts_region
   bucket       = var.artifacts_bucket_name
   key          = "config/otelcol/${filesha256(local.collector_config)}.yaml"
   source       = local.collector_config
@@ -158,6 +162,7 @@ resource "aws_s3_object" "collector_config" {
 
 resource "aws_s3_object" "host_bundle" {
   #checkov:skip=CKV_AWS_186:The artifacts bucket encrypts with SSE-S3 like the releases beside it; the bundle holds no secret
+  region       = local.artifacts_region
   bucket       = var.artifacts_bucket_name
   key          = "config/host/${sha256(local.host_bundle)}.json"
   content      = local.host_bundle
@@ -341,6 +346,12 @@ resource "aws_instance" "host" {
 
   lifecycle {
     ignore_changes = [ami]
+
+    # The zone is a variable so the same host runs in the recovery region; it must be that region's.
+    precondition {
+      condition     = startswith(var.az, data.aws_region.current.region)
+      error_message = "az must be a zone of ${data.aws_region.current.region}, the provider's region."
+    }
   }
 
   depends_on = [aws_iam_role_policy_attachment.ssm, aws_iam_role_policy.host]

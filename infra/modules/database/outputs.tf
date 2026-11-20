@@ -52,3 +52,13 @@ output "iam_db_user_migrator" {
   description = "Database user migrations run as with IAM authentication."
   value       = "migrator"
 }
+
+output "kms_key_arn" {
+  description = "Key that encrypts the instance."
+  value       = aws_db_instance.this.kms_key_id
+}
+
+output "restored_from" {
+  description = "Recovery point the instance was restored from; null when it started empty."
+  value       = var.restore_from_recovery_point
+}

@@ -1,6 +1,8 @@
 locals {
   is_prod = var.env == "prod"
   stack   = var.env
+  # Prod always reaches the recovery region; a staging session does when it runs a regional recovery drill.
+  replicate = local.is_prod || var.replicate
 
   # Everything that costs money or holds data waits for enabled; detection and alarms run only in prod.
   instances      = var.enabled ? 1 : 0
@@ -90,7 +92,7 @@ module "kms" {
 
   env                  = var.env
   break_glass_role_arn = var.break_glass_role_arn
-  replicate            = local.is_prod
+  replicate            = local.replicate
 }
 
 module "network" {
@@ -126,7 +128,7 @@ module "storage" {
   env                  = var.env
   stack                = local.stack
   kms_key_arn          = module.kms[0].key_arns["objects"]
-  replicate            = local.is_prod
+  replicate            = local.replicate
   recovery_kms_key_arn = lookup(module.kms[0].replica_key_arns, "objects", null)
 }
 
@@ -138,7 +140,7 @@ module "keystore" {
   kms_key_arn = module.kms[0].key_arns["keystore"]
 }
 
-# Only prod has recovery-region keys, so only prod copies there and locks its vaults (irreversible after 3 days).
+# Copies reach the recovery region where its keys do; only prod locks its vaults (irreversible after 3 days).
 module "backup" {
   source = "../backup"
   count  = local.instances
@@ -152,7 +154,7 @@ module "backup" {
   db_instance_arn      = module.database[0].instance_arn
   keystore_table_arn   = module.keystore[0].table_arn
   kms_key_arn          = module.kms[0].key_arns["db"]
-  replicate            = local.is_prod
+  replicate            = local.replicate
   recovery_kms_key_arn = lookup(module.kms[0].replica_key_arns, "db", null)
   lock                 = local.is_prod
   copy_retention_days  = local.is_prod ? 35 : 1
@@ -189,6 +191,11 @@ module "secrets" {
   rotation_lambda_zip         = var.rotation_lambda_zip
   temporal_service_account_id = local.temporal.service_account_id
   temporal_rotator_secret_arn = var.temporal_rotator_secret_arn
+  replica_region              = local.replicate ? data.aws_region.recovery.region : null
+}
+
+data "aws_region" "recovery" {
+  provider = aws.recovery
 }
 
 module "host" {

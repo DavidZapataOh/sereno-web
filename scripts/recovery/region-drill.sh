@@ -1,0 +1,320 @@
+#!/usr/bin/env bash
+# The regional recovery drill, on a staging session brought up with replication (staging.yml with
+# replicate, or TF_VAR_replicate=true): the environment comes back in the recovery region from what lives
+# there, and the drill measures how long that takes.
+#   region-drill.sh run <out-dir>
+#     1. Writes synthetic data in us-east-1: a probe document (which replication copies to the documents
+#        replica) and a probe item in the key store; the API keeps writing the recovery marker on its own.
+#     2. Backs up the database and the key store on demand into sereno-staging and copies both points to
+#        sereno-staging-recovery, as the daily rule does.
+#     3. Marks the region lost (region_lost_at), then recovers as the procedure in infra/README.md says:
+#        removes the environment's DNS records, restores the key store copy into sereno-keystore, applies
+#        infra/envs/recovery with the database copy, deploys the latest API release on the new host and waits
+#        for https://api.staging.sereno.finance/readyz to answer 200 from the recovery host (serving_at).
+#     4. Checks the probe document in the replica and the probe item in the restored key store, and judges
+#        the timeline with jq/region-rto.jq (RTO within 14400 s).
+#     Writes <out-dir>/timeline.json, <out-dir>/report.json and the recovery root's variables
+#     (<out-dir>/recovery.tfvars.json, no secrets), and leaves the recovery stack up for teardown.
+#   region-drill.sh teardown <out-dir>
+#     Destroys the recovery stack and anything a failed run left in the recovery region: the restored key
+#     store table and its database. Staging goes down afterwards on its own path (staging.yml down).
+# Locally it runs with AWS_PROFILE=sereno, like infra/scripts/full-cycle.sh: the CLI reaches the staging
+# account through in-account.sh, Terraform through assume_role, and the Cloudflare token goes from
+# ~/.config/sereno into the one command that needs it. With no profile it uses ambient credentials of the
+# staging account, AWS_ACCOUNT_ID_STAGING, CLOUDFLARE_API_TOKEN and TF_VAR_cloudflare_zone_id.
+# Exits 0 when the step passes, 1 when it fails and 2 on bad arguments or a staging that cannot be drilled.
+# REGION_DRILL_POLL_SECONDS sets the polling interval (default 20).
+set -euo pipefail
+
+usage() { echo "usage: $(basename "$0") run|teardown <out-dir>" >&2; exit 2; }
+
+[ $# -eq 2 ] && [[ "$1" =~ ^(run|teardown)$ ]] || usage
+command="$1" out="$2"
+mkdir -p "$out"
+out="$(cd "$out" && pwd)"
+
+case "${AWS_PROFILE:-}" in
+  sereno) local_run=true ;;
+  "") local_run=false ;;
+  *) echo "AWS_PROFILE must be sereno, or unset with credentials of the staging account" >&2; exit 2 ;;
+esac
+
+root="$(cd "$(dirname "$0")/../.." && pwd)"
+scripts="$root/infra/scripts"
+recovery_root="$root/infra/envs/recovery"
+config="$HOME/.config/sereno"
+env_name=staging
+primary=us-east-1
+recovery=us-east-2
+domain=api.staging.sereno.finance
+hostnames=(api auth mcp otel)
+poll="${REGION_DRILL_POLL_SECONDS:-20}"
+budget=14400
+
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+log() { printf '%s %s\n' "$(date -u +%H:%M:%SZ)" "$*" >&2; }
+die() { log "error: $1"; exit "${2:-1}"; }
+now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+# utc <ISO 8601 time with a Z or an offset>: the same instant as YYYY-MM-DDTHH:MM:SSZ.
+utc() {
+  jq -rn --arg t "$1" '$t | capture("^(?<s>[0-9-]{10}T[0-9:]{8})(\\.[0-9]+)?(?<z>Z|(?<sign>[+-])(?<h>[0-9]{2}):(?<m>[0-9]{2}))$")
+    | (.s + "Z" | fromdateiso8601) - (if .z == "Z" then 0 else (if .sign == "+" then 1 else -1 end) * ((.h | tonumber) * 3600 + (.m | tonumber) * 60) end)
+    | todate'
+}
+
+as_staging() {
+  if [ "$local_run" = true ]; then
+    "$scripts/in-account.sh" staging -- "$@"
+  else
+    "$@"
+  fi
+}
+aws1() { as_staging aws --region "$primary" "$@"; }
+aws2() { as_staging aws --region "$recovery" "$@"; }
+
+if [ "$local_run" = true ]; then
+  account_id="$(aws organizations list-accounts --output json |
+    jq -r '.Accounts[] | select(.Name == "sereno-staging") | .Id')"
+  [ -s "$config/cloudflare-api-token" ] && [ -s "$config/cloudflare-zone-id" ] || die "missing the Cloudflare token or zone id in $config" 2
+  export TF_VAR_assume_role_arn="arn:aws:iam::$account_id:role/OrganizationAccountAccessRole"
+  export TF_VAR_cloudflare_zone_id="${TF_VAR_cloudflare_zone_id:-$(<"$config/cloudflare-zone-id")}"
+else
+  account_id="${AWS_ACCOUNT_ID_STAGING:-}"
+  for name in CLOUDFLARE_API_TOKEN TF_VAR_cloudflare_zone_id; do
+    [ -n "${!name:-}" ] || die "$name is not set" 2
+  done
+fi
+[[ "$account_id" =~ ^[0-9]{12}$ ]] || die "no staging account id" 2
+caller="$(aws1 sts get-caller-identity --query Account --output text)"
+[ "$caller" = "$account_id" ] || die "the credentials reach account $caller, not the staging account $account_id" 2
+export TF_IN_AUTOMATION=true TF_INPUT=false AWS_REGION="$primary"
+state_bucket="sereno-tfstate-$account_id"
+
+# The token travels in a header file, never in argv.
+(
+  umask 077
+  if [ "$local_run" = true ]; then
+    printf 'Authorization: Bearer %s\n' "$(<"$config/cloudflare-api-token")"
+  else
+    printf 'Authorization: Bearer %s\n' "$CLOUDFLARE_API_TOKEN"
+  fi >"$work/cloudflare.header"
+)
+
+tf() {
+  if [ "$local_run" = true ]; then
+    CLOUDFLARE_API_TOKEN="$(<"$config/cloudflare-api-token")" terraform -chdir="$recovery_root" "$@"
+  else
+    terraform -chdir="$recovery_root" "$@"
+  fi
+}
+
+tf_init() {
+  {
+    echo "bucket = \"$state_bucket\""
+    echo "region = \"$primary\""
+    if [ "$local_run" = true ]; then
+      printf 'assume_role = {\n  role_arn = "%s"\n}\n' "$TF_VAR_assume_role_arn"
+    fi
+  } >"$work/backend.tfbackend"
+  tf init -reconfigure -backend-config="$work/backend.tfbackend" -no-color >/dev/null
+}
+
+# wait_job <what> <seconds> <command...>: runs the command every $poll seconds until it prints a final state,
+# then prints what follows COMPLETED; fails on a failed state or at the deadline.
+wait_job() {
+  local what="$1" limit="$2" state deadline=$((SECONDS + $2))
+  shift 2
+  while :; do
+    state="$("$@")"
+    case "${state%% *}" in
+      COMPLETED) echo "${state#* }"; return 0 ;;
+      FAILED | ABORTED | EXPIRED | PARTIAL) log "$what ended $state"; return 1 ;;
+    esac
+    [ "$SECONDS" -lt "$deadline" ] || { log "$what still ${state%% *} after ${limit}s"; return 1; }
+    sleep "$poll"
+  done
+}
+
+# shellcheck disable=SC2329 # called through wait_job
+backup_state() {
+  aws1 backup describe-backup-job --backup-job-id "$1" --output json |
+    jq -r '"\(.State) \(.RecoveryPointArn // "") \(.CreationDate // "")"'
+}
+# shellcheck disable=SC2329 # called through wait_job
+copy_state() {
+  aws1 backup describe-copy-job --copy-job-id "$1" --output json |
+    jq -r '.CopyJob | "\(.State) \(.DestinationRecoveryPointArn // "")"'
+}
+# shellcheck disable=SC2329 # called through wait_job
+restore_state() {
+  aws2 backup describe-restore-job --restore-job-id "$1" --output json | jq -r '"\(.Status) \(.CreatedResourceArn // "")"'
+}
+
+contract() { aws1 ssm get-parameter --name "/sereno/$env_name/$1" --query Parameter.Value --output text; }
+
+# backup_and_copy <resource-arn>: prints "<copy point arn> <source creation time>".
+backup_and_copy() {
+  local job copy point created copied
+  job="$(aws1 backup start-backup-job --backup-vault-name "sereno-$env_name" --resource-arn "$1" \
+    --iam-role-arn "$role_arn" --lifecycle DeleteAfterDays=1 --query BackupJobId --output text)"
+  log "backup job $job for $1"
+  read -r point created < <(wait_job "backup $job" 3600 backup_state "$job") || return 1
+  copy="$(aws1 backup start-copy-job --recovery-point-arn "$point" --source-backup-vault-name "sereno-$env_name" \
+    --destination-backup-vault-arn "$recovery_vault_arn" --iam-role-arn "$role_arn" \
+    --lifecycle DeleteAfterDays=1 --query CopyJobId --output text)"
+  log "copy job $copy for $point"
+  copied="$(wait_job "copy $copy" 3600 copy_state "$copy")" || return 1
+  echo "$copied $(utc "$created")"
+}
+
+# The environment's A records, from Cloudflare.
+records() {
+  local name
+  for name in "${hostnames[@]}"; do
+    curl -fsS -H @"$work/cloudflare.header" \
+      "https://api.cloudflare.com/client/v4/zones/$TF_VAR_cloudflare_zone_id/dns_records?type=A&name=$name.$env_name.sereno.finance" |
+      jq -r '.result[] | "\(.id) \(.name) \(.content)"'
+  done
+}
+
+teardown() {
+  local code=0 table db
+  tf_init || return 1
+  if [ -s "$out/recovery.tfvars.json" ]; then
+    tf destroy -auto-approve -lock-timeout=30m -no-color -var-file="$out/recovery.tfvars.json" ||
+      tf destroy -auto-approve -lock-timeout=30m -no-color -var-file="$out/recovery.tfvars.json" || code=1
+  elif [ -n "$(tf state list 2>/dev/null)" ]; then
+    log "the recovery stack has resources but no variables in $out; destroy it by hand (infra/README.md)"
+    code=1
+  fi
+  # A run that failed before the apply leaves the restored table outside the state.
+  if table="$(aws2 dynamodb describe-table --table-name sereno-keystore --query Table.TableStatus --output text 2>/dev/null)"; then
+    log "deleting the restored key store table ($table)"
+    aws2 dynamodb delete-table --table-name sereno-keystore >/dev/null || code=1
+    aws2 dynamodb wait table-not-exists --table-name sereno-keystore || code=1
+  fi
+  if db="$(aws2 rds describe-db-instances --db-instance-identifier "sereno-$env_name-recovery" \
+    --query 'DBInstances[0].DBInstanceStatus' --output text 2>/dev/null)"; then
+    log "error: the restored database is still there ($db)"
+    code=1
+  fi
+  [ "$code" -eq 0 ] && log "the recovery region holds nothing of the drill"
+  return "$code"
+}
+
+if [ "$command" = teardown ]; then
+  teardown
+  exit $?
+fi
+
+status="$(as_staging "$scripts/staging-status.sh" "$state_bucket")"
+[[ "$status" == up* ]] || die "staging is $status; bring it up with replication first" 2
+expires="${status#up }"
+role_arn="arn:aws:iam::$account_id:role/sereno-$env_name-backup"
+recovery_vault_arn="$(aws2 backup describe-backup-vault --backup-vault-name "sereno-$env_name-recovery" \
+  --query BackupVaultArn --output text 2>/dev/null)" ||
+  die "sereno-$env_name-recovery does not exist: staging was brought up without replication" 2
+documents="$(contract storage/documents_bucket)"
+replica="sereno-$env_name-documents-recovery-$account_id"
+db_arn="$(contract database/instance_arn)"
+table_arn="$(contract keystore/table_arn)"
+artifacts="sereno-artifacts-$account_id"
+run_id="$(date -u +%Y%m%dT%H%M%SZ)"
+probe_key="$env_name/drill/region-$run_id.txt"
+
+log "writing the probe document and key store item ($run_id)"
+printf 'region drill %s\n' "$run_id" | aws1 s3 cp - "s3://$documents/$probe_key" --only-show-errors
+aws1 dynamodb put-item --table-name sereno-keystore \
+  --item "{\"branch-key-id\":{\"S\":\"drill-$run_id\"},\"version\":{\"S\":\"drill\"}}"
+deadline=$((SECONDS + 900))
+until aws2 s3api head-object --bucket "$replica" --key "$probe_key" >/dev/null 2>&1; do
+  [ "$SECONDS" -lt "$deadline" ] || die "the probe document did not reach $replica in 15 minutes"
+  sleep "$poll"
+done
+log "the probe document reached the replica"
+
+read -r db_point db_taken < <(backup_and_copy "$db_arn") || die "the database backup or its copy failed"
+read -r table_point _ < <(backup_and_copy "$table_arn") || die "the key store backup or its copy failed"
+log "copies in $recovery: $db_point, $table_point"
+
+# From here the primary region counts as lost: everything below uses only the recovery region and Cloudflare.
+region_lost_at="$(now)"
+log "region lost at $region_lost_at"
+
+records >"$work/records"
+while read -r id name content; do
+  log "removing $name -> $content"
+  curl -fsS -X DELETE -H @"$work/cloudflare.header" \
+    "https://api.cloudflare.com/client/v4/zones/$TF_VAR_cloudflare_zone_id/dns_records/$id" >/dev/null
+done <"$work/records"
+dns_released_at="$(now)"
+
+keystore_key="$(aws2 kms describe-key --key-id alias/sereno/keystore --query KeyMetadata.Arn --output text)"
+restore="$(aws2 backup start-restore-job --recovery-point-arn "$table_point" --iam-role-arn "$role_arn" \
+  --resource-type DynamoDB --metadata "$(jq -nc --arg key "$keystore_key" \
+    '{targetTableName: "sereno-keystore", encryptionType: "KMS", kmsMasterKeyArn: $key}')" \
+  --query RestoreJobId --output text)"
+log "restore job $restore for the key store"
+wait_job "restore $restore" 3600 restore_state "$restore" >/dev/null || die "the key store restore failed"
+keystore_restored_at="$(now)"
+
+jq -n --arg point "$db_point" --arg key "$(aws1 ssm get-parameter --name "/sereno/$env_name/release-signing/public-key" --query Parameter.Value --output text)" \
+  --arg namespace "$(contract temporal/namespace)" --arg address "$(contract temporal/address)" \
+  --arg api "$(contract telemetry/sentry_dsn/api)" --arg worker "$(contract telemetry/sentry_dsn/worker)" \
+  --arg env "$env_name" --arg region "$recovery" '{
+    environment: $env, region: $region, recovery_point_arn: $point, release_signing_public_key: $key,
+    temporal: {namespace: $namespace, address: $address}, sentry_dsns: {api: $api, worker: $worker}
+  }' >"$out/recovery.tfvars.json"
+tf_init
+tf apply -auto-approve -lock-timeout=30m -no-color -var-file="$out/recovery.tfvars.json" >"$out/apply.log" 2>&1 ||
+  { tail -40 "$out/apply.log" >&2; die "the recovery apply failed"; }
+applied_at="$(now)"
+host="$(tf output -raw host_instance_id)"
+ip="$(tf output -raw host_public_ip)"
+log "recovery host $host at $ip"
+aws2 ec2 create-tags --resources "$host" --tags "Key=sereno:expires-at,Value=$expires"
+
+read -r version sha256 < <(as_staging "$scripts/latest-release.sh" "$artifacts" api) || die "no API release in $artifacts"
+AWS_REGION="$recovery" as_staging "$scripts/ssm-run.sh" "$host" 1800 \
+  "cloud-init status --wait >/dev/null || true; sereno-deploy api $version $sha256" >"$out/deploy.log" 2>&1 ||
+  { tail -40 "$out/deploy.log" >&2; die "the API did not deploy on the recovery host"; }
+deployed_at="$(now)"
+
+serving_at=null
+deadline=$((SECONDS + budget))
+while [ "$SECONDS" -lt "$deadline" ]; do
+  if [ "$(dig +short @1.1.1.1 "$domain" A)" = "$ip" ] &&
+    [ "$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 --resolve "$domain:443:$ip" "https://$domain/readyz" || true)" = 200 ]; then
+    serving_at="\"$(now)\""
+    break
+  fi
+  sleep "$poll"
+done
+log "serving at $serving_at"
+
+document_replicated=false
+aws2 s3 cp "s3://$replica/$probe_key" - 2>/dev/null | grep -qx "region drill $run_id" && document_replicated=true
+keystore_restored=false
+[ "$(aws2 dynamodb get-item --table-name sereno-keystore \
+  --key "{\"branch-key-id\":{\"S\":\"drill-$run_id\"},\"version\":{\"S\":\"drill\"}}" \
+  --query 'Item."branch-key-id".S' --output text 2>/dev/null)" = "drill-$run_id" ] && keystore_restored=true
+
+jq -n --arg env "$env_name" --arg point "$db_point" --arg taken "$db_taken" --arg table "$table_point" \
+  --arg lost "$region_lost_at" --arg dns "$dns_released_at" --arg keystore "$keystore_restored_at" \
+  --arg applied "$applied_at" --arg deployed "$deployed_at" --argjson serving "$serving_at" \
+  --arg version "$version" --arg ip "$ip" --argjson document "$document_replicated" --argjson item "$keystore_restored" '{
+    environment: $env, recovery_point_arn: $point, recovery_point_created_at: $taken,
+    keystore_recovery_point_arn: $table, region_lost_at: $lost, dns_released_at: $dns,
+    keystore_restored_at: $keystore, applied_at: $applied, deployed_at: $deployed, serving_at: $serving,
+    api_version: $version, recovery_ip: $ip,
+    checks: {document_replicated: $document, keystore_item_restored: $item}
+  }' >"$out/timeline.json"
+
+code=0
+jq -f "$root/scripts/recovery/jq/region-rto.jq" "$out/timeline.json" >"$out/report.json" 2>&1 || code=1
+jq -c . "$out/report.json"
+[ "$document_replicated" = true ] || { log "the probe document is missing from the documents replica"; code=1; }
+[ "$keystore_restored" = true ] || { log "the probe item is missing from the restored key store"; code=1; }
+exit "$code"

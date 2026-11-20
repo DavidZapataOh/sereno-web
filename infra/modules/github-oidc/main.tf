@@ -29,7 +29,8 @@ resource "aws_iam_openid_connect_provider" "github" {
 resource "aws_iam_role" "this" {
   for_each = var.roles
 
-  name = each.key
+  name                 = each.key
+  max_session_duration = each.value.max_session_hours * 3600
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{

@@ -1,0 +1,137 @@
+name: region-drill
+
+# Proves that staging comes back in us-east-2 within 4 hours when us-east-1 is lost: staging comes up with
+# replication, the drill backs up and copies its data to the recovery region, counts us-east-1 as lost and
+# recovers there (infra/envs/recovery, scripts/recovery/region-drill.sh); it passes only if the API answers on
+# api.staging.sereno.finance from the recovery host within 14,400 s and the documents and key store came along.
+# The timeline and report are kept as the run's artifact. The recovery stack and staging go down at the end
+# whatever happened, and the run checks they did. Run by hand, once a quarter: no schedule spends Actions minutes
+# or staging hours unasked. The same script runs from an operator's machine (infra/README.md).
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: region-drill
+  cancel-in-progress: false
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  up:
+    uses: ./.github/workflows/staging.yml
+    # staging.yml's sweep report opens issues; it never runs here, but a called workflow's jobs may only ask
+    # for what the caller grants.
+    permissions:
+      contents: read
+      id-token: write
+      issues: write
+    with:
+      action: up
+      hours: 7
+      reason: region drill
+      replicate: true
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      TEMPORAL_CLOUD_API_KEY: ${{ secrets.TEMPORAL_CLOUD_API_KEY }}
+      SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+      VERCEL_API_TOKEN: ${{ secrets.VERCEL_API_TOKEN }}
+      GRAFANA_SM_ACCESS_TOKEN: ${{ secrets.GRAFANA_SM_ACCESS_TOKEN }}
+      GRAFANA_OTLP_TOKEN: ${{ secrets.GRAFANA_OTLP_TOKEN }}
+      GRAFANA_ALERTING_READ_TOKEN: ${{ secrets.GRAFANA_ALERTING_READ_TOKEN }}
+      OTLP_BEARER_TOKEN_STAGING: ${{ secrets.OTLP_BEARER_TOKEN_STAGING }}
+
+  drill:
+    needs: up
+    runs-on: ubuntu-24.04-arm
+    # The backups and copies (about an hour), the 4-hour budget and the teardown, within GitHub's 6 hours.
+    timeout-minutes: 350
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_ACCOUNT_ID_STAGING: ${{ vars.AWS_ACCOUNT_ID_STAGING }}
+      TF_VAR_cloudflare_zone_id: ${{ vars.CLOUDFLARE_ZONE_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The apply role's sessions in staging last 6 hours (bootstrap), so one session covers the drill.
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID_STAGING }}:role/github-terraform-apply
+          aws-region: us-east-1
+          role-duration-seconds: 21600
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.1
+          terraform_wrapper: false
+      - name: Drill
+        run: |
+          code=0
+          scripts/recovery/region-drill.sh run "$RUNNER_TEMP/region-drill" || code=$?
+          jq -r '"Region drill: \(if .passed then "passed" else "failed: \(.failures | join("; "))" end). Recovered in \(.rto_seconds // "—") s of \(.budget_seconds) s; the copy was \(.rpo_seconds // "—") s old."' \
+            "$RUNNER_TEMP/region-drill/report.json" >>"$GITHUB_STEP_SUMMARY" || true
+          exit "$code"
+      - name: Take the recovery stack down
+        if: always()
+        run: scripts/recovery/region-drill.sh teardown "$RUNNER_TEMP/region-drill"
+      - name: Keep the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: region-drill
+          path: |
+            ${{ runner.temp }}/region-drill/timeline.json
+            ${{ runner.temp }}/region-drill/report.json
+          if-no-files-found: ignore
+          retention-days: 90
+
+  down:
+    needs: [up, drill]
+    if: always() && needs.up.result != 'skipped'
+    uses: ./.github/workflows/staging.yml
+    permissions:
+      contents: read
+      id-token: write
+      issues: write
+    with:
+      action: down
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      TEMPORAL_CLOUD_API_KEY: ${{ secrets.TEMPORAL_CLOUD_API_KEY }}
+      SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+      VERCEL_API_TOKEN: ${{ secrets.VERCEL_API_TOKEN }}
+      GRAFANA_SM_ACCESS_TOKEN: ${{ secrets.GRAFANA_SM_ACCESS_TOKEN }}
+
+  # Either stack left up bills by the hour: the run fails unless both are gone.
+  confirm-down:
+    needs: down
+    if: always() && needs.down.result != 'skipped'
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: infra/scripts
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID_STAGING }}:role/github-terraform-plan
+          aws-region: us-east-1
+      - name: Check staging and the recovery stack are down
+        env:
+          STATE_BUCKET: sereno-tfstate-${{ vars.AWS_ACCOUNT_ID_STAGING }}
+        run: |
+          status="$(infra/scripts/staging-status.sh "$STATE_BUCKET")"
+          echo "staging: $status"
+          [ "$status" = down ] || { echo "::error::Staging is not down after the drill ($status); run staging with action down."; exit 1; }
+          left="$(aws s3 cp "s3://$STATE_BUCKET/recovery.tfstate" - 2>/dev/null | jq '[.resources[]? | select(.mode == "managed")] | length' || echo 0)"
+          [ "$left" -eq 0 ] || { echo "::error::The recovery stack still holds $left resources; run scripts/recovery/region-drill.sh teardown."; exit 1; }

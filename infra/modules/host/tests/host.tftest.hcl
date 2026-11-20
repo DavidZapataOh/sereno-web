@@ -760,3 +760,53 @@ run "grafana_url_is_a_stack_url" {
 
   expect_failures = [var.grafana_url]
 }
+
+run "artifacts_reached_in_their_own_region" {
+  command = plan
+
+  assert {
+    condition     = aws_s3_object.host_bundle.region == "us-east-1" && aws_s3_object.collector_config.region == "us-east-1"
+    error_message = "Without an artifacts region the host's files go to the bucket in the provider's region."
+  }
+}
+
+run "artifacts_in_another_region" {
+  command = plan
+
+  override_data {
+    target          = data.aws_region.current
+    override_during = plan
+    values = {
+      region = "us-east-2"
+    }
+  }
+
+  variables {
+    az               = "us-east-2a"
+    artifacts_region = "us-east-1"
+  }
+
+  assert {
+    condition     = aws_s3_object.host_bundle.region == "us-east-1" && aws_s3_object.collector_config.region == "us-east-1"
+    error_message = "A host in another region still uploads its files to the artifacts bucket where that bucket lives."
+  }
+
+  assert {
+    condition     = aws_instance.host.availability_zone == "us-east-2a"
+    error_message = "The host must sit in the zone given for its region."
+  }
+}
+
+run "rejects_a_zone_of_another_region" {
+  command = plan
+
+  override_data {
+    target          = data.aws_region.current
+    override_during = plan
+    values = {
+      region = "us-east-2"
+    }
+  }
+
+  expect_failures = [aws_instance.host]
+}

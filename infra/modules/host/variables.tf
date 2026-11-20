@@ -191,7 +191,7 @@ variable "security_group_id" {
 }
 
 variable "az" {
-  description = "Zone of the host subnet (network.az)."
+  description = "Zone of the host subnet (network.az), in the provider's region."
   type        = string
 }
 
@@ -233,6 +233,12 @@ variable "bucket_arns" {
 variable "artifacts_bucket_name" {
   description = "Persistent artifacts bucket of the account (bootstrap): releases/ and, in staging, caddy/."
   type        = string
+}
+
+variable "artifacts_region" {
+  description = "Region of the artifacts bucket; null when it is the provider's region. A host in the recovery region sets it while the bucket it reads lives elsewhere."
+  type        = string
+  default     = null
 }
 
 variable "artifacts_bucket_arn" {

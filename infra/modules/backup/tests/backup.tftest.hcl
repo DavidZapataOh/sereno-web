@@ -204,3 +204,27 @@ run "locked_copies_must_fit_the_lock_maximum" {
 
   expect_failures = [var.copy_retention_days]
 }
+
+# Recovering the key store in the recovery region is an AWS Backup restore job, run with this role as AWS's
+# default service role would be: https://docs.aws.amazon.com/aws-backup/latest/devguide/iam-service-roles.html
+run "the_role_also_restores" {
+  command = plan
+
+  override_resource {
+    target          = aws_iam_role.backup
+    override_during = plan
+    values = {
+      arn = "arn:aws:iam::111111111111:role/sereno-prod-backup"
+    }
+  }
+
+  assert {
+    condition     = aws_iam_role_policy_attachment.restore.policy_arn == "arn:aws:iam::aws:policy/service-role/AWSBackupServiceRolePolicyForRestores" && aws_iam_role_policy_attachment.restore.role == aws_iam_role.backup.name
+    error_message = "The backup role must carry AWS's restore policy, so a restore job can run with it."
+  }
+
+  assert {
+    condition     = output.role_arn == aws_iam_role.backup.arn
+    error_message = "The module must report the role restore jobs run with."
+  }
+}

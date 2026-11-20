@@ -22,3 +22,8 @@ output "role_state_access" {
   description = "State access policy attached to each CI role that touches the state, by name."
   value       = { for name, policy in aws_iam_role_policy.state : name => policy.name }
 }
+
+output "role_max_session_hours" {
+  description = "Hours one session of each role lasts, by role name."
+  value       = { for name, role in var.roles : name => role.max_session_hours }
+}

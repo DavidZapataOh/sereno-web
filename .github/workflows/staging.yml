@@ -19,6 +19,10 @@ on:
       reason:
         description: "up: why, required when the session passes the 40-hour monthly budget"
         type: string
+      replicate:
+        description: "up: replicate keys, documents, backups and secrets to us-east-2, for a regional recovery drill"
+        type: boolean
+        default: false
   # The drills bring staging up and take it down through this workflow, so the apply role (which trusts it on
   # main) applies for them and their sessions queue with the manual ones. A called workflow sees its caller's
   # event: a drill runs by hand (workflow_dispatch), so the jobs below take its calls as manual runs.
@@ -36,6 +40,10 @@ on:
         description: "up: why, required when the session passes the 40-hour monthly budget"
         type: string
         default: ""
+      replicate:
+        description: "up: replicate keys, documents, backups and secrets to us-east-2, for a regional recovery drill"
+        type: boolean
+        default: false
     # The repository secrets a manual run reads; `down` needs only the first five.
     secrets:
       CLOUDFLARE_API_TOKEN:
@@ -164,6 +172,7 @@ jobs:
         env: &terraform-env
           TF_VAR_cloudflare_zone_id: ${{ vars.CLOUDFLARE_ZONE_ID }}
           TF_VAR_sentry_dsns: ${{ vars.SENTRY_DSNS_JSON }}
+          TF_VAR_replicate: ${{ inputs.replicate == true }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           TEMPORAL_CLOUD_API_KEY: ${{ secrets.TEMPORAL_CLOUD_API_KEY }}
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}

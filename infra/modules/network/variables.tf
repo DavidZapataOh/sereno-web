@@ -24,13 +24,13 @@ variable "cidr" {
 }
 
 variable "az" {
-  description = "Availability zone of the host subnet and, therefore, of the instance."
+  description = "Availability zone of the host subnet and, therefore, of the instance; a zone of the provider's region."
   type        = string
   default     = "us-east-1a"
 }
 
 variable "db_azs" {
-  description = "Zones of the database subnets; RDS requires two even for a single-AZ instance."
+  description = "Zones of the database subnets, in the provider's region; RDS requires two even for a single-AZ instance."
   type        = list(string)
   default     = ["us-east-1a", "us-east-1b"]
 
