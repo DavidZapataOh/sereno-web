@@ -31,6 +31,7 @@ case "$entry" in
     ;;
   whatsapp)
     [ -n "${WHATSAPP_APP_SECRET:-}" ] || not_yet "WHATSAPP_APP_SECRET is not set"
+    export WHATSAPP_APP_SECRET
     flow_query='{ resource.service.name = "api" && span.sereno.flow = "whatsapp_reply" }'
     ;;
   *) usage ;;
@@ -50,7 +51,9 @@ case "$entry" in
     stamp="$(date -u +%s)"
     printf '{"object":"whatsapp_business_account","entry":[{"id":"0","changes":[{"field":"messages","value":{"messaging_product":"whatsapp","metadata":{"display_phone_number":"15550000000","phone_number_id":"0"},"messages":[{"from":"15550000000","id":"wamid.trace-chain-%s","timestamp":"%s","type":"text","text":{"body":"hola"}}]}}]}]}' \
       "$stamp" "$stamp" >"$work/body"
-    signature="$(openssl dgst -sha256 -hmac "$WHATSAPP_APP_SECRET" <"$work/body" | sed 's/^.* //')"
+    # HMAC-SHA256 of the body with the app secret, read from the environment so it never reaches argv.
+    signature="$(python3 -I -c 'import hashlib, hmac, os, sys
+print(hmac.new(os.environb[b"WHATSAPP_APP_SECRET"], sys.stdin.buffer.read(), hashlib.sha256).hexdigest())' <"$work/body")"
     code="$(curl -sS -o /dev/null -D "$work/headers" -w '%{http_code}' --max-time 30 -X POST \
       -H 'Content-Type: application/json' -H "X-Hub-Signature-256: sha256=$signature" \
       --data-binary @"$work/body" "$api${WHATSAPP_WEBHOOK_PATH:-/webhooks/whatsapp}")"

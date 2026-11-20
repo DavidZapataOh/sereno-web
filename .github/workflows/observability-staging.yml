@@ -12,13 +12,14 @@ on:
       users:
         description: "Active users the session's traffic stands for (free-tier-fit.sh)"
         type: number
-        default: 1
+        default: 0
   pull_request:
     paths:
       - crates/telemetry/**
       - infra/collector/**
       - infra/modules/observability/**
       - apps/web/src/instrumentation*
+      - scripts/observability/**
 
 concurrency:
   group: observability-staging
@@ -116,22 +117,38 @@ jobs:
         with:
           role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID_STAGING }}:role/github-terraform-apply
           aws-region: us-east-1
-      - name: Each SLO and alert rule fires within 5 minutes
+      # slo-drill.sh waits 420 s for an SLO (Grafana SLO's fixed 2-minute wait plus the span metrics' 60 s
+      # flush) and 300 s for an alert rule. Each metric drill has its own unit on the host, so they run side
+      # by side. api-down also fires during the api-availability outage; its own drill then waits for that
+      # alert to resolve before stopping the API again.
+      - name: Each SLO alert fires within 7 minutes and api-down within 5
         if: github.event_name == 'workflow_dispatch'
         run: |
           # The apply role trusts this workflow on main only.
           [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::The drills run from main only."; exit 1; }
           export STAGING_HOST_ID
           STAGING_HOST_ID="$(aws s3 cp "s3://$STATE_BUCKET/staging.tfstate" - | jq -r '.outputs.host_instance_id.value')"
-          failed=0
-          for name in unverified-figures api-down api-availability web-availability first-number-latency \
-            whatsapp-reply-latency statements-reconciled deadline-alert-delivery; do
-            scripts/observability/slo-drill.sh "$name" || failed=$((failed + 1))
+          logs="$(mktemp -d)"
+          drill() { scripts/observability/slo-drill.sh "$1" >"$logs/$1.log" 2>&1 || echo "$1" >>"$logs/failed"; }
+          { drill api-availability; drill api-down; } &
+          for name in unverified-figures web-availability first-number-latency whatsapp-reply-latency \
+            statements-reconciled deadline-alert-delivery; do
+            drill "$name" &
           done
-          [ "$failed" -eq 0 ]
+          wait
+          for log in "$logs"/*.log; do
+            echo "::group::$(basename "$log" .log)"
+            cat "$log"
+            echo "::endgroup::"
+          done
+          if [ -s "$logs/failed" ]; then
+            echo "::error::Drills that failed: $(paste -sd' ' "$logs/failed")"
+            exit 1
+          fi
       - name: Free quotas at 1,000 users
         env:
           SINCE: ${{ needs.status.outputs.since }}
-          USERS: ${{ inputs.users || 1 }}
+          USERS: ${{ inputs.users }}
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
-        run: scripts/observability/free-tier-fit.sh --since "$SINCE" --users "$USERS"
+        # A pull request has no inputs: the session's traffic counts as the fixed floor, as with 0 users.
+        run: scripts/observability/free-tier-fit.sh --since "$SINCE" --users "${USERS:-0}"

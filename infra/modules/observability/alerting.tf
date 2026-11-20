@@ -14,7 +14,8 @@ locals {
       pending_period = "0s"
       severity       = "page"
     }
-    # Caddy cannot count requests when the host is down, so the probes cover it: both failing for 4 minutes.
+    # Caddy cannot count requests when the host is down, so the probes cover it. max() is below 1 only when both
+    # regions fail, so one region's network trouble never pages and 2 minutes (one probe round) is enough.
     # Synthetic Monitoring's metrics carry no deployment_environment_name; the probed URL (instance) is what
     # tells the environments apart.
     "api-down" = {
@@ -22,7 +23,7 @@ locals {
       expr           = "max(probe_success{job=\"api-readyz\",instance=\"${local.probe_target}\"})"
       evaluator      = "lt"
       threshold      = 1
-      pending_period = "4m"
+      pending_period = "2m"
       severity       = "page"
     }
     # Temporal Cloud's activity metrics carry no build id, so the worker's own SDK metrics are read, by the

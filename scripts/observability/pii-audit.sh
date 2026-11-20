@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Looks for personal data in what staging sent to Grafana Cloud over the last AUDIT_HOURS (24): every
 # forbidden attribute key and every canary pattern of crates/telemetry/tests/fixtures/pii-canaries.json,
-# in Tempo (TraceQL: span and resource attributes, span names, status messages, exception events) and in
-# Loki (LogQL: attributes and lines).
+# in Tempo (TraceQL: span, resource, span-event and scope attributes, span names, status messages,
+# exception events) and in Loki (LogQL: attributes and lines).
 #   pii-audit.sh [--seed]
 #     --seed first sends a span full of canaries through the public OTLP endpoint (OTEL_URL, with
 #     OTLP_BEARER_TOKEN) and waits until it is searchable, so a clean result means the scrubbing worked
@@ -87,7 +87,9 @@ while read -r -a batch; do
   [ ${#batch[@]} -gt 0 ] || continue
   conditions=""
   for key in "${batch[@]}"; do
-    conditions="$conditions${conditions:+ || }span.\"$key\" != nil || resource.\"$key\" != nil"
+    for where in span resource event instrumentation; do
+      conditions="$conditions${conditions:+ || }$where.\"$key\" != nil"
+    done
   done
   check "traces with a forbidden key among: ${batch[*]}" \
     "$(traceql_count "{ $scope && ($conditions) }" "$start" "$end")"

@@ -135,8 +135,8 @@ processors:
           - delete_matching_keys(span.attributes, "^(?i:user\\.(?:email|full[_-]?name|name)|enduser\\.id|client\\.address|url\\.query|url\\.full|http\\.user_agent|user_agent\\.original|http\\.referer|http\\.request\\.header\\..*|db\\.query\\.parameter\\..*)$$")
           # Query strings, fragments and user:password@ carry personal data
           # (?phone=…): cut them from the older URL keys (url.full and
-          # url.query are deleted above) and from span names, where the query
-          # only counts after a URL path.
+          # url.query are deleted above), from span names and, below, from
+          # status messages, where the query only counts after a URL path.
           - replace_pattern(span.attributes["http.url"], "(?s)[?#].*$$", "")
           - replace_pattern(span.attributes["http.url"], "([A-Za-z][A-Za-z0-9+.-]*://)[^\\s/?#]*@", "$${1}")
           - replace_pattern(span.attributes["http.target"], "(?s)[?#].*$$", "")
@@ -160,6 +160,8 @@ processors:
           - replace_pattern(span.name, "⦃([^⦄]*)⦄", "$${1}")
           - replace_pattern(span.name, "⟦([^⟧]*)⟧", "$${1}")
           # A span's status message is free text too (an error's description): the same masks as its name.
+          - replace_pattern(span.status.message, "(?s)(/[^\\s?#]*)[?#].*$$", "$${1}")
+          - replace_pattern(span.status.message, "([A-Za-z][A-Za-z0-9+.-]*://)[^\\s/?#]*@", "$${1}")
           - replace_pattern(span.status.message, "[⟦⟧⦃⦄]", "")
           - replace_pattern(span.status.message, "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}", "<email>")
           - replace_pattern(span.status.message, "wamid\\.[A-Za-z0-9+/=_-]+", "<wamid>")

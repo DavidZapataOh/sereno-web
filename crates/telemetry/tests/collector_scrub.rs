@@ -255,7 +255,9 @@ fn collect_masked(traces: &[Value], logs: &[Value]) -> Masked {
                 masked
                     .span_names
                     .insert(case, object["name"].as_str().expect("name").to_owned());
-                let status = object["status"]["message"].as_str().expect("status message");
+                let status = object["status"]["message"]
+                    .as_str()
+                    .expect("status message");
                 masked.span_status_messages.insert(case, status.to_owned());
             } else {
                 masked
@@ -449,12 +451,26 @@ async fn url_personal_data_never_leaves_the_collector() {
         .with_attributes([KeyValue::new("url_case", 3_i64)])
         .start(&url_tracer)
         .end();
+    let mut failed = url_tracer
+        .span_builder("upstream call")
+        .with_attributes([KeyValue::new("url_case", 6_i64)])
+        .start(&url_tracer);
+    failed.set_status(Status::error(format!(
+        "GET https://ana:s3cr3t@api.sereno.finance/v1/me{QUERY} failed"
+    )));
+    failed.end();
+    let mut unready = url_tracer
+        .span_builder("readiness")
+        .with_attributes([KeyValue::new("url_case", 7_i64)])
+        .start(&url_tracer);
+    unready.set_status(Status::error("is ready? no"));
+    unready.end();
     tokio::task::spawn_blocking(move || drop(guard))
         .await
         .expect("flush telemetry");
 
     let traces = collector
-        .wait_for(Signal::Traces, |traces| url_cases(traces).len() == 5)
+        .wait_for(Signal::Traces, |traces| url_cases(traces).len() == 7)
         .await;
     let spans = url_cases(&traces);
 
@@ -485,6 +501,14 @@ async fn url_personal_data_never_leaves_the_collector() {
         "https://api.sereno.finance/v1/me"
     );
     assert_eq!(spans[&5]["name"], "C# build");
+    assert_eq!(
+        spans[&6]["status"]["message"], "GET https://api.sereno.finance/v1/me",
+        "a status message loses the query, fragment and credentials of its URL"
+    );
+    assert_eq!(
+        spans[&7]["status"]["message"], "is ready? no",
+        "a status message without a URL path keeps its '?'"
+    );
     for key in [
         "url.full",
         "url.query",

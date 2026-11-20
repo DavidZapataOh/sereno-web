@@ -129,7 +129,7 @@ run "six_slos_with_launch_objectives" {
       for r in grafana_rule_group.this["slo-extra"].rule : r.name => [r.labels, r.for, r.is_paused, r.no_data_state]
       } == {
       "unverified-figures"           = [tomap({ severity = "page", sereno_env = "prod" }), "0s", false, "OK"]
-      "api-down"                     = [tomap({ severity = "page", sereno_env = "prod" }), "4m", false, "OK"]
+      "api-down"                     = [tomap({ severity = "page", sereno_env = "prod" }), "2m", false, "OK"]
       "worker-activity-failure-rate" = [tomap({ severity = "notify", sereno_env = "prod" }), "0s", false, "OK"]
       "first-number-p50"             = [tomap({ severity = "notify", sereno_env = "prod" }), "15m", false, "OK"]
     }

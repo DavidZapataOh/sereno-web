@@ -8,9 +8,14 @@
 #     unverified-figures               the SLI's own metrics, all bad events, as OTLP metrics.
 # The events go to the host's Collector at 127.0.0.1:4318 with its bearer token, through Systems Manager,
 # from a transient unit that ends on its own after DRILL_SECONDS (600) and restarts the API if it stopped it.
+# An alert of <name> still pending or firing from before (an earlier run, or api-down during the
+# api-availability outage) would hide the drill's own, so the drill first waits up to DRILL_RESOLVE_SECONDS
+# (600) for it to resolve.
 # Needs GRAFANA_URL, GRAFANA_READ_TOKEN, STAGING_HOST_ID and AWS credentials that can run commands on the host.
-# Exits 0 when the alert fires within DRILL_TIMEOUT seconds (300) of the first bad event, 1 when it does not
-# or its rule does not exist, 2 on bad arguments.
+# Exits 0 when the alert fires within DRILL_TIMEOUT seconds of the first bad event, 1 when it does not, its
+# rule does not exist or the earlier alert never resolves, 2 on bad arguments. DRILL_TIMEOUT is 300 for an
+# alert rule and 420 for an SLO: Grafana SLO's burn alerts wait a fixed 2 minutes after its 1-minute
+# recording rules, and web-availability also waits for the span metrics' 60 s flush.
 # jq programs and the script the host runs are written in single quotes on purpose.
 # shellcheck disable=SC2016
 set -euo pipefail
@@ -28,7 +33,7 @@ usage() { echo "usage: $(basename "$0") <${slos[*]// /|}|${rules[*]// /|}>" >&2;
 name="$1"
 case " ${slos[*]} ${rules[*]} " in *" $name "*) ;; *) usage ;; esac
 [[ "${STAGING_HOST_ID:-}" =~ ^i-[0-9a-f]{8,17}$ ]] || { echo "STAGING_HOST_ID must be the staging host's instance id" >&2; exit 2; }
-timeout="${DRILL_TIMEOUT:-300}" duration="${DRILL_SECONDS:-600}" poll="${DRILL_POLL_SECONDS:-15}"
+duration="${DRILL_SECONDS:-600}" poll="${DRILL_POLL_SECONDS:-15}"
 grafana_init || exit 2
 
 injected=false
@@ -58,27 +63,28 @@ fi
 rule_count="$(grafana_get /api/prometheus/grafana/api/v1/rules |
   jq --arg name "$name" --arg uuid "$uuid" "[.data.groups[]?.rules[]? | select($matcher)] | length")"
 [ "$rule_count" -gt 0 ] || { echo "no alert rule for $name in staging" >&2; exit 1; }
+timeout="${DRILL_TIMEOUT:-$([ -n "$uuid" ] && echo 420 || echo 300)}"
 
-# The injector runs on the host as root, which can read the Collector's bearer token.
+active_count() {
+  alerts | jq --arg name "$name" --arg uuid "$uuid" "[.[] | select($matcher)
+    | select(.state | ascii_downcase | test(\"^(alerting|firing|pending)\"))] | length"
+}
+resolve_deadline=$((SECONDS + ${DRILL_RESOLVE_SECONDS:-600}))
+waited=false
+while [ "$(active_count)" -gt 0 ]; do
+  if [ "$SECONDS" -ge "$resolve_deadline" ]; then
+    echo "FAIL: $name is still pending or firing from before; drill it once it resolves" >&2
+    exit 1
+  fi
+  [ "$waited" = true ] || echo "$name: waiting for the alert left from before to resolve"
+  waited=true
+  sleep "$poll"
+done
+
+# The injector runs on the host as root. The API drills only stop the API; the others read the Collector's
+# bearer token into a header file the script removes however it ends.
 injector() {
-  cat <<'HEAD'
-set -euo pipefail
-# jq programs and the script the host runs are written in single quotes on purpose.
-# shellcheck disable=SC2016
-token="$(sed -n 's/^OTLP_BEARER_TOKEN=//p' /run/otelcol/env)"
-header="$(mktemp)"
-trap 'rm -f "$header"' EXIT
-printf 'Authorization: Bearer %s\n' "$token" >"$header"
-resource() { printf '{"attributes":[{"key":"service.name","value":{"stringValue":"%s"}},{"key":"deployment.environment.name","value":{"stringValue":"staging"}}]}' "$1"; }
-send() { curl -fsS -m 10 -o /dev/null -H @"$header" -H 'Content-Type: application/json' --data-binary "$2" "http://127.0.0.1:4318/v1/$1"; }
-counter() { printf '{"name":"%s","sum":{"aggregationTemporality":2,"isMonotonic":true,"dataPoints":[{"asInt":"%s","startTimeUnixNano":"%s","timeUnixNano":"%s"}]}}' "$1" "$2" "$start" "$now"; }
-histogram() { printf '{"name":"%s","unit":"s","histogram":{"aggregationTemporality":2,"dataPoints":[{"count":"%s","sum":%s,"bucketCounts":%s,"explicitBounds":%s,"attributes":%s,"startTimeUnixNano":"%s","timeUnixNano":"%s"}]}}' "$1" "$2" "$3" "$4" "$5" "$6" "$start" "$now"; }
-metrics() { send metrics "{\"resourceMetrics\":[{\"resource\":$(resource slo-drill),\"scopeMetrics\":[{\"scope\":{\"name\":\"slo-drill\"},\"metrics\":[$1]}]}]}"; }
-hex() { od -An -N"$1" -tx1 /dev/urandom | tr -d ' \n'; }
-start="$(date +%s%N)"
-i=0
-HEAD
-  printf 'end=$((SECONDS + %d))\n' "$duration"
+  echo 'set -euo pipefail'
   case "$name" in
     api-availability | api-down)
       cat <<'API'
@@ -86,7 +92,23 @@ trap 'systemctl start sereno-api@8081.service' EXIT
 systemctl stop sereno-api@8081.service
 API
       ;;
+    *)
+      cat <<'OTLP'
+header="$(mktemp)"
+trap 'rm -f "$header"' EXIT
+token="$(sed -n 's/^OTLP_BEARER_TOKEN=//p' /run/otelcol/env)"
+printf 'Authorization: Bearer %s\n' "$token" >"$header"
+resource() { printf '{"attributes":[{"key":"service.name","value":{"stringValue":"%s"}},{"key":"deployment.environment.name","value":{"stringValue":"staging"}}]}' "$1"; }
+send() { curl -fsS -m 10 --retry 4 --retry-connrefused --retry-delay 2 -o /dev/null -H @"$header" -H 'Content-Type: application/json' --data-binary "$2" "http://127.0.0.1:4318/v1/$1"; }
+counter() { printf '{"name":"%s","sum":{"aggregationTemporality":2,"isMonotonic":true,"dataPoints":[{"asInt":"%s","startTimeUnixNano":"%s","timeUnixNano":"%s"}]}}' "$1" "$2" "$start" "$now"; }
+histogram() { printf '{"name":"%s","unit":"s","histogram":{"aggregationTemporality":2,"dataPoints":[{"count":"%s","sum":%s,"bucketCounts":%s,"explicitBounds":%s,"attributes":%s,"startTimeUnixNano":"%s","timeUnixNano":"%s"}]}}' "$1" "$2" "$3" "$4" "$5" "$6" "$start" "$now"; }
+metrics() { send metrics "{\"resourceMetrics\":[{\"resource\":$(resource slo-drill),\"scopeMetrics\":[{\"scope\":{\"name\":\"slo-drill\"},\"metrics\":[$1]}]}]}"; }
+hex() { od -An -N"$1" -tx1 /dev/urandom | tr -d ' \n'; }
+OTLP
+      ;;
   esac
+  echo 'start="$(date +%s%N)" i=0'
+  printf 'end=$((SECONDS + %d))\n' "$duration"
   echo 'while [ "$SECONDS" -lt "$end" ]; do'
   echo '  i=$((i + 1)) now="$(date +%s%N)" n=$((i * 10))'
   case "$name" in
