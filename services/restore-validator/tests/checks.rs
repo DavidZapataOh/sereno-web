@@ -62,17 +62,17 @@ fn rto_includes_validation_time() {
 
 #[test]
 fn within_both_budgets_and_every_check_passing_succeeds() {
-    let (status, message) = verdict(&m(secs(300), mins(60)), &[outcome("schema_version", true)]);
+    let (status, message) = verdict(&m(secs(360), mins(60)), &[outcome("schema_version", true)]);
     assert_eq!(status, ValidationStatus::Successful, "{message}");
     assert!(
-        message.contains("rpo 300 s") && message.contains("rto 3600 s"),
+        message.contains("rpo 360 s") && message.contains("rto 3600 s"),
         "{message}"
     );
 }
 
 #[test]
 fn marker_older_than_budget_fails() {
-    let (s, msg) = verdict(&m(secs(301), mins(10)), &[]);
+    let (s, msg) = verdict(&m(secs(361), mins(10)), &[]);
     assert_eq!(s, ValidationStatus::Failed);
     assert!(msg.contains("rpo"), "{msg}");
 }
@@ -169,8 +169,8 @@ async fn the_last_marker_is_read_as_restore_validator() {
     );
 }
 
-#[tokio::test]
-async fn the_outcome_is_exported_as_restore_gauges() {
+/// The `sereno` gauges `record` exports, as (name, unit, value), by name.
+fn exported_gauges(record: impl FnOnce()) -> Vec<(String, String, f64)> {
     use opentelemetry_sdk::metrics::data::{AggregatedMetrics, MetricData, ScopeMetrics};
 
     let t = telemetry::init_for_test(telemetry::TelemetryConfig {
@@ -180,7 +180,7 @@ async fn the_outcome_is_exported_as_restore_gauges() {
         otlp_endpoint: "http://127.0.0.1:4317".parse().expect("valid url"),
         sentry_dsn: None,
     });
-    restore_validator::measure::record(Some(&m(secs(90), mins(45))), ValidationStatus::Successful);
+    record();
     t.flush();
 
     let mut exports = t.metrics.get_finished_metrics().expect("read exports");
@@ -204,6 +204,17 @@ async fn the_outcome_is_exported_as_restore_gauges() {
         })
         .collect();
     gauges.sort_by(|a, b| a.0.cmp(&b.0));
+    gauges
+}
+
+#[tokio::test]
+async fn the_outcome_is_exported_as_restore_gauges() {
+    let gauges = exported_gauges(|| {
+        restore_validator::measure::record(
+            Some(&m(secs(90), mins(45))),
+            ValidationStatus::Successful,
+        );
+    });
     assert_eq!(
         gauges,
         [
@@ -211,5 +222,15 @@ async fn the_outcome_is_exported_as_restore_gauges() {
             ("restore_rto".to_owned(), "s".to_owned(), 2700.0),
             ("restore_validation_passed".to_owned(), String::new(), 1.0),
         ]
+    );
+}
+
+#[tokio::test]
+async fn a_run_that_measures_nothing_exports_only_a_failed_validation() {
+    let gauges =
+        exported_gauges(|| restore_validator::measure::record(None, ValidationStatus::Failed));
+    assert_eq!(
+        gauges,
+        [("restore_validation_passed".to_owned(), String::new(), 0.0)]
     );
 }

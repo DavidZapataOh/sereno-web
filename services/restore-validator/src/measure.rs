@@ -6,8 +6,12 @@ use jiff::{SignedDuration, Timestamp};
 
 use crate::checks::CheckOutcome;
 
-/// At most five minutes of writes may be lost.
-pub const RPO_BUDGET: SignedDuration = SignedDuration::from_secs(300);
+/// The product loses at most five minutes of writes: RDS point-in-time
+/// recovery restores to within the last five minutes
+/// (<https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_PIT.html>).
+/// The measurement adds the recovery marker's 30 s interval, so the budget is
+/// 300 s + 30 s + 30 s of margin.
+pub const RPO_BUDGET: SignedDuration = SignedDuration::from_secs(360);
 /// The database must be back, and proven sound, within an hour of asking for it.
 pub const RTO_BUDGET: SignedDuration = SignedDuration::from_secs(3600);
 /// Bound of the validation message, in bytes. `PutRestoreValidationResult`

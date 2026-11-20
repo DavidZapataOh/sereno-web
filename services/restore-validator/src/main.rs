@@ -28,38 +28,36 @@ const DB_USER: &str = "restore_validator";
 const AVAILABLE_TIMEOUT: Duration = Duration::from_mins(30);
 const POLL_INTERVAL: Duration = Duration::from_secs(15);
 
+/// Every way a run ends records `restore_validation_passed`, and every way that
+/// knows the job reports FAILED or SUCCESSFUL to AWS Backup.
 #[tokio::main]
 async fn main() -> ExitCode {
-    let Some(job_id) = job_id_from(env::args().skip(1)) else {
-        eprintln!("usage: restore-validator --job-id <restore job id>");
-        return ExitCode::from(2);
-    };
     // Declared first so it is dropped last, flushing the metrics on exit.
     let _telemetry = start_telemetry();
+    let Some(job_id) = job_id_from(env::args().skip(1)) else {
+        eprintln!("usage: restore-validator --job-id <restore job id>");
+        measure::record(None, ValidationStatus::Failed);
+        return ExitCode::from(2);
+    };
     let sdk = aws_config::load_from_env().await;
     let backup = aws_sdk_backup::Client::new(&sdk);
 
-    let job = match describe(&backup, &job_id).await {
-        Ok(job) => job,
-        Err(error) => {
-            eprintln!("restore job {job_id}: {error}");
-            return ExitCode::FAILURE;
-        }
-    };
-    let (measurement, status, message) = match validate(&aws_sdk_rds::Client::new(&sdk), &job).await
-    {
-        Ok((measurement, outcomes)) => {
-            let (status, message) = measure::verdict(&measurement, &outcomes);
-            (Some(measurement), status, message)
-        }
+    let (measurement, status, message) = match describe(&backup, &job_id).await {
         Err(reason) => (None, ValidationStatus::Failed, measure::truncate(reason)),
+        Ok(job) => match validate(&aws_sdk_rds::Client::new(&sdk), &job).await {
+            Ok((measurement, outcomes)) => {
+                let (status, message) = measure::verdict(&measurement, &outcomes);
+                (Some(measurement), status, message)
+            }
+            Err(reason) => (None, ValidationStatus::Failed, measure::truncate(reason)),
+        },
     };
     measure::record(measurement.as_ref(), status);
-    println!("restore job {}: {status:?}: {message}", job.restore.id);
+    println!("restore job {job_id}: {status:?}: {message}");
 
     let reported = backup
         .put_restore_validation_result()
-        .restore_job_id(&job.restore.id)
+        .restore_job_id(&job_id)
         .validation_status(match status {
             ValidationStatus::Successful => RestoreValidationStatus::Successful,
             ValidationStatus::Failed => RestoreValidationStatus::Failed,
@@ -117,18 +115,26 @@ async fn describe(backup: &aws_sdk_backup::Client, job_id: &str) -> Result<Compl
         .restore_job_id(job_id)
         .send()
         .await
-        .map_err(|error| format!("cannot describe it: {}", DisplayErrorContext(error)))?;
+        .map_err(|error| {
+            format!(
+                "cannot describe the restore job: {}",
+                DisplayErrorContext(error)
+            )
+        })?;
     if job.status() != Some(&RestoreJobStatus::Completed) {
-        return Err(format!("is {:?}, not COMPLETED", job.status()));
+        return Err(format!(
+            "the restore job is {:?}, not COMPLETED",
+            job.status()
+        ));
     }
     let timestamp = |date: Option<&aws_sdk_backup::primitives::DateTime>, what: &str| {
         date.and_then(|date| Timestamp::new(date.secs(), date.subsec_nanos().cast_signed()).ok())
-            .ok_or_else(|| format!("has no {what}"))
+            .ok_or_else(|| format!("the restore job has no {what}"))
     };
     let instance = job
         .created_resource_arn()
         .and_then(db_instance_identifier)
-        .ok_or("did not create an RDS instance")?;
+        .ok_or("the restore job created no RDS instance")?;
     Ok(CompletedJob {
         restore: RestoreJob {
             id: job_id.to_owned(),
