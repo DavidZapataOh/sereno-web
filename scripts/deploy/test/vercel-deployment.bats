@@ -80,6 +80,8 @@ checks_job() {
   cat >"$fakes/gh" <<'FAKE'
 #!/usr/bin/env bash
 [ "$1 $2" != "issue create" ] || { printf '%s\n' "$@" >"$BATS_TEST_TMPDIR/issue"; exit 0; }
+[ "$1 $2" != "issue list" ] || { echo "${FAKE_OPEN_ISSUE:-}"; exit 0; }
+[ "$1 $2" != "issue comment" ] || { printf '%s\n' "$@" >"$BATS_TEST_TMPDIR/comment"; exit 0; }
 [ "$1 $2" = "api --silent" ] || exit 1
 state="" context=""
 while [ $# -gt 0 ]; do
@@ -140,4 +142,13 @@ Vercel - sereno: e2e|error" ]
 
   [ "$(cat "$BATS_TEST_TMPDIR/statuses")" = "Vercel - sereno: lighthouse (preview)|error" ]
   [ ! -e "$BATS_TEST_TMPDIR/issue" ]
+}
+
+@test "checks: a re-run that still cannot check comments on the open issue instead of opening another" {
+  export FAKE_OPEN_ISSUE=31
+
+  checks_job broken '{}' production
+
+  [ ! -e "$BATS_TEST_TMPDIR/issue" ]
+  grep -qx 31 "$BATS_TEST_TMPDIR/comment"
 }

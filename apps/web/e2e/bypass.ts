@@ -32,9 +32,37 @@ export async function authorizeBypass(
 ): Promise<void> {
   const headers = bypassHeadersFor(url, secret, target);
   if (!headers["x-vercel-protection-bypass"]) return;
-  await request.get(`${new URL(url).origin}/`, {
+  const origin = new URL(url).origin;
+  const response = await request.get(`${origin}/`, {
     headers: { ...headers, "x-vercel-set-bypass-cookie": "true" },
     // Vercel answers with a redirect that sets the cookie; following it would resend the secret.
     maxRedirects: 0,
   });
+  if (response.status() >= 400)
+    throw new Error(
+      `the deployment at ${origin} refused the bypass: HTTP ${response.status()}`,
+    );
+}
+
+/**
+ * `fetch`, with the bypass header only on hops to the target's origin: redirects are followed by hand,
+ * so a redirect to another origin never carries the secret.
+ */
+export async function fetchWithBypass(
+  url: string | URL,
+  secret = bypassSecret,
+  target = targetURL,
+): Promise<Response> {
+  let next = new URL(url);
+  for (let hop = 0; hop < 10; hop++) {
+    const response = await fetch(next, {
+      headers: bypassHeadersFor(next, secret, target),
+      redirect: "manual",
+    });
+    const location = response.headers.get("location");
+    if (response.status < 300 || response.status >= 400 || !location)
+      return response;
+    next = new URL(location, next);
+  }
+  throw new Error(`too many redirects from ${url}`);
 }

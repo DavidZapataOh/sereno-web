@@ -1,7 +1,7 @@
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { expect, test } from "@playwright/test";
-import { authorizeBypass, bypassHeadersFor } from "./bypass";
+import { authorizeBypass, bypassHeadersFor, fetchWithBypass } from "./bypass";
 
 // Two local origins stand in for a protected deployment and a third party. The deployment acts as
 // Vercel does: the bypass header with x-vercel-set-bypass-cookie answers a redirect that sets a cookie
@@ -34,7 +34,17 @@ test.beforeAll(async () => {
   otherURL = await listen(other, "127.0.0.1");
   target = createServer((request, response) => {
     seen.target.push(request.headers);
-    if (
+    if (request.url === "/hop") {
+      response.writeHead(302, { location: `${otherURL}/landed` }).end();
+    } else if (request.url === "/same-hop") {
+      response.writeHead(302, { location: "/asset.txt" }).end();
+    } else if (request.url === "/asset.txt") {
+      response
+        .writeHead(
+          request.headers["x-vercel-protection-bypass"] === secret ? 200 : 401,
+        )
+        .end("asset");
+    } else if (
       request.headers["x-vercel-protection-bypass"] === secret &&
       request.headers["x-vercel-set-bypass-cookie"] === "true"
     ) {
@@ -105,4 +115,35 @@ test("another origin is never authorized", async ({ browser }) => {
     "x-vercel-protection-bypass": secret,
   });
   await context.close();
+});
+
+test("a refused bypass fails loudly", async ({ browser }) => {
+  const context = await browser.newContext();
+
+  await expect(
+    authorizeBypass(context.request, targetURL, "wrong-secret", targetURL),
+  ).rejects.toThrow(/bypass.*HTTP 401/);
+  await context.close();
+});
+
+test("the secret never follows a redirect to another origin", async () => {
+  const response = await fetchWithBypass(`${targetURL}/hop`, secret, targetURL);
+
+  expect(await response.text()).toBe("ok");
+  expect(seen.other).toHaveLength(1);
+  expect(seen.other[0]["x-vercel-protection-bypass"]).toBeUndefined();
+  expect(
+    seen.target.filter((headers) => headers["x-vercel-protection-bypass"]),
+  ).toHaveLength(1);
+});
+
+test("a redirect within the target keeps the secret", async () => {
+  const response = await fetchWithBypass(
+    `${targetURL}/same-hop`,
+    secret,
+    targetURL,
+  );
+
+  expect(response.status).toBe(200);
+  expect(await response.text()).toBe("asset");
 });

@@ -1,5 +1,5 @@
 import type { Page, Route } from "@playwright/test";
-import { bypassHeadersFor, targetURL } from "./bypass";
+import { fetchWithBypass, targetURL } from "./bypass";
 
 export const ROUTES = [
   "/",
@@ -56,9 +56,7 @@ function loadBaselineImages(): Promise<Map<string, string>> {
     const images = new Map<string, string>();
     for (const route of ROUTES) {
       const url = new URL(route, baselineURL);
-      const html = await (
-        await fetch(url, { headers: bypassHeadersFor(url) })
-      ).text();
+      const html = await (await fetchWithBypass(url)).text();
       for (const [, url, width, quality] of html.matchAll(IMAGE_ROUTE)) {
         images.set(
           imageKey(url, width, quality),
@@ -74,11 +72,7 @@ function loadBaselineImages(): Promise<Map<string, string>> {
 async function sameBytes(a: string, b: string): Promise<boolean> {
   const [left, right] = await Promise.all(
     [a, b].map(async (url) =>
-      Buffer.from(
-        await (
-          await fetch(url, { headers: bypassHeadersFor(url) })
-        ).arrayBuffer(),
-      ),
+      Buffer.from(await (await fetchWithBypass(url)).arrayBuffer()),
     ),
   );
   return left.equals(right);
