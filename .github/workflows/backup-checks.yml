@@ -1,9 +1,10 @@
 name: backup-checks
 
 # Proves that prod's backups are immutable: as the account's administrator, it asks AWS Backup to delete the
-# newest recovery point of each vault, and passes only if Vault Lock refuses
-# (scripts/recovery/assert-vault-immutable.sh). Until a vault's lock is past its three grace days, it asks
-# nothing and says so. Run by hand while prod is enabled: no schedule spends Actions minutes unasked.
+# newest recovery point of the database and of the key store table in each vault, and passes only if Vault Lock
+# refuses each (scripts/recovery/assert-vault-immutable.sh), naming the lock; AWS's full answers go to the run's
+# summary. Until a vault's lock is past its three grace days, it asks nothing and says so. Run by hand while
+# prod is enabled: no schedule spends Actions minutes unasked.
 on:
   workflow_dispatch:
 
@@ -43,25 +44,35 @@ jobs:
         with:
           role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID_PROD }}:role/github-terraform-apply
           aws-region: ${{ matrix.region }}
-      - name: Newest recovery point
-        id: point
+      # Both kinds the vault holds: the database's snapshots and the key store table's backups.
+      - name: Newest recovery points
+        id: points
         env:
           VAULT: ${{ matrix.vault }}
           REGION: ${{ matrix.region }}
         run: |
-          arn="$(aws backup list-recovery-points-by-backup-vault --backup-vault-name "$VAULT" --region "$REGION" --output json |
-            jq -r '[.RecoveryPoints[] | select(.Status == "COMPLETED")] | max_by(.CreationDate) | .RecoveryPointArn // empty')"
-          [ -n "$arn" ] || { echo "::error::$VAULT holds no completed recovery point."; exit 1; }
-          echo "arn=$arn" >>"$GITHUB_OUTPUT"
-      - name: Try to delete it
+          points="$(aws backup list-recovery-points-by-backup-vault --backup-vault-name "$VAULT" --region "$REGION" --output json |
+            jq -r '[.RecoveryPoints[] | select(.Status == "COMPLETED")] as $done
+              | ["RDS", "DynamoDB"]
+              | map(. as $type | [$done[] | select(.ResourceType == $type)] | max_by(.CreationDate) | .RecoveryPointArn // "missing:\($type)")
+              | join(" ")')"
+          case "$points" in
+            *missing:*) echo "::error::$VAULT holds no completed recovery point of: $(grep -o 'missing:[A-Za-z]*' <<<"$points" | cut -d: -f2 | xargs)."; exit 1 ;;
+          esac
+          echo "arns=$points" >>"$GITHUB_OUTPUT"
+      - name: Try to delete them
         env:
           VAULT: ${{ matrix.vault }}
-          POINT: ${{ steps.point.outputs.arn }}
+          POINTS: ${{ steps.points.outputs.arns }}
         run: |
-          status=0
-          scripts/recovery/assert-vault-immutable.sh "$VAULT" "$POINT" | tee -a "$GITHUB_STEP_SUMMARY" || status=$?
-          if [ "$status" -eq 3 ]; then
-            echo "::notice::$VAULT is still in its lock's grace days; run again once they are over."
-            exit 0
-          fi
-          exit "$status"
+          failed=0
+          for point in $POINTS; do
+            status=0
+            scripts/recovery/assert-vault-immutable.sh "$VAULT" "$point" 2>&1 | tee -a "$GITHUB_STEP_SUMMARY" || status=$?
+            if [ "$status" -eq 3 ]; then
+              echo "::notice::$VAULT is still in its lock's grace days; run again once they are over."
+              exit 0
+            fi
+            [ "$status" -eq 0 ] || failed=1
+          done
+          exit "$failed"

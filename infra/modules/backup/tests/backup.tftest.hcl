@@ -30,18 +30,20 @@ run "prod_vaults_locked_in_compliance_mode" {
     condition = (
       aws_backup_vault_lock_configuration.primary[0].changeable_for_days == 3
       && aws_backup_vault_lock_configuration.primary[0].min_retention_days == 7
+      && aws_backup_vault_lock_configuration.primary[0].max_retention_days == 35
       && aws_backup_vault_lock_configuration.primary[0].backup_vault_name == "sereno-prod"
     )
-    error_message = "The primary vault must lock in compliance mode (3-day grace) with the PITR retention as its minimum."
+    error_message = "The primary vault must lock in compliance mode (3-day grace), keeping recovery points between the PITR retention and 35 days."
   }
 
   assert {
     condition = (
       aws_backup_vault_lock_configuration.recovery[0].changeable_for_days == 3
       && aws_backup_vault_lock_configuration.recovery[0].min_retention_days == 35
+      && aws_backup_vault_lock_configuration.recovery[0].max_retention_days == 40
       && aws_backup_vault_lock_configuration.recovery[0].backup_vault_name == "sereno-prod-recovery"
     )
-    error_message = "The recovery vault must lock in compliance mode (3-day grace) with 35 days as its minimum."
+    error_message = "The recovery vault must lock in compliance mode (3-day grace), keeping copies between 35 and 40 days."
   }
 
   assert {
@@ -58,17 +60,18 @@ run "continuous_pitr_and_daily_cross_region_copy" {
       one([for r in aws_backup_plan.this.rule : r if r.rule_name == "continuous"]).enable_continuous_backup
       && one(one([for r in aws_backup_plan.this.rule : r if r.rule_name == "continuous"]).lifecycle).delete_after == 7
       && one([for r in aws_backup_plan.this.rule : r if r.rule_name == "continuous"]).target_vault_name == "sereno-prod"
+      && one([for r in aws_backup_plan.this.rule : r if r.rule_name == "continuous"]).schedule == "cron(0 4 ? * * *)"
     )
-    error_message = "The continuous rule must keep 7 days of PITR in the primary vault."
+    error_message = "The continuous rule must keep 7 days of PITR in the primary vault, running at 04:00 UTC."
   }
 
   assert {
     condition = (
-      one([for r in aws_backup_plan.this.rule : r if r.rule_name == "daily"]).schedule == "cron(0 8 * * ? *)"
+      one([for r in aws_backup_plan.this.rule : r if r.rule_name == "daily"]).schedule == "cron(0 5 * * ? *)"
       && one([for r in aws_backup_plan.this.rule : r if r.rule_name == "daily"]).enable_continuous_backup != true
       && one(one([for r in aws_backup_plan.this.rule : r if r.rule_name == "daily"]).lifecycle).delete_after >= 7
     )
-    error_message = "The daily rule must snapshot at 08:00 UTC and keep its primary copy at least as long as the vault lock's minimum."
+    error_message = "The daily rule must snapshot at 05:00 UTC, after the continuous rule and away from RDS's Sunday 08:30 UTC maintenance, and keep its primary copy at least as long as the vault lock's minimum."
   }
 
   assert {
@@ -190,4 +193,14 @@ run "replication_needs_the_recovery_key" {
   }
 
   expect_failures = [var.recovery_kms_key_arn]
+}
+
+run "locked_copies_must_fit_the_lock_maximum" {
+  command = plan
+
+  variables {
+    copy_retention_days = 41
+  }
+
+  expect_failures = [var.copy_retention_days]
 }

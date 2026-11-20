@@ -2,8 +2,13 @@ locals {
   prod = var.env == "prod"
   name = "sereno-${var.env}"
 
-  # Vault Lock refuses copy jobs shorter than the vault's minimum; 35 days is the copies' published retention.
-  recovery_min_retention_days = 35
+  # Vault Lock fails every backup and copy job whose retention falls outside its vault's bounds. The minimums keep
+  # the published retention (7 days of PITR, 35 of copies); the maximums keep a misconfigured or manual backup from
+  # becoming an undeletable, long-lived cost.
+  lock_retention_days = {
+    primary  = { min = var.pitr_days, max = 35 }
+    recovery = { min = 35, max = 40 }
+  }
 }
 
 resource "aws_backup_vault" "primary" {
@@ -39,7 +44,8 @@ resource "aws_backup_vault_lock_configuration" "primary" {
 
   backup_vault_name   = aws_backup_vault.primary.name
   changeable_for_days = 3
-  min_retention_days  = var.pitr_days
+  min_retention_days  = local.lock_retention_days.primary.min
+  max_retention_days  = local.lock_retention_days.primary.max
 }
 
 resource "aws_backup_vault_lock_configuration" "recovery" {
@@ -48,12 +54,14 @@ resource "aws_backup_vault_lock_configuration" "recovery" {
 
   backup_vault_name   = aws_backup_vault.recovery[0].name
   changeable_for_days = 3
-  min_retention_days  = local.recovery_min_retention_days
+  min_retention_days  = local.lock_retention_days.recovery.min
+  max_retention_days  = local.lock_retention_days.recovery.max
 }
 
 # Continuous backups cannot be copied to another region, so the daily rule takes a snapshot to copy. A plan's
 # selection applies to every rule, and the key store table has no continuous backup in AWS Backup: the continuous
-# rule backs it up as a snapshot, which costs nothing at its size.
+# rule backs it up as a snapshot, which costs nothing at its size. Both rules run at night in Bogotá (UTC-5), one
+# hour apart, away from RDS's Sunday 08:30 UTC maintenance window, which fails snapshot jobs too close to it.
 # https://docs.aws.amazon.com/aws-backup/latest/devguide/point-in-time-recovery.html
 resource "aws_backup_plan" "this" {
   name = local.name
@@ -61,7 +69,7 @@ resource "aws_backup_plan" "this" {
   rule {
     rule_name                = "continuous"
     target_vault_name        = aws_backup_vault.primary.name
-    schedule                 = "cron(0 5 ? * * *)"
+    schedule                 = "cron(0 4 ? * * *)"
     enable_continuous_backup = true
 
     lifecycle {
@@ -72,7 +80,7 @@ resource "aws_backup_plan" "this" {
   rule {
     rule_name         = "daily"
     target_vault_name = aws_backup_vault.primary.name
-    schedule          = "cron(0 8 * * ? *)"
+    schedule          = "cron(0 5 * * ? *)"
 
     lifecycle {
       delete_after = var.pitr_days

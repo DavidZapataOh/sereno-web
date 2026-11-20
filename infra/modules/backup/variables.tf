@@ -45,7 +45,7 @@ variable "lock" {
 }
 
 variable "pitr_days" {
-  description = "Days of point-in-time recovery, and the primary vault's minimum retention when locked."
+  description = "Days of point-in-time recovery and of the daily snapshots, and the primary vault's minimum retention when locked (its maximum is 35)."
   type        = number
   default     = 7
 
@@ -61,9 +61,9 @@ variable "copy_retention_days" {
   type        = number
   default     = 35
 
-  # Vault Lock fails every copy job whose retention is shorter than the vault's minimum.
+  # Vault Lock fails every copy job whose retention falls outside the recovery vault's 35 to 40 days.
   validation {
-    condition     = var.copy_retention_days >= 1 && (!(var.lock && var.replicate) || var.copy_retention_days >= 35)
-    error_message = "Copies are kept at least 1 day, and at least 35 days in a locked recovery vault."
+    condition     = var.copy_retention_days >= 1 && (!(var.lock && var.replicate) || (var.copy_retention_days >= 35 && var.copy_retention_days <= 40))
+    error_message = "Copies are kept at least 1 day, and between 35 and 40 days in a locked recovery vault."
   }
 }

@@ -1,7 +1,8 @@
 # A fake AWS CLI for AWS Backup (fake_backup): every call goes to $CALLS. The vault is locked as $FAKE_LOCKED says
 # (empty: no Locked field), its LockDate is $FAKE_LOCK_DATE (ISO 8601 or epoch seconds; empty: none), and it lists
 # $FAKE_POINTS (JSON). A recovery point's status is $FAKE_STATUS, and $FAKE_STATUS_AFTER once a deletion was asked.
-# A deletion fails with $FAKE_DELETE as its error code, or goes through when it is "deleted".
+# A deletion fails with $FAKE_DELETE as its error code and $FAKE_DELETE_MESSAGE as its message, or goes through
+# when $FAKE_DELETE is "deleted".
 # Defaults: a vault locked ten days ago whose deletions fail as Vault Lock's do.
 
 fake_backup() {
@@ -10,6 +11,7 @@ fake_backup() {
   mkdir -p "$fakes"
   : >"$CALLS"
   export FAKE_LOCKED=true FAKE_LOCK_DATE FAKE_DELETE=InvalidRequestException FAKE_STATUS=COMPLETED FAKE_POINTS='[]'
+  export FAKE_DELETE_MESSAGE="Recovery point cannot be deleted: the backup vault is locked by AWS Backup Vault Lock"
   FAKE_LOCK_DATE="$(utc $(($(date +%s) - 864000)) +%Y-%m-%dT%H:%M:%S.123000+00:00)"
   cat >"$fakes/aws" <<'FAKE'
 #!/usr/bin/env bash
@@ -30,7 +32,7 @@ case "$1 $2" in
     : >"$CALLS.asked"
     case "$FAKE_DELETE" in
       deleted) : >"$CALLS.deleted" ;;
-      *) echo "An error occurred ($FAKE_DELETE) when calling the DeleteRecoveryPoint operation: refused" >&2; exit 254 ;;
+      *) echo "An error occurred ($FAKE_DELETE) when calling the DeleteRecoveryPoint operation: $FAKE_DELETE_MESSAGE" >&2; exit 254 ;;
     esac ;;
   *) exit 1 ;;
 esac

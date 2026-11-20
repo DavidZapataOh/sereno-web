@@ -19,15 +19,34 @@ assert_vault() { run --separate-stderr "$script" "$@"; }
   [ "$status" -eq 0 ]
   [ "$(deletions)" -eq 1 ]
   grep -qF "aws backup delete-recovery-point --backup-vault-name sereno-prod-recovery --recovery-point-arn $point --region us-east-2" "$CALLS"
-  [[ "$output" == *"refused"*"InvalidRequestException"* ]]
+  [[ "$output" == *"AWS answered: An error occurred (InvalidRequestException)"*"Vault Lock"* ]]
+  [[ "$output" == *"sereno-prod-recovery refused to delete $point."* ]]
 }
 
-@test "an access denial also counts as a refusal" {
+@test "an access denial that names the vault lock is a refusal" {
   export FAKE_DELETE=AccessDeniedException
 
   assert_vault sereno-prod-recovery "$point"
 
   [ "$status" -eq 0 ]
+}
+
+@test "an access denial that does not name the vault lock is a failure" {
+  export FAKE_DELETE=AccessDeniedException FAKE_DELETE_MESSAGE="User is not authorized to perform: backup:DeleteRecoveryPoint"
+
+  assert_vault sereno-prod-recovery "$point"
+
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"not authorized"* ]]
+}
+
+@test "an invalid request that does not name the vault lock is a failure" {
+  export FAKE_DELETE_MESSAGE="Recovery point ARN is not valid"
+
+  assert_vault sereno-prod-recovery "$point"
+
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"not valid"* ]]
 }
 
 @test "a deletion that goes through fails loudly" {
@@ -45,7 +64,7 @@ assert_vault() { run --separate-stderr "$script" "$@"; }
   assert_vault sereno-prod-recovery "$point"
 
   [ "$status" -eq 1 ]
-  [[ "$stderr" == *ThrottlingException* ]]
+  [[ "$output" == *ThrottlingException* ]]
 }
 
 @test "a refusal that still removes the point is a failure" {

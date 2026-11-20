@@ -18,10 +18,10 @@ output "backup_plan_id" {
   value       = aws_backup_plan.this.id
 }
 
-output "lock_min_retention_days" {
-  description = "Vault Lock minimum retention of each vault (primary, recovery); null where the vault is not locked."
+output "lock_retention_days" {
+  description = "Vault Lock retention bounds of each vault (primary, recovery) as {min, max}; null where the vault is not locked."
   value = {
-    primary  = one(aws_backup_vault_lock_configuration.primary[*].min_retention_days)
-    recovery = one(aws_backup_vault_lock_configuration.recovery[*].min_retention_days)
+    primary  = var.lock ? local.lock_retention_days.primary : null
+    recovery = var.lock && var.replicate ? local.lock_retention_days.recovery : null
   }
 }

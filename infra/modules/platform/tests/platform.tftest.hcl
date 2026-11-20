@@ -132,8 +132,11 @@ run "prod_replicates_keys_and_runs_detection" {
 
   # Vault Lock in compliance mode cannot be undone three days after the apply.
   assert {
-    condition     = module.backup[0].vault_name == "sereno-prod" && module.backup[0].lock_min_retention_days == { primary = 7, recovery = 35 }
-    error_message = "Prod locks both vaults: 7 days of PITR in the primary, 35 days of copies in the recovery region."
+    condition = (
+      module.backup[0].vault_name == "sereno-prod"
+      && module.backup[0].lock_retention_days == { primary = { min = 7, max = 35 }, recovery = { min = 35, max = 40 } }
+    )
+    error_message = "Prod locks both vaults: 7 to 35 days in the primary, 35 to 40 days for the copies in the recovery region."
   }
 }
 
@@ -216,7 +219,7 @@ run "names_follow_stack" {
     condition = (
       module.backup[0].vault_name == "sereno-staging"
       && module.backup[0].recovery_vault_arn == null
-      && module.backup[0].lock_min_retention_days == { primary = null, recovery = null }
+      && alltrue([for bounds in values(module.backup[0].lock_retention_days) : bounds == null])
     )
     error_message = "Staging backs up into one unlocked vault and copies nothing to the recovery region, where it has no keys."
   }
