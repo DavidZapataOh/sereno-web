@@ -28,6 +28,7 @@ promoted() { [ "$(jq -r .status "$1" 2>/dev/null)" = PROMOTED ]; }
 case "$1" in
   "sereno-deploy canary api "*) if promoted "$CANARY_RESULT"; then fake-invocation 0 "$CANARY_RESULT"; else fake-invocation 1 "$CANARY_RESULT"; fi ;;
   "sereno-deploy rollback api") fake-invocation "${ROLLBACK_EXIT:-0}" ;;
+  "sereno-deploy migrate api "*) fake-invocation "${MIGRATE_EXIT:-0}" ;;
   "sereno-worker-rollout rollback") fake-invocation "${ROLLBACK_EXIT:-0}" "${ROLLBACK_RESULT:-/dev/null}" ;;
   "sereno-worker-rollout free-slot")
     if [ -n "$FREE_SLOT" ]; then echo "$FREE_SLOT" >"$BATS_TEST_TMPDIR/slot.out"; fake-invocation 0 "$BATS_TEST_TMPDIR/slot.out"
@@ -54,7 +55,7 @@ EOF
 # context <release result> [fake json]: the job's context, as GitHub would fill it.
 context() {
   jq -n --arg result "$1" --argjson fake "${2:-{\}}" --arg sha "$GITHUB_SHA" '{
-    needs: (["release-api", "release-worker"] | map({key: ., value: {result: $result, outputs: (if $result == "success" then {version: $sha, sha256: ("a" * 64)} else {} end)}}) | from_entries),
+    needs: (["release-api", "release-worker", "release-restore-validator"] | map({key: ., value: {result: $result, outputs: (if $result == "success" then {version: $sha, sha256: ("a" * 64)} else {} end)}}) | from_entries),
     vars: {AWS_ACCOUNT_ID_PROD: "111111111111", GRAFANA_URL: "https://example.grafana.net"},
     secrets: {GRAFANA_ALERTING_READ_TOKEN: "glsa_readtoken0123456789abcdef"},
     github: {token: "ghs_test", server_url: "https://github.com", repository: "DavidZapataOh/sereno-web", run_id: "7"},
@@ -89,6 +90,55 @@ outcome() { jq -r --arg step "$1" '.[$step]' <<<"$output"; }
   [ "$(outcome canary)" = success ] && [ "$(outcome record)" = success ]
   grep -qx "aws ssm put-parameter --name /sereno/prod/deployed/api --value $GITHUB_SHA --type String --overwrite" "$CALLS"
   grep -qF "Deploy of api \`$GITHUB_SHA\` to prod: **PROMOTED**" "$BATS_TEST_TMPDIR/comment.md"
+}
+
+@test "api: the restore validator of the same commit is installed once the migrations succeeded" {
+  context success
+  grafana_ok
+
+  job api
+
+  [ "$(outcome validator)" = success ]
+  validator="sereno-deploy install restore-validator $GITHUB_SHA $(printf 'a%.0s' {1..64})"
+  [ "$(grep -n -x -e "sereno-deploy migrate api $GITHUB_SHA" -e "$validator" "$COMMANDS" | cut -d: -f2-)" = \
+    "$(printf '%s\n' "sereno-deploy migrate api $GITHUB_SHA" "$validator")" ]
+  jq -e '.failed_stage == null' "$RUNNER_TEMP/outcome.json"
+}
+
+@test "api: a rolled-back canary still installs the validator, since the migrations stay" {
+  context success
+  grafana_ok
+  export CANARY_RESULT="$fixtures/canary-rolled-back.json"
+
+  job api
+
+  [ "$(outcome canary)" = failure ] && [ "$(outcome validator)" = success ]
+  grep -qx "sereno-deploy install restore-validator $GITHUB_SHA $(printf 'a%.0s' {1..64})" "$COMMANDS"
+}
+
+@test "api: failed migrations install no validator" {
+  context success
+  grafana_ok
+  export MIGRATE_EXIT=1
+
+  job api
+
+  [ "$(outcome migrate)" = failure ] && [ "$(outcome validator)" = skipped ]
+  [ "$(grep -c 'restore-validator' "$COMMANDS")" -eq 0 ]
+}
+
+@test "api: a validator that was not released fails at its own stage, after the API was recorded" {
+  jq -n '{result: "failure", outputs: {}}' >"$BATS_TEST_TMPDIR/failed.json"
+  context success
+  jq --slurpfile failed "$BATS_TEST_TMPDIR/failed.json" '.needs["release-restore-validator"] = $failed[0]' \
+    "$BATS_TEST_TMPDIR/context.json" >"$BATS_TEST_TMPDIR/context.new" && mv "$BATS_TEST_TMPDIR/context.new" "$BATS_TEST_TMPDIR/context.json"
+  grafana_ok
+
+  job api
+
+  [ "$(outcome record)" = success ] && [ "$(outcome validator)" = failure ]
+  [ "$(grep -c 'restore-validator' "$COMMANDS")" -eq 0 ]
+  jq -e '.failed_stage == "validator" and .needs_person == false' "$RUNNER_TEMP/outcome.json"
 }
 
 @test "api: a failed release, in a workspace only the checkout fills, still comments the stage" {
@@ -333,6 +383,14 @@ yaml() { ruby -ryaml -e "w = YAML.load_file(ARGV[0]); puts($1)" "${2:-$workflow}
   [ "$(yaml 'w["jobs"]["api"]["steps"].find { |s| s["id"] == "canary" }["timeout-minutes"]')" -ge 50 ]
   steps="$(yaml 'w["jobs"]["api"]["steps"].sum { |s| s["timeout-minutes"] || 0 }')"
   [ "$(yaml 'w["jobs"]["api"]["timeout-minutes"]')" -ge $((steps + 5)) ]
+}
+
+@test "workflow: the restore validator is released with the API, from the same run, and installed by its job" {
+  [ "$(yaml 'Array(w["jobs"]["api"]["needs"]).sort.join(",")')" = changes,release-api,release-restore-validator ]
+  [ "$(yaml 'Array(w["jobs"]["release-restore-validator"]["needs"]).join(",")')" = changes ]
+  [ "$(yaml 'w["jobs"]["release-restore-validator"]["if"]')" = "needs.changes.outputs.api == 'true'" ]
+  [ "$(yaml 'w["jobs"]["release-restore-validator"]["with"]["service"]')" = restore-validator ]
+  [ "$(yaml 'w["jobs"]["release-restore-validator"]["uses"]')" = ./.github/workflows/release.yml ]
 }
 
 @test "workflow: only the alert jobs may open issues" {

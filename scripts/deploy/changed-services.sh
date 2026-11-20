@@ -14,7 +14,8 @@ set -euo pipefail
 
 shared="crates/** Cargo.lock Cargo.toml rust-toolchain.toml infra/build/** infra/host/build-release.sh"
 declare -A inputs=(
-  [api]="services/api/** $shared"
+  # The restore validator ships with the API (deploy-prod.yml).
+  [api]="services/api/** services/restore-validator/** $shared"
   [worker]="services/worker/** $shared"
 )
 

@@ -7,7 +7,8 @@ name: deploy-prod
 # nothing. For a service that ships, release.yml builds, signs and publishes it; the Grafana gate must pass;
 # the host installs it (verifying its signature against the prod release key before anything changes) and
 # applies its migrations as the migrator user; then the host's canary puts it in service and promotes it or
-# rolls it back on its own. Anything but PROMOTED fails the run; a canary cut short is finished with
+# rolls it back on its own. The restore validator, built from the same commit, is installed once those
+# migrations succeed, so the schema it expects is the one the database has. Anything but PROMOTED fails the run; a canary cut short is finished with
 # sereno-deploy rollback api; only a promoted release becomes the deployed commit. The worker's histories
 # must replay on its new code before it is released; the host installs it on a free slot (sereno-worker-rollout
 # free-slot) and starts it as a new version of the Worker Deployment, which sereno-worker-rollout ramps to 10 %
@@ -21,6 +22,7 @@ on:
     # Every service's inputs, as changed-services.sh lists them (a test keeps the two equal).
     paths:
       - services/api/**
+      - services/restore-validator/**
       - services/worker/**
       - crates/**
       - Cargo.lock
@@ -83,14 +85,26 @@ jobs:
       service: api
       environment: prod
 
+  # Ships with the API: its schema check expects the migrations of the API it is built beside.
+  release-restore-validator:
+    needs: changes
+    if: needs.changes.outputs.api == 'true'
+    uses: ./.github/workflows/release.yml
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      service: restore-validator
+      environment: prod
+
   api:
-    needs: [changes, release-api]
+    needs: [changes, release-api, release-restore-validator]
     # Also after a failed release, so the pull request hears of it.
     if: ${{ !cancelled() && needs.changes.outputs.api == 'true' }}
     # Mostly waits on the host: the smallest runner.
     runs-on: ubuntu-slim
     # Every step's own limit, the rollback's included, fits inside.
-    timeout-minutes: 120
+    timeout-minutes: 135
     permissions:
       contents: read
       # Assumes github-deploy, which runs commands on the host, with the job's OIDC token.
@@ -103,6 +117,8 @@ jobs:
     env:
       VERSION: ${{ needs.release-api.outputs.version }}
       SHA256: ${{ needs.release-api.outputs.sha256 }}
+      VALIDATOR_VERSION: ${{ needs.release-restore-validator.outputs.version }}
+      VALIDATOR_SHA256: ${{ needs.release-restore-validator.outputs.sha256 }}
     steps:
       # First, so the summary and the comment have their scripts whatever fails after.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -166,6 +182,18 @@ jobs:
       - name: Record the deployed commit
         id: record
         run: scripts/deploy/deployed-commit.sh set prod api "$VERSION"
+      # Whatever the canary did, the database now has this commit's migrations (they are compatible with the
+      # previous API), so the validator of this commit is the one whose schema check matches.
+      - name: Install the restore validator
+        id: validator
+        if: always() && steps.migrate.outcome == 'success'
+        timeout-minutes: 12
+        env:
+          RELEASE: ${{ needs.release-restore-validator.result }}
+        run: |
+          [ "$RELEASE" = success ] || { echo "::error::restore-validator was not released ($RELEASE)."; exit 1; }
+          infra/scripts/ssm-run.sh "$(scripts/deploy/host-id.sh prod)" 600 \
+            "sereno-deploy install restore-validator $VALIDATOR_VERSION $VALIDATOR_SHA256"
       - name: Sum up
         id: outcome
         if: always() && steps.checkout.outcome == 'success'
@@ -178,12 +206,13 @@ jobs:
           MIGRATE: ${{ steps.migrate.outcome }}
           CANARY: ${{ steps.canary.outcome }}
           RECORD: ${{ steps.record.outcome }}
+          VALIDATOR: ${{ steps.validator.outcome }}
           ROLLBACK: ${{ steps.rollback.outcome }}
         run: |
           touch "$RUNNER_TEMP/canary.json"
           scripts/deploy/deploy-outcome.sh "$RUNNER_TEMP/canary.json" checkout="$CHECKOUT" release="$RELEASE" \
             credentials="$CREDENTIALS" gate="$GATE" install="$INSTALL" migrate="$MIGRATE" canary="$CANARY" \
-            record="$RECORD" rollback="$ROLLBACK" >"$RUNNER_TEMP/outcome.json"
+            record="$RECORD" validator="$VALIDATOR" rollback="$ROLLBACK" >"$RUNNER_TEMP/outcome.json"
           jq -r '"needs_person=\(.needs_person)", "status=\(.status // "")", "failed_stage=\(.failed_stage // "")"' \
             "$RUNNER_TEMP/outcome.json" >>"$GITHUB_OUTPUT"
       - name: Comment on the pull request

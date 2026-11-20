@@ -2,8 +2,8 @@
 # Sums up a prod deploy of a service for its pull request comment and its alert, from the result file of the
 # stage that puts the release in service (the API's canary, canary-on-host.sh; the worker's rollout,
 # sereno-worker-rollout; empty or cut short when its step never finished) and the outcomes of the deploy's
-# stages, in the order given: the API's checkout, release, credentials, gate, install, migrate, canary and
-# record (the deployed commit); the worker's checkout, release, credentials, gate, slot, install, rollout,
+# stages, in the order given: the API's checkout, release, credentials, gate, install, migrate, canary,
+# record (the deployed commit) and validator (the restore validator's install); the worker's checkout, release, credentials, gate, slot, install, rollout,
 # record and retire; and of the rollback step that finishes a canary or rollout cut short.
 # The result is the file's last JSON line with a status: the rollback step appends its own result to a rollout
 # cut short. Prints {"failed_stage", "status", "needs_person"}, plus the rollout's "stranded" when it has one:
@@ -23,7 +23,7 @@ shift
 stages='[]'
 outcomes='{}'
 for arg in "$@"; do
-  [[ "$arg" =~ ^(checkout|release|credentials|gate|slot|install|migrate|canary|rollout|record|retire|rollback)=(success|failure|cancelled|skipped)$ ]] || usage
+  [[ "$arg" =~ ^(checkout|release|credentials|gate|slot|install|migrate|canary|rollout|record|retire|validator|rollback)=(success|failure|cancelled|skipped)$ ]] || usage
   stage="${BASH_REMATCH[1]}"
   outcomes="$(jq -c --arg stage "$stage" --arg outcome "${BASH_REMATCH[2]}" '.[$stage] = $outcome' <<<"$outcomes")"
   [ "$stage" = rollback ] || stages="$(jq -c --arg stage "$stage" '. + [$stage]' <<<"$stages")"

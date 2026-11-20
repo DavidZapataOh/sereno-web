@@ -12,15 +12,7 @@ mock_provider "aws" {
   }
 }
 
-# The rule names the plan and the target names the roles by ARN, which are unknown at plan without overrides.
-override_resource {
-  target          = aws_backup_restore_testing_plan.this
-  override_during = plan
-  values = {
-    arn = "arn:aws:backup:us-east-1:111111111111:restore-testing-plan:sereno_prod-0a1b2c3d"
-  }
-}
-
+# The target and the selection name their roles by ARN, which are unknown at plan without overrides.
 override_resource {
   target          = aws_iam_role.restore
   override_during = plan
@@ -68,10 +60,10 @@ run "restore_testing_runs_monthly_on_continuous_points" {
     condition = (
       aws_backup_restore_testing_plan.this.recovery_point_selection[0].algorithm == "LATEST_WITHIN_WINDOW"
       && aws_backup_restore_testing_plan.this.recovery_point_selection[0].selection_window_days == 1
-      && aws_backup_restore_testing_plan.this.recovery_point_selection[0].recovery_point_types == toset(["CONTINUOUS", "SNAPSHOT"])
+      && aws_backup_restore_testing_plan.this.recovery_point_selection[0].recovery_point_types == toset(["CONTINUOUS"])
       && aws_backup_restore_testing_plan.this.recovery_point_selection[0].include_vaults == toset([var.vault_arn])
     )
-    error_message = "The test restores the latest continuous or snapshot point of the last day, from the stack's vault only."
+    error_message = "The test restores the latest continuous point of the last day, never a daily snapshot, from the stack's vault only."
   }
 
   assert {
@@ -94,8 +86,9 @@ run "restored_copy_is_private_small_and_iam_authenticated" {
       dbsubnetgroupname               = "sereno-prod"
       vpcsecuritygroupids             = "[\"sg-0123456789abcdef0\"]"
       enableiamdatabaseauthentication = "true"
+      publiclyaccessible              = "false"
     })
-    error_message = "The copy is a db.t4g.micro in the database's subnets and security group, signed in to with IAM tokens."
+    error_message = "The copy is a private db.t4g.micro in the database's subnets and security group, signed in to with IAM tokens."
   }
 
   assert {
@@ -113,6 +106,15 @@ run "completion_runs_validator_on_host" {
   assert {
     condition     = aws_cloudwatch_event_target.validate.run_command_targets[0].key == "InstanceIds" && strcontains(aws_cloudwatch_event_target.validate.input_transformer[0].input_template, "restore-validator --job-id")
     error_message = "A completed restore test runs the validator on the host through Run Command."
+  }
+
+  # EventBridge replaces only a literal <job>; jsonencode would have written it as \u003cjob\u003e.
+  assert {
+    condition = (
+      strcontains(aws_cloudwatch_event_target.validate.input_transformer[0].input_template, "\"/usr/local/bin/sereno-restore-validator --job-id <job>\"")
+      && !strcontains(aws_cloudwatch_event_target.validate.input_transformer[0].input_template, "\\u003c")
+    )
+    error_message = "The input template must carry the <job> placeholder literally, inside the command."
   }
 
   assert {
@@ -135,10 +137,11 @@ run "completion_runs_validator_on_host" {
       "detail-type" = ["Restore Job State Change"]
       detail = {
         status                = ["COMPLETED"]
-        restoreTestingPlanArn = ["arn:aws:backup:us-east-1:111111111111:restore-testing-plan:sereno_prod-0a1b2c3d"]
+        resourceType          = ["RDS"]
+        restoreTestingPlanArn = [{ exists = true }]
       }
     }
-    error_message = "Only a completed restore job of this restore testing plan runs the validator."
+    error_message = "Only a completed RDS restore job of a restore test runs the validator."
   }
 
   assert {

@@ -4,7 +4,8 @@
 # outcomes so far. actions/checkout copies the repository's tracked files (only its sparse-checkout paths when it
 # names them); other actions only succeed. The context's "fake" sets an action step's outcome by its id
 # ({"fake": {"credentials": "failure"}}). It understands the `if:` forms the workflows use: always(),
-# success(), failure() and steps.<id>.outcome == or != '<outcome>', joined by &&; anything else stops it.
+# success(), failure() and steps.<id>.outcome == or != '<outcome>', joined by &&, with GitHub's implicit success()
+# when no status function is named; anything else stops it.
 # Prints {"<step id or name>": "<outcome>"} on stdout and each step's output on stderr.
 # Usage: ruby run-job.rb <workflow.yml> <job> <context.json> <workspace>
 require "fileutils"
@@ -31,7 +32,10 @@ substitute = ->(text) { text.to_s.gsub(/\$\{\{(.*?)\}\}/) { lookup.call(Regexp.l
 
 decide = lambda do |condition|
   return !failed if condition.nil?
-  condition.to_s.sub(/\A\$\{\{(.*)\}\}\z/m, '\1').split("&&").all? do |term|
+  expression = condition.to_s.sub(/\A\$\{\{(.*)\}\}\z/m, '\1')
+  # As on GitHub, a condition without a status function also needs success().
+  return false if failed && !expression.match?(/\b(always|success|failure|cancelled)\(\)/)
+  expression.split("&&").all? do |term|
     case term.strip
     when "always()" then true
     when "success()" then !failed

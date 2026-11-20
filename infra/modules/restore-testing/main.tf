@@ -12,7 +12,8 @@ locals {
   host_arn     = "arn:aws:ec2:${local.region}:${data.aws_caller_identity.current.account_id}:instance/${var.host_instance_id}"
 }
 
-# Once a month, AWS Backup restores the latest recovery point of the last day into a new instance, which it deletes
+# Once a month, AWS Backup restores the latest continuous (point-in-time) recovery point of the last day into a new
+# instance, which it deletes
 # when the validator reports or the validation window closes. The validator measures RPO and RTO against their
 # budgets: https://docs.aws.amazon.com/aws-backup/latest/devguide/restore-testing.html
 resource "aws_backup_restore_testing_plan" "this" {
@@ -20,9 +21,11 @@ resource "aws_backup_restore_testing_plan" "this" {
   schedule_expression = "cron(0 6 1 * ? *)"
 
   recovery_point_selection {
-    algorithm             = "LATEST_WITHIN_WINDOW"
-    include_vaults        = [var.vault_arn]
-    recovery_point_types  = ["CONTINUOUS", "SNAPSHOT"]
+    algorithm      = "LATEST_WITHIN_WINDOW"
+    include_vaults = [var.vault_arn]
+    # Continuous only: a daily snapshot would measure up to a day of RPO, not the point-in-time recovery Sereno
+    # relies on.
+    recovery_point_types  = ["CONTINUOUS"]
     selection_window_days = 1
   }
 
@@ -68,6 +71,7 @@ resource "aws_backup_restore_testing_selection" "rds" {
     dbsubnetgroupname               = var.db_subnet_group_name
     vpcsecuritygroupids             = jsonencode([var.db_security_group_id])
     enableiamdatabaseauthentication = "true"
+    publiclyaccessible              = "false"
   }
 
   depends_on = [aws_iam_role_policy_attachment.restore]
@@ -82,9 +86,12 @@ resource "aws_cloudwatch_event_rule" "completed" {
   event_pattern = jsonencode({
     source        = ["aws.backup"]
     "detail-type" = ["Restore Job State Change"]
+    # As in AWS's sample: the field's presence marks a restore test, without depending on how the event writes
+    # the plan's ARN. The account has one restore testing plan.
     detail = {
       status                = ["COMPLETED"]
-      restoreTestingPlanArn = [aws_backup_restore_testing_plan.this.arn]
+      resourceType          = ["RDS"]
+      restoreTestingPlanArn = [{ exists = true }]
     }
   })
 
@@ -105,12 +112,12 @@ resource "aws_cloudwatch_event_target" "validate" {
   }
 
   # The job id comes from AWS Backup's own event; sereno-restore-validator accepts only letters, digits and hyphens.
+  # A literal template: jsonencode would escape <job> as \u003cjob\u003e, which EventBridge never replaces.
   input_transformer {
-    input_paths = { job = "$.detail.restoreJobId" }
-    input_template = jsonencode({
-      commands         = ["/usr/local/bin/sereno-restore-validator --job-id <job>"]
-      executionTimeout = ["3600"]
-    })
+    input_paths    = { job = "$.detail.restoreJobId" }
+    input_template = <<-EOT
+      {"commands": ["/usr/local/bin/sereno-restore-validator --job-id <job>"], "executionTimeout": ["3600"]}
+    EOT
   }
 }
 
