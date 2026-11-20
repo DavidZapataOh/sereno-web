@@ -125,12 +125,13 @@ FAKE
   chmod +x "$fakes"/*
 }
 
-# The calls made after the drill counts the region as lost: from its first Cloudflare call on.
-after_loss() { sed -n '/^curl .*dns_records/,$p' "$CALLS"; }
-before_loss() { sed '/^curl .*dns_records/,$d' "$CALLS"; }
+# drill: runs the drill with its log in $CALLS too, so its "region lost at" line splits the calls in order.
+drill() { "$script" run "$out" 2>>"$CALLS"; }
+after_loss() { sed -n '/ region lost at /,$p' "$CALLS"; }
+before_loss() { sed '/ region lost at /,$d' "$CALLS"; }
 
 @test "after the region is lost the drill touches only us-east-2 and Cloudflare" {
-  run --separate-stderr "$script" run "$out"
+  run drill
   [ "$status" -eq 0 ]
   [ -n "$(after_loss)" ]
   run grep -E '^aws (us-east-1|none) ' <(after_loss)
@@ -139,7 +140,7 @@ before_loss() { sed '/^curl .*dns_records/,$d' "$CALLS"; }
 }
 
 @test "it reads every us-east-1 value it needs before the region is lost" {
-  run --separate-stderr "$script" run "$out"
+  run drill
   [ "$status" -eq 0 ]
   for name in release-signing/public-key temporal/namespace temporal/address telemetry/sentry_dsn/api telemetry/sentry_dsn/worker; do
     grep -q "^aws us-east-1 ssm get-parameter --name /sereno/staging/$name " <(before_loss)
@@ -150,7 +151,7 @@ before_loss() { sed '/^curl .*dns_records/,$d' "$CALLS"; }
 }
 
 @test "the release it deploys is in the artifacts replica before the region is lost" {
-  run --separate-stderr "$script" run "$out"
+  run drill
   [ "$status" -eq 0 ]
   for file in api api.release api.sigstore.json; do
     grep -q "^aws us-east-2 s3api head-object --bucket sereno-artifacts-recovery-111111111111 --key releases/api/$VERSION/$file" <(before_loss)
@@ -160,19 +161,20 @@ before_loss() { sed '/^curl .*dns_records/,$d' "$CALLS"; }
 
 @test "a release missing from the replica stops the drill before the region is lost" {
   export FAKE_MISSING="releases/api/$VERSION/api.sigstore.json" REGION_DRILL_REPLICATION_SECONDS=1
-  run --separate-stderr "$script" run "$out"
+  run drill
   [ "$status" -eq 1 ]
-  [[ "$stderr" == *"did not reach the replicas"* ]]
-  [ -z "$(after_loss)" ]
+  grep -q "did not reach the replicas" "$CALLS"
+  run grep -c ' region lost at ' "$CALLS"
+  [ "$output" -eq 0 ]
 }
 
 @test "the serving deadline counts from the moment the region is lost" {
   # The steps after the loss take a few seconds, which must not move the deadline.
-  export REGION_DRILL_POLL_SECONDS=1 FAKE_RESTORE_RUNNING_POLLS=3
+  export REGION_DRILL_POLL_SECONDS=1 FAKE_RESTORE_RUNNING_POLLS=3 REGION_DRILL_BUDGET_SECONDS=14000
   run --separate-stderr "$script" run "$out"
   [ "$status" -eq 0 ]
-  jq -e '(.serving_deadline_at | fromdateiso8601) - (.region_lost_at | fromdateiso8601) - 14400 | fabs <= 1' "$out/timeline.json"
-  jq -e '.budget_seconds == 14400 and .passed' "$out/report.json"
+  jq -e '(.serving_deadline_at | fromdateiso8601) - (.region_lost_at | fromdateiso8601) - 14000 | fabs <= 1' "$out/timeline.json"
+  jq -e '.budget_seconds == 14000 and .passed' "$out/report.json"
 }
 
 @test "a recovery that runs out of budget stops at the deadline" {
