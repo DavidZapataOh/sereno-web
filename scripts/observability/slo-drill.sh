@@ -13,7 +13,7 @@
 # (600) for it to resolve.
 # Needs GRAFANA_URL, GRAFANA_READ_TOKEN, STAGING_HOST_ID and AWS credentials that can run commands on the host.
 # Exits 0 when the alert fires within DRILL_TIMEOUT seconds of the first bad event, 1 when it does not, its
-# rule does not exist or the earlier alert never resolves, 2 on bad arguments. DRILL_TIMEOUT is 300 for an
+# rule does not exist or the earlier alert never resolves, 2 on bad arguments. DRILL_TIMEOUT is 360 for an
 # alert rule and 420 for an SLO: Grafana SLO's burn alerts wait a fixed 2 minutes after its 1-minute
 # recording rules, and web-availability also waits for the span metrics' 60 s flush.
 # jq programs and the script the host runs are written in single quotes on purpose.

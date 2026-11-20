@@ -19,6 +19,11 @@ on:
       - infra/collector/**
       - infra/modules/observability/**
       - apps/web/src/instrumentation*
+      - apps/web/src/lib/otel-config.ts
+      - apps/web/src/lib/sentry-*
+      - apps/web/src/sentry.*.config.ts
+      - infra/host/otelcol*
+      - infra/modules/host/**
       - scripts/observability/**
 
 concurrency:
@@ -118,7 +123,7 @@ jobs:
           role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID_STAGING }}:role/github-terraform-apply
           aws-region: us-east-1
       # slo-drill.sh waits 420 s for an SLO (Grafana SLO's fixed 2-minute wait plus the span metrics' 60 s
-      # flush) and 300 s for an alert rule. Each metric drill has its own unit on the host, so they run side
+      # flush) and 360 s for an alert rule. Each metric drill has its own unit on the host, so they run side
       # by side. api-down also fires during the api-availability outage; its own drill then waits for that
       # alert to resolve before stopping the API again.
       - name: Each SLO alert fires within 7 minutes and api-down within 6
