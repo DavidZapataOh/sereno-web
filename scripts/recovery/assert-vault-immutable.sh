@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Proves that a backup vault locked in compliance mode keeps a recovery point: asks AWS Backup to delete it with
 # credentials that may (the account's administrator) and passes only if AWS refuses (InvalidRequestException or
-# AccessDeniedException) with a message that names the vault lock, and the point is still there. AWS documents
-# no message, so the pattern below is deliberately narrow; pin it to the exact string after the first live run,
-# whose full answer this script prints. It never asks while the vault is not locked in compliance
-# mode, where the point would really go, nor during the lock's grace days, while the lock can still be removed.
+# AccessDeniedException) with a message that names the vault lock, and the point is still there. AWS's knowledge
+# center quotes the message as "RecoveryPoint cannot be deleted or updated (Backup vault configured with Lock)"
+# (https://repost.aws/knowledge-center/backup-vault-delete-troubleshoot), but the API reference documents none, so
+# the pattern stays narrow; pin it to the exact string after the first live run, whose full answer this script
+# prints. It never asks while the vault is not locked in compliance mode, where the point would really go, nor
+# during the lock's grace days, while the lock can still be removed.
 # The region is the recovery point's, read from its ARN.
 # https://docs.aws.amazon.com/aws-backup/latest/devguide/vault-lock.html
 # Exits 0 when the deletion is refused; 1 when it is not, or on any other error; 2 on bad arguments; 3 during the
@@ -55,7 +57,7 @@ if aws backup delete-recovery-point --backup-vault-name "$vault" --recovery-poin
   exit 1
 fi
 echo "AWS answered: $(cat "$error")"
-if ! grep -Eiq '\((InvalidRequestException|AccessDeniedException)\).*(vault lock|locked (backup )?vault|vault is locked)' "$error"; then
+if ! grep -Eiq '\((InvalidRequestException|AccessDeniedException)\).*(vault configured with lock|vault lock|locked (backup )?vault|vault is locked)' "$error"; then
   echo "That refusal does not name the vault lock, so it does not prove the lock holds." >&2
   exit 1
 fi

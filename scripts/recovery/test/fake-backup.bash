@@ -11,7 +11,8 @@ fake_backup() {
   mkdir -p "$fakes"
   : >"$CALLS"
   export FAKE_LOCKED=true FAKE_LOCK_DATE FAKE_DELETE=InvalidRequestException FAKE_STATUS=COMPLETED FAKE_POINTS='[]'
-  export FAKE_DELETE_MESSAGE="Recovery point cannot be deleted: the backup vault is locked by AWS Backup Vault Lock"
+  # The message AWS's knowledge center quotes for a locked vault.
+  export FAKE_DELETE_MESSAGE="RecoveryPoint cannot be deleted or updated (Backup vault configured with Lock)"
   FAKE_LOCK_DATE="$(utc $(($(date +%s) - 864000)) +%Y-%m-%dT%H:%M:%S.123000+00:00)"
   cat >"$fakes/aws" <<'FAKE'
 #!/usr/bin/env bash

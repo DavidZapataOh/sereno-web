@@ -19,8 +19,25 @@ assert_vault() { run --separate-stderr "$script" "$@"; }
   [ "$status" -eq 0 ]
   [ "$(deletions)" -eq 1 ]
   grep -qF "aws backup delete-recovery-point --backup-vault-name sereno-prod-recovery --recovery-point-arn $point --region us-east-2" "$CALLS"
-  [[ "$output" == *"AWS answered: An error occurred (InvalidRequestException)"*"Vault Lock"* ]]
+  [[ "$output" == *"AWS answered: An error occurred (InvalidRequestException)"*"(Backup vault configured with Lock)"* ]]
   [[ "$output" == *"sereno-prod-recovery refused to delete $point."* ]]
+}
+
+@test "the message AWS documents for a locked vault is a refusal" {
+  export FAKE_DELETE_MESSAGE="RecoveryPoint cannot be deleted or updated (Backup vault configured with Lock)"
+
+  assert_vault sereno-prod-recovery "$point"
+
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"sereno-prod-recovery refused to delete $point."* ]]
+}
+
+@test "other wording that names the vault lock is a refusal" {
+  export FAKE_DELETE_MESSAGE="Recovery point cannot be deleted: the backup vault is locked by AWS Backup Vault Lock"
+
+  assert_vault sereno-prod-recovery "$point"
+
+  [ "$status" -eq 0 ]
 }
 
 @test "an access denial that names the vault lock is a refusal" {
