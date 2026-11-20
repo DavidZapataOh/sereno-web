@@ -1,0 +1,73 @@
+# The verdict of a migration drill, over what migration-drill.sh records:
+#   baseline, load  oha's JSON output for the first minute and for the rest of the load (null when missing);
+#   pgbench         migration-drill-host.sh's pgbench output, ending in "pgbench exited <status>" (null when missing);
+#   migrations      {exit, started, finished}: how the migrations ended, and when, in epoch seconds;
+#   times           {started, load_finished, pgbench_finished}, in epoch seconds.
+# Optional argument (--argjson): p99_factor (2).
+# The drill passes only when no response was a 5xx and every request got an answer, the p99 under load stays
+# under p99_factor times the first minute's, pgbench exited 0 with transactions processed, none failed and no
+# client aborted (pgbench counts an aborted client's transaction as neither), and the migrations succeeded
+# before the load and pgbench ended, so they ran under both.
+# Outputs {passed, failures, p99_ms, p99_ratio, limits, responses, pgbench, migrations, times}.
+
+def ms: if type == "number" then (. * 1000000 | round) / 1000 else null end;
+def statuses: (.statusCodeDistribution // {}) | to_entries;
+def no_answer: [(.errorDistribution // {}) | to_entries[].value] | add // 0;
+def number($pattern): (capture($pattern) | .n | tonumber)? // null;
+
+($ARGS.named.p99_factor // 2 | tonumber) as $factor
+| . as $in
+| [.baseline, .load | select(type == "object")] as $runs
+| ($runs | map(statuses) | add // [] | group_by(.key) | map({key: .[0].key, value: (map(.value) | add)}) | from_entries) as $by_status
+| ([$by_status | to_entries[] | select((.key | tonumber) >= 500) | .value] | add // 0) as $errors_5xx
+| ($runs | map(no_answer) | add // 0) as $no_answer
+| ($runs | map(.errorDistribution // {}) | add // {}) as $errors
+| (.baseline.latencyPercentiles.p99? // null) as $baseline_p99
+| (.load.latencyPercentiles.p99? // null) as $load_p99
+| (if $baseline_p99 != null and $load_p99 != null and $baseline_p99 > 0
+   then ($load_p99 / $baseline_p99 * 1000 | round) / 1000 else null end) as $ratio
+| (.pgbench // "") as $text
+| {
+    exit: ($text | number("pgbench exited (?<n>[0-9]+)\n?$")),
+    processed: ($text | number("number of transactions actually processed: (?<n>[0-9]+)")),
+    failed: ($text | number("number of failed transactions: (?<n>[0-9]+)")),
+    aborted: (if $text == "" then null else [$text | scan("client [0-9]+ script [0-9]+ aborted")] | length end),
+    tps: ($text | number("tps = (?<n>[0-9.]+)"))
+  } as $pgbench
+| (.migrations // {}) as $migrations
+| [
+    if .baseline == null then "oha gave no result for the first minute" else empty end,
+    if .load == null then "oha gave no result under load" else empty end,
+    if $errors_5xx > 0 then "\($errors_5xx) responses were 5xx" else empty end,
+    if $no_answer > 0 then "\($no_answer) requests got no answer: \($errors | tojson)" else empty end,
+    if .baseline != null and $baseline_p99 == null then "the first minute has no p99" else empty end,
+    if .load != null and $load_p99 == null then "the load has no p99" else empty end,
+    if $baseline_p99 != null and $load_p99 != null and $load_p99 >= $factor * $baseline_p99
+    then "p99 under load \($load_p99 | ms) ms, not under \(if $factor == 2 then "twice" else "\($factor) times" end) the first minute's \($baseline_p99 | ms) ms"
+    else empty end,
+    if $pgbench.exit == null then "pgbench gave no exit status"
+    elif $pgbench.exit != 0 or ($pgbench.aborted // 0) > 0
+    then "pgbench exited \($pgbench.exit) with \($pgbench.aborted // 0) clients aborted"
+    elif $pgbench.failed != 0 then "pgbench had \($pgbench.failed // "an unknown number of") failed transactions"
+    elif ($pgbench.processed // 0) == 0 then "pgbench processed no transaction"
+    else empty end,
+    if $migrations.exit != 0 then "the migrations failed (exit \($migrations.exit))"
+    elif ($migrations.finished | type) != "number" then "the migrations recorded no end"
+    elif $migrations.finished > ($in.times.load_finished // 0)
+    then "the migrations ended \($migrations.finished - $in.times.load_finished) s after the load: they did not run under it"
+    elif $migrations.finished > ($in.times.pgbench_finished // 0)
+    then "the migrations ended \($migrations.finished - $in.times.pgbench_finished) s after pgbench: they did not run under it"
+    else empty end
+  ] as $failures
+| {
+    passed: ($failures == []),
+    failures: $failures,
+    p99_ms: {baseline: ($baseline_p99 | ms), load: ($load_p99 | ms)},
+    p99_ratio: $ratio,
+    limits: {p99_factor: $factor},
+    responses: {total: (([$by_status[]] | add // 0) + $no_answer), by_status: $by_status, errors_5xx: $errors_5xx, no_answer: $no_answer},
+    pgbench: $pgbench,
+    migrations: ($migrations + {seconds: (if ($migrations.finished | type) == "number" and ($migrations.started | type) == "number"
+      then $migrations.finished - $migrations.started else null end)}),
+    times: .times
+  }

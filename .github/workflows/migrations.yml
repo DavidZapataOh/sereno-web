@@ -8,6 +8,7 @@ on:
     paths:
       - crates/store/migrations/**
       - tests/migrations/**
+      - tests/migration-drill/**
       - .squawk.toml
       - .github/workflows/migrations.yml
 
@@ -53,6 +54,9 @@ jobs:
           else
             squawk "${added[@]}"
           fi
+      # The staging drill's migrations (migration-drill.yml) must pass the same rules as the application's.
+      - name: Lint the migration drill's migrations
+        run: squawk tests/migration-drill/*.up.sql
 
   schema-compat:
     runs-on: ubuntu-latest

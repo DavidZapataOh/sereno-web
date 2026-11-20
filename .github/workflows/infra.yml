@@ -12,6 +12,8 @@ on:
       # need no apply.
       - .github/workflows/deploy-prod.yml
       - .github/workflows/canary-drill.yml
+      - .github/workflows/migration-drill.yml
+      - tests/migration-drill/**
       - .github/workflows/rollback-web.yml
       - .github/workflows/production-checks.yml
       - .github/workflows/backup-checks.yml
@@ -90,6 +92,8 @@ jobs:
               - scripts/**
               - .github/workflows/deploy-prod.yml
               - .github/workflows/canary-drill.yml
+              - .github/workflows/migration-drill.yml
+              - tests/migration-drill/**
               - .github/workflows/rollback-web.yml
               - .github/workflows/production-checks.yml
               - .github/workflows/backup-checks.yml
