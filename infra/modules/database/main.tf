@@ -133,7 +133,8 @@ resource "aws_db_instance" "this" {
   # maintenance window; neither is drift.
   # https://docs.aws.amazon.com/aws-backup/latest/devguide/point-in-time-recovery.html#point-in-time-recovery-supported-services
   lifecycle {
-    ignore_changes = [backup_retention_period, backup_window]
+    # snapshot_identifier only counts at creation: a later recovery point (or none) must not replace the instance.
+    ignore_changes = [backup_retention_period, backup_window, snapshot_identifier]
   }
 
   depends_on = [aws_cloudwatch_log_group.this]

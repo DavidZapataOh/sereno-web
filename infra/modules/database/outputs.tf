@@ -60,5 +60,5 @@ output "kms_key_arn" {
 
 output "restored_from" {
   description = "Recovery point the instance was restored from; null when it started empty."
-  value       = var.restore_from_recovery_point
+  value       = var.restore_from_recovery_point == null ? null : aws_db_instance.this.snapshot_identifier
 }

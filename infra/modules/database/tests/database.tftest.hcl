@@ -206,6 +206,42 @@ run "restores_from_a_recovery_point" {
   }
 }
 
+# A restored instance stays when the stack is applied again with a later copy (or none): RDS would replace it.
+run "restored_instance_applied" {
+  override_resource {
+    target = aws_db_instance.this
+    values = {
+      master_user_secret = [{ secret_arn = "arn:aws:secretsmanager:us-east-2:111111111111:secret:rds!db-0a1b2c3d-AbCdEf" }]
+    }
+  }
+
+  variables {
+    az                          = "us-east-2a"
+    kms_key_arn                 = "arn:aws:kms:us-east-2:111111111111:key/mrk-0123456789abcdef0123456789abcdef"
+    restore_from_recovery_point = "arn:aws:rds:us-east-2:111111111111:snapshot:awsbackup:copyjob-0a1b2c3d-4e5f-6789-abcd-ef0123456789"
+  }
+
+  assert {
+    condition     = output.restored_from == "arn:aws:rds:us-east-2:111111111111:snapshot:awsbackup:copyjob-0a1b2c3d-4e5f-6789-abcd-ef0123456789"
+    error_message = "The applied instance records the recovery point it was restored from."
+  }
+}
+
+run "reapply_with_another_point_keeps_the_restored_instance" {
+  command = plan
+
+  variables {
+    az                          = "us-east-2a"
+    kms_key_arn                 = "arn:aws:kms:us-east-2:111111111111:key/mrk-0123456789abcdef0123456789abcdef"
+    restore_from_recovery_point = "arn:aws:rds:us-east-2:111111111111:snapshot:awsbackup:copyjob-ffffffff-4e5f-6789-abcd-ef0123456789"
+  }
+
+  assert {
+    condition     = aws_db_instance.this.snapshot_identifier == run.restored_instance_applied.restored_from && output.restored_from == run.restored_instance_applied.restored_from
+    error_message = "A later recovery point must not replace the restored database: snapshot_identifier only counts at creation."
+  }
+}
+
 run "rejects_a_recovery_point_that_is_no_snapshot" {
   command = plan
 
