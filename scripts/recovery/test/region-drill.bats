@@ -28,6 +28,7 @@ printf 'aws %s %s\n' "$region" "$*" >>"$CALLS"
 arg() { local i; for i in "${!args[@]}"; do [ "${args[$i]}" = "$1" ] && { echo "${args[$((i + 1))]}"; return; }; done; }
 case "$1 $2" in
   "sts get-caller-identity") echo 111111111111 ;;
+  "organizations list-accounts") echo '{"Accounts": [{"Name": "sereno-staging", "Id": "111111111111"}]}' ;;
   "s3api get-object")
     if [ "$(arg --key)" = staging.tfstate ]; then
       echo '{"resources": [{"mode": "managed", "type": "aws_instance", "instances": [{"attributes": {"id": "i-0aaaaaaaaaaaaaaaa"}}]}]}' >"${args[-1]}"
@@ -221,4 +222,33 @@ before_loss() { sed '/ region lost at /,$d' "$CALLS"; }
   run --separate-stderr "$script" teardown "$out"
   [ "$status" -eq 0 ]
   grep -q '^aws us-east-2 rds delete-db-instance --db-instance-identifier sereno-staging-recovery --skip-final-snapshot --delete-automated-backups' "$CALLS"
+}
+
+# The operator's path: AWS_PROFILE=sereno, every call through in-account.sh, whose own STS call takes its region
+# from AWS_REGION. A copy of the scripts with a fake in-account.sh that logs the region it is handed.
+@test "locally, in-account.sh reaches only us-east-2 after the region is lost" {
+  tree="$BATS_TEST_TMPDIR/tree"
+  mkdir -p "$tree/scripts/recovery" "$tree/infra/scripts" "$tree/infra/envs/recovery"
+  cp -R "$BATS_TEST_DIRNAME/../region-drill.sh" "$BATS_TEST_DIRNAME/../jq" "$tree/scripts/recovery/"
+  for name in staging-status staging-ledger latest-release ssm-run; do
+    cp "$BATS_TEST_DIRNAME/../../../infra/scripts/$name.sh" "$tree/infra/scripts/"
+  done
+  cat >"$tree/infra/scripts/in-account.sh" <<'FAKE'
+#!/usr/bin/env bash
+printf 'in-account %s %s\n' "${AWS_REGION:-none}" "$1" >>"$CALLS"
+shift 2
+exec "$@"
+FAKE
+  chmod +x "$tree/infra/scripts/in-account.sh"
+  export HOME="$BATS_TEST_TMPDIR/home" AWS_PROFILE=sereno
+  mkdir -p "$HOME/.config/sereno"
+  echo test-token >"$HOME/.config/sereno/cloudflare-api-token"
+  echo 0123456789abcdef >"$HOME/.config/sereno/cloudflare-zone-id"
+  unset AWS_ACCOUNT_ID_STAGING CLOUDFLARE_API_TOKEN TF_VAR_cloudflare_zone_id
+
+  run bash -c '"$1" run "$2" 2>>"$CALLS"' _ "$tree/scripts/recovery/region-drill.sh" "$out"
+  [ "$status" -eq 0 ]
+  grep -q '^in-account us-east-2 staging' <(after_loss)
+  run grep -E '^in-account (us-east-1|none) |^aws (us-east-1|none) |organizations' <(after_loss)
+  [ "$status" -eq 1 ]
 }

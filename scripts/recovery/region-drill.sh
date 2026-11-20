@@ -83,8 +83,9 @@ as_staging() {
     "$@"
   fi
 }
-aws1() { as_staging aws --region "$primary" "$@"; }
-aws2() { as_staging aws --region "$recovery" "$@"; }
+# AWS_REGION too: locally in-account.sh's own STS call takes its region from it.
+aws1() { AWS_REGION="$primary" as_staging aws --region "$primary" "$@"; }
+aws2() { AWS_REGION="$recovery" as_staging aws --region "$recovery" "$@"; }
 
 if [ "$local_run" = true ]; then
   account_id="$(aws organizations list-accounts --output json |
