@@ -5,7 +5,8 @@ name: region-drill
 # recovers there (infra/envs/recovery, scripts/recovery/region-drill.sh); it passes only if the API answers on
 # api.staging.sereno.finance from the recovery host within 14,400 s and the documents and key store came along.
 # The timeline and report are kept as the run's artifact. The recovery stack and staging go down at the end
-# whatever happened, and the run checks they did. Run by hand, once a quarter: no schedule spends Actions minutes
+# whatever happened, each in its own job with fresh credentials, and the run checks nothing tagged staging is left
+# in either region. Run by hand, once a quarter: no schedule spends Actions minutes
 # or staging hours unasked. The same script runs from an operator's machine (infra/README.md).
 on:
   workflow_dispatch:
@@ -47,7 +48,7 @@ jobs:
   drill:
     needs: up
     runs-on: ubuntu-24.04-arm
-    # The backups and copies (about an hour), the 4-hour budget and the teardown, within GitHub's 6 hours.
+    # region-drill.sh ends at worst about 70 minutes plus the 4-hour budget after it starts.
     timeout-minutes: 350
     permissions:
       contents: read
@@ -77,9 +78,6 @@ jobs:
           jq -r '"Region drill: \(if .passed then "passed" else "failed: \(.failures | join("; "))" end). Recovered in \(.rto_seconds // "—") s of \(.budget_seconds) s; the copy was \(.rpo_seconds // "—") s old."' \
             "$RUNNER_TEMP/region-drill/report.json" >>"$GITHUB_STEP_SUMMARY" || true
           exit "$code"
-      - name: Take the recovery stack down
-        if: always()
-        run: scripts/recovery/region-drill.sh teardown "$RUNNER_TEMP/region-drill"
       - name: Keep the report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -90,9 +88,54 @@ jobs:
             ${{ runner.temp }}/region-drill/report.json
           if-no-files-found: ignore
           retention-days: 90
+      # The recovery root's variables (no secrets), which the teardown destroys with.
+      - name: Hand the stack's variables to the teardown
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: region-drill-recovery-tfvars
+          path: ${{ runner.temp }}/region-drill/recovery.tfvars.json
+          if-no-files-found: ignore
+          retention-days: 1
+
+  # Its own job and session: a drill that used up its job or its credentials still gets its stack destroyed.
+  teardown:
+    needs: drill
+    if: always() && needs.drill.result != 'skipped'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_ACCOUNT_ID_STAGING: ${{ vars.AWS_ACCOUNT_ID_STAGING }}
+      TF_VAR_cloudflare_zone_id: ${{ vars.CLOUDFLARE_ZONE_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # A drill that failed before the recovery apply wrote no variables; the teardown then checks the state is empty.
+      - name: Take the stack's variables
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: region-drill-recovery-tfvars
+          path: ${{ runner.temp }}/region-drill
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID_STAGING }}:role/github-terraform-apply
+          aws-region: us-east-1
+          role-duration-seconds: 7200
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.1
+          terraform_wrapper: false
+      - name: Take the recovery stack down
+        run: scripts/recovery/region-drill.sh teardown "$RUNNER_TEMP/region-drill"
 
   down:
-    needs: [up, drill]
+    needs: [up, teardown]
     if: always() && needs.up.result != 'skipped'
     uses: ./.github/workflows/staging.yml
     permissions:
@@ -108,12 +151,13 @@ jobs:
       VERCEL_API_TOKEN: ${{ secrets.VERCEL_API_TOKEN }}
       GRAFANA_SM_ACCESS_TOKEN: ${{ secrets.GRAFANA_SM_ACCESS_TOKEN }}
 
-  # Either stack left up bills by the hour: the run fails unless both are gone.
+  # Either stack left up bills by the hour: the run fails unless staging is down and nothing tagged staging is
+  # left in us-east-1 or us-east-2 outside what outlives the sessions (full-cycle.sh inventory).
   confirm-down:
     needs: down
     if: always() && needs.down.result != 'skipped'
     runs-on: ubuntu-slim
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
       id-token: write
@@ -133,5 +177,5 @@ jobs:
           status="$(infra/scripts/staging-status.sh "$STATE_BUCKET")"
           echo "staging: $status"
           [ "$status" = down ] || { echo "::error::Staging is not down after the drill ($status); run staging with action down."; exit 1; }
-          left="$(aws s3 cp "s3://$STATE_BUCKET/recovery.tfstate" - 2>/dev/null | jq '[.resources[]? | select(.mode == "managed")] | length' || echo 0)"
-          [ "$left" -eq 0 ] || { echo "::error::The recovery stack still holds $left resources; run scripts/recovery/region-drill.sh teardown."; exit 1; }
+          infra/scripts/full-cycle.sh inventory ||
+            { echo "::error::Resources tagged staging are left after the drill; run scripts/recovery/region-drill.sh teardown and staging down."; exit 1; }
