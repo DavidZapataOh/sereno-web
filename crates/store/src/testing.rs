@@ -26,7 +26,8 @@ pub type Container = ContainerAsync<Postgres>;
 /// Starts the local stack's Postgres image (`pg_partman`, `pg_cron`
 /// preloaded) with the compose service's flags, runs [`crate::MIGRATOR`], and
 /// returns a pool of `pool_size` connections built from
-/// [`crate::connect_options`] that waits at most 5 s for a connection.
+/// [`crate::connect_options`] that waits at most 30 s for a connection, so
+/// many containers starting at once under nextest do not time out.
 ///
 /// # Panics
 ///
@@ -35,7 +36,7 @@ pub async fn database(pool_size: u32) -> (Container, PgPool) {
     let (container, options) = server().await;
     let pool = PgPoolOptions::new()
         .max_connections(pool_size)
-        .acquire_timeout(Duration::from_secs(5))
+        .acquire_timeout(Duration::from_secs(30))
         .connect_with(options)
         .await
         .expect("connect");
