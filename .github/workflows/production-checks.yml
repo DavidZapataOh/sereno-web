@@ -8,6 +8,7 @@ name: production-checks
 # (lighthouse.yml) on every deployment, the end-to-end suite (visual.yml, against sereno.finance) on production
 # ones. It sets the commit statuses Vercel reads, "Vercel - sereno: lighthouse" and "Vercel - sereno: e2e";
 # previews' carry " (preview)", so they never answer for production.
+# If the checks cannot run or report, they are marked errored and, for production, an issue opens.
 # The statuses are set through GitHub's API rather than vercel/repository-dispatch/actions/status, which reads
 # the first job of its run instead of its own: with two checks in one run, both statuses would mirror one job.
 on:
@@ -111,3 +112,35 @@ jobs:
           else
             status lighthouse "$LIGHTHOUSE" " (preview)"
           fi
+
+  # The checks could not run, or their statuses could not be set: Vercel would wait on them forever. Marks them
+  # errored on the commit the dispatch names (only this project's), and opens an issue for production.
+  broken:
+    needs: [deployment, lighthouse, e2e, report]
+    if: failure() && (needs.deployment.result == 'failure' || needs.report.result == 'failure')
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      statuses: write
+      issues: write
+    steps:
+      - name: Mark the checks errored
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROJECT: ${{ github.event.client_payload.project.id }}
+          VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+          SHA: ${{ github.event.client_payload.git.sha }}
+          ENVIRONMENT: ${{ github.event.client_payload.environment }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          [ "$PROJECT" = "$VERCEL_PROJECT_ID" ] && [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] ||
+            { echo "The dispatch names no commit of this project; nothing to mark."; exit 0; }
+          suffix="" checks="lighthouse e2e"
+          [ "$ENVIRONMENT" = production ] || suffix=" (preview)" checks=lighthouse
+          for check in $checks; do
+            gh api --silent "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state=error \
+              -f context="Vercel - sereno: $check$suffix" -f target_url="$RUN_URL" -f description="The check could not run"
+          done
+          [ "$ENVIRONMENT" = production ] || exit 0
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "Deployment Checks of ${SHA:0:7} could not run" \
+            --body "The production deployment of \`$SHA\` stays unpublished: its Deployment Checks could not run or report, so they are marked errored. Fix the cause and re-run the failed jobs, or publish it with **Force Promote** once it is checked by hand. Run: $RUN_URL"

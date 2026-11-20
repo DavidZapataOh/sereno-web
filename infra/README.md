@@ -2,13 +2,13 @@
 
 Terraform for Sereno's AWS accounts. Region `us-east-1`; Terraform `1.17.1`.
 
-| Root | Account | Applied by |
-| --- | --- | --- |
-| `organization` | management | the founder, `AWS_PROFILE=sereno` |
-| `bootstrap` | management, staging, prod | the founder, `AWS_PROFILE=sereno` |
-| `envs/staging-temporal` | staging | the founder, once before the first staging session |
-| `envs/prod`, `envs/staging` | prod, staging | the founder, `AWS_PROFILE=sereno` |
-| `envs/observability` | Grafana Cloud (state in management) | the founder |
+| Root                        | Account                             | Applied by                                         |
+| --------------------------- | ----------------------------------- | -------------------------------------------------- |
+| `organization`              | management                          | the founder, `AWS_PROFILE=sereno`                  |
+| `bootstrap`                 | management, staging, prod           | the founder, `AWS_PROFILE=sereno`                  |
+| `envs/staging-temporal`     | staging                             | the founder, once before the first staging session |
+| `envs/prod`, `envs/staging` | prod, staging                       | the founder, `AWS_PROFILE=sereno`                  |
+| `envs/observability`        | Grafana Cloud (state in management) | the founder                                        |
 
 ## Preconditions
 
@@ -68,18 +68,18 @@ What the plan role can still read, since any pull request can assume it: everyth
 
 Repository secrets:
 
-| Secret | Source |
-| --- | --- |
-| `VERCEL_API_TOKEN` | Vercel token scoped to the team; `production-checks.yml` also reads deployments with it and `rollback-web.yml` rolls production back |
-| `TEMPORAL_CLOUD_API_KEY` | Temporal Cloud API key with the account Admin role |
-| `SENTRY_AUTH_TOKEN` | Sentry auth token |
-| `CLOUDFLARE_API_TOKEN` | Cloudflare token that edits DNS of `sereno.finance` only |
-| `GRAFANA_OTLP_TOKEN` | Grafana Cloud access policy token the staging Collector exports with |
+| Secret                        | Source                                                                                                                                                                                                                                                                                                                     |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `VERCEL_API_TOKEN`            | Vercel token scoped to the team, so it can change every project of the team, production included; `production-checks.yml` also reads deployments with it and `rollback-web.yml` rolls production back                                                                                                                      |
+| `TEMPORAL_CLOUD_API_KEY`      | Temporal Cloud API key with the account Admin role                                                                                                                                                                                                                                                                         |
+| `SENTRY_AUTH_TOKEN`           | Sentry auth token                                                                                                                                                                                                                                                                                                          |
+| `CLOUDFLARE_API_TOKEN`        | Cloudflare token that edits DNS of `sereno.finance` only                                                                                                                                                                                                                                                                   |
+| `GRAFANA_OTLP_TOKEN`          | Grafana Cloud access policy token the staging Collector exports with                                                                                                                                                                                                                                                       |
 | `GRAFANA_ALERTING_READ_TOKEN` | Token of a Grafana service account that only reads alert rules; staging sessions put it in `grafana/tokens` (`alerting_read_token`) for the API canary, `deploy-prod.yml` checks the prod rules with it before a release reaches the host, and `rollback-web.yml` confirms the web's fast burn with it before rolling back |
-| `OTLP_BEARER_TOKEN_STAGING` | Bearer token of staging's traces endpoint; the same value as the Vercel preview's `OTEL_EXPORTER_OTLP_HEADERS` |
-| `GRAFANA_SM_ACCESS_TOKEN` | Synthetic Monitoring access token; staging sessions switch their API check with it |
+| `OTLP_BEARER_TOKEN_STAGING`   | Bearer token of staging's traces endpoint; the same value as the Vercel preview's `OTEL_EXPORTER_OTLP_HEADERS`                                                                                                                                                                                                             |
+| `GRAFANA_SM_ACCESS_TOKEN`     | Synthetic Monitoring access token; staging sessions switch their API check with it                                                                                                                                                                                                                                         |
 
-Repository variables: `AWS_ACCOUNT_ID_STAGING`, `AWS_ACCOUNT_ID_PROD`, `SENTRY_DSNS_JSON`, `CLOUDFLARE_ZONE_ID`, `VERCEL_TEAM_ID`, `VERCEL_PROJECT_ID`, `GRAFANA_SM_URL` (the Synthetic Monitoring API of the stack's region), `GRAFANA_URL` (the stack, `https://<stack>.grafana.net`), and `PROD_ENABLE_APPROVED` once prod is enabled (below).
+Repository variables: `AWS_ACCOUNT_ID_STAGING`, `AWS_ACCOUNT_ID_PROD`, `SENTRY_DSNS_JSON`, `CLOUDFLARE_ZONE_ID`, `VERCEL_TEAM_ID`, `VERCEL_PROJECT_ID`, `GRAFANA_SM_URL` (the Synthetic Monitoring API of the stack's region), `GRAFANA_URL` (the stack, `https://<stack>.grafana.net`), `VERCEL_DRILL_PROJECTS` (the ids of the Vercel projects `rollback-web.yml` may roll back in a drill, separated by spaces), and `PROD_ENABLE_APPROVED` once prod is enabled (below).
 
 Set each secret from a file, never from the command line: `gh secret set NAME < file`.
 
@@ -97,6 +97,7 @@ Set each secret from a file, never from the command line: `gh secret set NAME < 
   The host's units, configuration and deploy tooling (`infra/host`, `scripts/deploy/verify-artifact.sh`, `scripts/deploy/temporal-rollout.sh` and the jq filters) travel as one bundle, `config/host/<sha256>.json` in the artifacts bucket, which the apply uploads and cloud-init fetches and checks against the SHA-256 its user_data names (as it does the Collector's configuration under `config/otelcol/`); user_data keeps only the bootstrap, the environment files and the expiry backstop, well under EC2's 16 KB. So once prod is enabled any change to that tooling still replaces the prod host on the next apply: schedule such changes like a host replacement.
 
   After the first enabled apply and before the first deploy, run `infra/scripts/db-bootstrap.sh prod` once with the prod account's administrator credentials and the AWS CLI's `cli_history` off (the script refuses to run otherwise; it needs the AWS CLI with the Session Manager plugin, psql and jq): it creates the database's IAM login users (`app_api`, `app_worker`, `migrator`, `restore_validator`) and the extensions migrations need (`infra/scripts/db-bootstrap.sql`). Staging's `up` runs it every session.
+
 - Database users: `migrator` owns the schema and applies migrations (`api migrate`); it is not `rds_superuser` and cannot create roles or untrusted extensions. Whatever needs more, an untrusted extension or a new user, goes into `infra/scripts/db-bootstrap.sql`, which runs as the RDS master user through `db-bootstrap.sh` and can run again at any time.
 - The services' environment, `/etc/sereno/env` on the host, comes from `service_env` plus the database contract the host module adds (`DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_NAME`; the units set `DATABASE_USER`). Services sign in to the database with IAM tokens; never put libpq's `PG*` variables (`PGPASSWORD`, `PGOPTIONS`, `PGSSLCERT`, ...) there, because the database driver reads them as defaults.
 - `staging` is created and destroyed per session. Its Temporal namespace and service accounts live in `envs/staging-temporal`, which no session destroys, so the rotator key loaded by hand stays valid. The namespace and the rotator account carry `prevent_destroy` (in `modules/temporal`, so prod's too): to remove one on purpose, a reviewed change first deletes that `lifecycle` block, then `terraform destroy` runs, and the block comes back in the same change.
@@ -221,8 +222,8 @@ A workflow whose side effects on the bad build must not run twice needs a person
 - prod follows `enabled` in `envs/prod/terraform.tfvars`: disabled, its SLOs exist without alert rules, `slo-extra` is paused and there is no probe; enabled, it is probed and pages.
 - staging's check exists disabled. `staging.yml` switches it on once the API answers and off before the destroy (`infra/scripts/synthetic-check.sh`), so the probes run only during sessions. Staging alerts always go to `founder-notify`.
 - Burn-rate alerts are Grafana SLO's own: fast burn (`severity=page`) fires on 14.4x the budget rate over 5 minutes and 1 hour, or 6x over 30 minutes and 6 hours; slow burn (`severity=notify`) on 3x over 2 and 24 hours, or 1x over 6 and 72 hours.
-- The web's fast burn in prod also sends the `repository_dispatch` event `web-slo-fast-burn` to `sereno-web` (`client_payload`: `alert`, `fired_at`, the first firing alert's start, and `url`, its rule), and repeats it every 4 hours while it fires. It can fire on the 6x over 6 hours condition, long after a deploy, so `rollback-web.yml`, which handles it, is idempotent: it confirms in Grafana that the burn fires, and rolls production back with Vercel's Instant Rollback only when the deployment it serves went live in the 6 hours before the burn started; otherwise, and while production is already rolled back, it only reports, on one open issue. A rollback pauses production deploys until a fixed deployment is promoted (the issue says how; `CONTRIBUTING.md`).
-- Drills never touch production. Time the rollback by running `rollback-web.yml` by hand on a drill project (a Vercel project with at least two production deployments) with `fired_at` set to when you start: `gh workflow run rollback-web.yml -f project=<drill project> -f fired_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"`; the run's summary gives the seconds. Time Grafana to GitHub with a test notification from a contact point like `github-web-rollback` whose event is `web-slo-drill` (Grafana's receivers test, `POST /api/alertmanager/grafana/config/api/v1/receivers/test`); `rollback-web.yml` only prints how long it took. The two together must stay within 300 s.
+- The web's fast burn in prod also sends the `repository_dispatch` event `web-slo-fast-burn` to `sereno-web` (`client_payload`: `alert`, `fired_at`, the first firing alert's start, and `url`, its rule), and repeats it every 4 hours while it fires. It can fire on the 6x over 6 hours condition, long after a deploy, so `rollback-web.yml`, which handles it, is idempotent: it confirms in Grafana that the burn fires (and takes its start from Grafana's firing alert), and rolls production back with Vercel's Instant Rollback only when the deployment it serves went live in the 6 hours before the burn started; otherwise, and while production is already rolled back, it only reports, on one open issue. A dispatch Grafana does not confirm changes nothing and only leaves the run's summary. A rollback pauses production deploys until a fixed deployment is promoted (the issue says how; `CONTRIBUTING.md`).
+- Drills never touch production. Time the rollback by running `rollback-web.yml` by hand on a drill project (a Vercel project with at least two production deployments, listed in `VERCEL_DRILL_PROJECTS`) with `fired_at` set to when you start: `gh workflow run rollback-web.yml -f project=<drill project> -f fired_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"`; the run's summary gives the seconds. Time Grafana to GitHub with a test notification from a contact point like `github-web-rollback` whose event is `web-slo-drill` (Grafana's receivers test, `POST /api/alertmanager/grafana/config/api/v1/receivers/test`); `rollback-web.yml` only prints how long it took. The two together must stay within 300 s.
 - `github-web-rollback`, the contact point that asks `sereno-web` to roll back when the web's SLO burns fast in prod, holds a GitHub token, so a script creates it outside Terraform; run it before the first apply, and again to rotate the token. The token is a fine-grained PAT with `Contents: write` on `sereno-web` only:
 
   ```sh

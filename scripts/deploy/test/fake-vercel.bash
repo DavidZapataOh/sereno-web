@@ -78,13 +78,15 @@ FAKE
   chmod +x "$fakes/curl"
 }
 
-# vercel_project <production deployment> <seconds since it went live> [lastAliasRequest]: project.json, with the
-# production deployment created and aliased that long ago.
+# vercel_project <production deployment> <seconds since it went live> [lastAliasRequest] [seconds since it was
+# created]: project.json, with the production deployment aliased that long ago (and created a minute before,
+# unless said).
 vercel_project() {
   local now_ms=$(($(date +%s) * 1000))
-  jq -n --arg id "$1" --argjson at "$((now_ms - $2 * 1000))" --argjson last "${3:-null}" '{
+  jq -n --arg id "$1" --argjson at "$((now_ms - $2 * 1000))" --argjson last "${3:-null}" \
+    --argjson created "$((now_ms - ${4:-$(($2 + 60))} * 1000))" '{
     id: "prj_sereno", name: "sereno", accountId: "team_sereno",
-    targets: {production: {id: $id, url: "sereno-\($id).vercel.app", createdAt: ($at - 60000), readyAt: ($at - 5000), aliasAssigned: $at}},
+    targets: {production: {id: $id, url: "sereno-\($id).vercel.app", createdAt: $created, readyAt: ($created + 55000), aliasAssigned: $at}},
     lastAliasRequest: $last
   }' >"$FAKE_VERCEL/project.json"
 }
@@ -96,6 +98,17 @@ vercel_candidates() {
     jq -n --arg id "${pair%%:*}" --argjson at "$((now_ms - ${pair##*:} * 1000))" \
       '{uid: $id, url: "sereno-\($id).vercel.app", created: $at, createdAt: $at, readyState: "READY", target: "production", isRollbackCandidate: true}'
   done | jq -s '{deployments: sort_by(-.created), pagination: {count: length, next: null, prev: null}}' >"$FAKE_VERCEL/deployments.json"
+}
+
+# grafana_burn <seconds since the burn started>: Grafana's rules with the web's fast burn firing, its alert active
+# since then ("" for an alert without activeAt).
+grafana_burn() {
+  local active=null
+  [ -z "$1" ] || active="\"$(ago "$1")\""
+  jq --argjson active "$active" '.data.groups[0].rules[0].alerts = [{labels: {alertname: "SLO Fast Burn: web-availability (prod)"},
+      state: "Alerting", value: "1e+00"} + (if $active then {activeAt: $active} else {} end)]' \
+    "$BATS_TEST_DIRNAME/fixtures/rules-web-burn-firing.json" >"$BATS_TEST_TMPDIR/rules.json"
+  export FAKE_RULES="$BATS_TEST_TMPDIR/rules.json"
 }
 
 # ago <seconds>: that long ago, in RFC 3339 with fractional seconds, as Grafana writes StartsAt.

@@ -79,6 +79,7 @@ checks_job() {
   mkdir -p "$RUNNER_TEMP" "$BATS_TEST_TMPDIR/workspace"
   cat >"$fakes/gh" <<'FAKE'
 #!/usr/bin/env bash
+[ "$1 $2" != "issue create" ] || { printf '%s\n' "$@" >"$BATS_TEST_TMPDIR/issue"; exit 0; }
 [ "$1 $2" = "api --silent" ] || exit 1
 state="" context=""
 while [ $# -gt 0 ]; do
@@ -88,8 +89,9 @@ printf '%s|%s\n' "$context" "$state" >>"$BATS_TEST_TMPDIR/statuses"
 FAKE
   chmod +x "$fakes/gh"
   : >"$BATS_TEST_TMPDIR/statuses"
-  jq -n --arg vt "$FAKE_VERCEL_TOKEN" --argjson needs "${2:-{\}}" '{
-    github: {event: {action: "vercel.deployment.ready", client_payload: {id: "dpl_new", url: "https://attacker.example", environment: "production"}},
+  jq -n --arg vt "$FAKE_VERCEL_TOKEN" --argjson needs "${2:-{\}}" --arg sha "$sha" --arg environment "${3:-production}" '{
+    github: {event: {action: "vercel.deployment.ready", client_payload: {id: "dpl_new", url: "https://attacker.example",
+      environment: $environment, project: {id: "prj_sereno", name: "sereno"}, git: {sha: $sha, ref: "main"}}},
       token: "ghs_test", server_url: "https://github.com", repository: "DavidZapataOh/sereno-web", run_id: "5"},
     needs: $needs,
     vars: {VERCEL_TEAM_ID: "team_sereno", VERCEL_PROJECT_ID: "prj_sereno"}, secrets: {VERCEL_API_TOKEN: $vt}
@@ -123,4 +125,19 @@ Vercel - sereno: e2e|pending" ]
 
   [ "$(cat "$BATS_TEST_TMPDIR/statuses")" = "Vercel - sereno: lighthouse|success
 Vercel - sereno: e2e|failure" ]
+}
+
+@test "checks: checks that could not run are errored, and production opens an issue" {
+  checks_job broken '{}' production
+
+  [ "$(cat "$BATS_TEST_TMPDIR/statuses")" = "Vercel - sereno: lighthouse|error
+Vercel - sereno: e2e|error" ]
+  grep -qx "Deployment Checks of 0123456 could not run" "$BATS_TEST_TMPDIR/issue"
+}
+
+@test "checks: a preview that could not be checked is errored without an issue" {
+  checks_job broken '{}' preview
+
+  [ "$(cat "$BATS_TEST_TMPDIR/statuses")" = "Vercel - sereno: lighthouse (preview)|error" ]
+  [ ! -e "$BATS_TEST_TMPDIR/issue" ]
 }

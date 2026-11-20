@@ -5,7 +5,7 @@ name: rollback-web
 # while the alert fires (infra/README.md, "Observability"). scripts/deploy/rollback-web.sh first confirms the burn
 # in Grafana, then rolls production back with Vercel's Instant Rollback only when the deployment it serves went
 # live inside the burn window; otherwise, and on every repeat, it changes nothing. One open issue says what
-# happened, and each repeat comments on it.
+# happened, and each repeat comments on it; a dispatch Grafana does not confirm only leaves the run's summary.
 # A rollback turns off Vercel's auto-assignment of production domains: pushes to main still build but no longer
 # go live until a person promotes a fixed deployment (`vercel promote`), as the issue explains.
 # Drills never touch production: workflow_dispatch rolls back a drill project, and the event web-slo-drill, sent
@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       project:
-        description: Vercel drill project (id or name) to roll back; production's is refused
+        description: Vercel drill project (id or name) to roll back; only those in VERCEL_DRILL_PROJECTS
         required: true
         type: string
       fired_at:
@@ -24,9 +24,11 @@ on:
         required: false
         type: string
 
-# One at a time and never cancelled: a repeat waits for the rollback before it and then finds it done.
+# One at a time and never cancelled: a repeat waits for the rollback before it and then finds it done. Real
+# rollbacks, drills and timings each have their own lane, since GitHub keeps one pending run per group and
+# replaces it with the newest: a drill must never take the place of a real rollback waiting its turn.
 concurrency:
-  group: rollback-web
+  group: rollback-web-${{ github.event_name == 'workflow_dispatch' && 'drill' || github.event.action == 'web-slo-drill' && 'latency' || 'prod' }}
   cancel-in-progress: false
 
 permissions: {}
@@ -61,6 +63,7 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_API_TOKEN }}
           VERCEL_TEAM_ID: ${{ vars.VERCEL_TEAM_ID }}
           VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+          VERCEL_DRILL_PROJECTS: ${{ vars.VERCEL_DRILL_PROJECTS }}
           GRAFANA_URL: ${{ vars.GRAFANA_URL }}
           GRAFANA_READ_TOKEN: ${{ secrets.GRAFANA_ALERTING_READ_TOKEN }}
         run: |
@@ -84,6 +87,10 @@ jobs:
             since="$(result .seconds_since_fired)"
             [ "$status" != ROLLED_BACK ] || [ -z "$since" ] || line+=", done $since s after the alert fired"
             echo "$line" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ "$status" = UNCONFIRMED ]; then
+            echo "Not confirmed in Grafana, so production was left as it is: $reason. Run: $RUN_URL" | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           case "$status" in

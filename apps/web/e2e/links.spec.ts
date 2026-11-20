@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 
 test("public links keep working", async ({ page }) => {
   await page.goto("/medidor?ingreso=6000000");

@@ -1,4 +1,5 @@
-import { expect, test, type Locator } from "@playwright/test";
+import type { Locator } from "@playwright/test";
+import { expect, test } from "./test";
 import { matchBaselineImages } from "./support";
 
 const START = new Date("2026-11-20T15:00:00Z");

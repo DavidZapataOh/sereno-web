@@ -12,8 +12,9 @@ setup() {
   # dpl_bad went live 20 minutes ago; dpl_prev served before it, dpl_old before that.
   vercel_project dpl_bad 1200
   vercel_candidates dpl_bad:1300 dpl_prev:90000 dpl_old:200000
-  export FIRED_AT
+  export FIRED_AT VERCEL_DRILL_PROJECTS="prj_other, prj_drill"
   FIRED_AT="$(ago 300)"
+  grafana_burn 300
 }
 
 roll_back() {
@@ -43,7 +44,7 @@ rollbacks() { grep -c '^POST ' "$CALLS" || true; }
   roll_back prod prj_sereno
 
   [ "$status" -eq 0 ]
-  [ "$(field .status)" = NOT_ROLLED_BACK ]
+  [ "$(field .status)" = UNCONFIRMED ]
   [[ "$(field .reason)" == *"not firing"* ]]
   [ "$(rollbacks)" -eq 0 ]
   # Grafana is asked before Vercel.
@@ -56,7 +57,7 @@ rollbacks() { grep -c '^POST ' "$CALLS" || true; }
   roll_back prod prj_sereno
 
   [ "$status" -eq 0 ]
-  [ "$(field .status)" = NOT_ROLLED_BACK ]
+  [ "$(field .status)" = UNCONFIRMED ]
   [[ "$(field .reason)" == *"Grafana"* ]]
   [ "$(rollbacks)" -eq 0 ]
 }
@@ -98,16 +99,43 @@ rollbacks() { grep -c '^POST ' "$CALLS" || true; }
   # Live 7 h ago, 5 h before the alert fired: inside the 6 h before the burn started.
   vercel_project dpl_bad $((7 * 3600))
   vercel_candidates dpl_bad:$((7 * 3600 + 100)) dpl_prev:90000
-  FIRED_AT="$(ago $((2 * 3600)))"
+  grafana_burn $((2 * 3600))
 
   roll_back prod prj_sereno
 
   [ "$(field .status)" = ROLLED_BACK ]
 }
 
+@test "the burn's start comes from Grafana, not from the dispatch" {
+  # The dispatch says the burn started 5 minutes ago, which would leave this deploy outside the window;
+  # Grafana's firing alert has been active for 2 hours.
+  vercel_project dpl_bad $((7 * 3600))
+  vercel_candidates dpl_bad:$((7 * 3600 + 100)) dpl_prev:90000
+  FIRED_AT="$(ago 300)"
+  grafana_burn $((2 * 3600))
+
+  roll_back prod prj_sereno
+
+  [ "$(field .status)" = ROLLED_BACK ]
+  [ "$(field .burn_start_source)" = grafana ]
+  [ "$(field .seconds_since_fired)" -ge 7200 ]
+}
+
+@test "without activeAt in Grafana, the dispatch's start is used" {
+  vercel_project dpl_bad $((7 * 3600))
+  vercel_candidates dpl_bad:$((7 * 3600 + 100)) dpl_prev:90000
+  FIRED_AT="$(ago $((2 * 3600)))"
+  grafana_burn ""
+
+  roll_back prod prj_sereno
+
+  [ "$(field .status)" = ROLLED_BACK ]
+  [ "$(field .burn_start_source)" = dispatch ]
+}
+
 @test "a deploy after the burn started did not cause it" {
   vercel_project dpl_bad 3600
-  FIRED_AT="$(ago $((3 * 3600)))"
+  grafana_burn $((3 * 3600))
 
   roll_back prod prj_sereno
 
@@ -119,6 +147,7 @@ rollbacks() { grep -c '^POST ' "$CALLS" || true; }
 
 @test "without the alert's start the window ends now" {
   FIRED_AT=""
+  grafana_burn ""
 
   roll_back prod prj_sereno
 
@@ -135,6 +164,31 @@ rollbacks() { grep -c '^POST ' "$CALLS" || true; }
 
   [ "$(field .status)" = ROLLED_BACK ]
   [ "$(field .from.id)" = dpl_fix ] && [ "$(field .to.id)" = dpl_prev ]
+}
+
+@test "production serving an older deployment than one that served since is already rolled back" {
+  # No alias request to say so (null), but dpl_bad served production after dpl_prev, which serves now.
+  vercel_project dpl_prev 600 null 90000
+  vercel_candidates dpl_bad:1300 dpl_prev:90000
+
+  roll_back prod prj_sereno
+
+  [ "$status" -eq 0 ]
+  [ "$(field .status)" = NOT_ROLLED_BACK ]
+  [[ "$(field .reason)" == *"already rolled back"* ]]
+  [ "$(rollbacks)" -eq 0 ]
+}
+
+@test "a promotion whose replaced deployment is not a candidate fails instead of guessing" {
+  vercel_project dpl_fix 600 "{\"type\":\"promote\",\"fromDeploymentId\":\"dpl_gone\",\"toDeploymentId\":\"dpl_fix\",\"jobStatus\":\"succeeded\",\"requestedAt\":$((($(date +%s) - 600) * 1000))}"
+  vercel_candidates dpl_fix:700 dpl_prev:90000
+
+  roll_back prod prj_sereno
+
+  [ "$status" -eq 1 ]
+  [ "$(field .status)" = FAILED ]
+  [[ "$(field .reason)" == *"dpl_gone"* ]]
+  [ "$(rollbacks)" -eq 0 ]
 }
 
 @test "no earlier deployment to roll back to fails" {
@@ -188,6 +242,15 @@ rollbacks() { grep -c '^POST ' "$CALLS" || true; }
   [ "$(field .status)" = ROLLED_BACK ]
   grep -q '^POST https://api.vercel.com/v1/projects/prj_drill/rollback/dpl_prev?' "$CALLS"
   [ "$(grep -c grafana "$CALLS")" -eq 0 ]
+}
+
+@test "a drill only touches the projects listed for drills" {
+  jq '.id = "prj_drill" | .name = "sereno-drill"' "$FAKE_VERCEL/project.json" >"$BATS_TEST_TMPDIR/p" && mv "$BATS_TEST_TMPDIR/p" "$FAKE_VERCEL/project.json"
+  VERCEL_DRILL_PROJECTS=prj_other roll_back drill prj_drill
+  [ "$status" -eq 2 ]
+  VERCEL_DRILL_PROJECTS="" roll_back drill prj_drill
+  [ "$status" -eq 2 ]
+  [ "$(rollbacks)" -eq 0 ]
 }
 
 @test "a drill never touches the production project, by id or by name" {
@@ -244,7 +307,7 @@ FAKE
     github: {event: {action: $action, client_payload: (if $action == "" then {} else {alert: "SLO Fast Burn", fired_at: $fired, url: "https://example.grafana.net/alerting/grafana/web/view"} end)},
       token: "ghs_test", server_url: "https://github.com", repository: "DavidZapataOh/sereno-web", run_id: "9"},
     inputs: ({project: "", fired_at: ""} + $inputs),
-    vars: {VERCEL_TEAM_ID: "team_sereno", VERCEL_PROJECT_ID: "prj_sereno", GRAFANA_URL: "https://example.grafana.net"},
+    vars: {VERCEL_TEAM_ID: "team_sereno", VERCEL_PROJECT_ID: "prj_sereno", VERCEL_DRILL_PROJECTS: "prj_drill", GRAFANA_URL: "https://example.grafana.net"},
     secrets: {VERCEL_API_TOKEN: $vt, GRAFANA_ALERTING_READ_TOKEN: $gt}
   }' >"$BATS_TEST_TMPDIR/context.json"
   run --separate-stderr ruby "$BATS_TEST_DIRNAME/run-job.rb" "$BATS_TEST_DIRNAME/../../../.github/workflows/rollback-web.yml" rollback \
@@ -298,4 +361,33 @@ outcome() { jq -r --arg step "$1" '.[$step]' <<<"$output"; }
   grep -q '^POST https://api.vercel.com/v1/projects/prj_drill/rollback/dpl_prev?' "$CALLS"
   ! grep -q '^gh ' "$CALLS"
   grep -qE '^Drill on prj_drill: ROLLED_BACK \(.*\), done (4[0-9]) s after the alert fired$' "$GITHUB_STEP_SUMMARY"
+}
+
+@test "workflow: an unconfirmed dispatch writes only to the run's summary" {
+  export FAKE_RULES="$fixtures/rules-web-burn-normal.json"
+
+  workflow_job web-slo-fast-burn
+
+  [ "$(outcome rollback)" = success ] && [ "$(outcome Report)" = success ]
+  ! grep -q '^gh ' "$CALLS"
+  grep -qF 'Not confirmed in Grafana' "$GITHUB_STEP_SUMMARY"
+}
+
+# group <event name> <action>: the workflow's concurrency group for that event, as GitHub evaluates it.
+group() {
+  ruby -ryaml -e '
+    expression = YAML.load_file(ARGV[0]).fetch("concurrency").fetch("group")
+    puts expression.gsub(/\$\{\{(.*?)\}\}/m) {
+      code = Regexp.last_match(1).gsub("github.event_name", ARGV[1].inspect).gsub("github.event.action", ARGV[2].inspect)
+      raise "unsupported: #{code}" unless code.match?(/\A[\s\w"'"'"'=!&|.-]*\z/)
+      eval(code).to_s
+    }' "$BATS_TEST_DIRNAME/../../../.github/workflows/rollback-web.yml" "$1" "$2"
+}
+
+@test "workflow: drills and timings never queue with, or replace, a real rollback" {
+  prod="$(group repository_dispatch web-slo-fast-burn)"
+  drill="$(group workflow_dispatch "")"
+  latency="$(group repository_dispatch web-slo-drill)"
+
+  [ "$prod" = rollback-web-prod ] && [ "$drill" = rollback-web-drill ] && [ "$latency" = rollback-web-latency ]
 }

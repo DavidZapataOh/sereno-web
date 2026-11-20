@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 import { matchBaselineImages, ROUTES, settle, slug } from "./support";
 
 for (const route of ROUTES) {

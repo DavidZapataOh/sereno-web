@@ -1,15 +1,12 @@
-import { expect, test, type Browser } from "@playwright/test";
+import type { Browser } from "@playwright/test";
+import { authorizeBypass, targetURL } from "./bypass";
+import { expect, test } from "./test";
 
 const baselineURL = process.env.BASELINE_URL ?? "https://sereno.finance";
-const targetURL = process.env.BASE_URL ?? "http://localhost:3000";
-const bypass = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
 
 async function homeScriptBytes(browser: Browser, url: string): Promise<number> {
-  const context = await browser.newContext({
-    extraHTTPHeaders: bypass
-      ? { "x-vercel-protection-bypass": bypass }
-      : undefined,
-  });
+  const context = await browser.newContext();
+  await authorizeBypass(context.request, url);
   const page = await context.newPage();
   const bodies: Promise<number>[] = [];
   page.on("response", (response) => {
