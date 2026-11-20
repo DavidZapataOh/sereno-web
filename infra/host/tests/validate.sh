@@ -78,6 +78,9 @@ grep -qx 'DynamicUser=yes' "$host/otelcol.service"
 # Not scored offline, and possible only because Python runs in otelcol-secrets.service.
 grep -qx 'MemoryDenyWriteExecute=yes' "$host/otelcol.service"
 grep -qx 'IPAddressDeny=169.254.169.254/32 fd00:ec2::254/128' "$host/otelcol.service"
+# otelcol-contrib 0.164.0 calls bpf(2) at start, outside @system-service: refused with EPERM, it runs;
+# killed with SIGSYS (the default), it never starts.
+grep -qx 'SystemCallErrorNumber=EPERM' "$host/otelcol.service"
 grep -qx 'Requires=otelcol-secrets.service' "$host/otelcol.service"
 grep -qx 'EnvironmentFile=/run/otelcol/env' "$host/otelcol.service"
 if grep -q '^IPAddressDeny' "$host/otelcol-secrets.service"; then echo "otelcol-secrets.service must reach instance metadata" >&2; exit 1; fi
@@ -85,6 +88,8 @@ grep -qx 'Before=otelcol.service' "$host/otelcol-secrets.service"
 grep -qx 'RuntimeDirectory=otelcol' "$host/otelcol-secrets.service"
 grep -qx 'RuntimeDirectoryMode=0700' "$host/otelcol-secrets.service"
 grep -qx 'StartLimitBurst=6' "$host/otelcol-secrets.service"
+# AL2023 resolves no DynamicUser through NSS (no nss-systemd), and the AWS CLI looks up a home directory.
+grep -qx 'Environment=HOME=/nonexistent' "$host/otelcol-secrets.service"
 
 # systemd resolves the templates from an instance name and checks that every ExecStart exists.
 docker run --rm --platform linux/arm64 -v "$PWD/$host:/host:ro" "$al2023" bash -euo pipefail -c '

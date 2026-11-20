@@ -12,7 +12,7 @@ use opentelemetry::{
     InstrumentationScope, KeyValue, global,
     logs::{AnyValue, LogRecord as _, Logger as _, LoggerProvider as _},
     metrics::MeterProvider as _,
-    trace::{Span as _, SpanKind, Tracer as _, TracerProvider as _},
+    trace::{Span as _, SpanKind, Status, Tracer as _, TracerProvider as _},
 };
 use opentelemetry_otlp::WithExportConfig as _;
 use opentelemetry_sdk::{
@@ -220,6 +220,7 @@ async fn forbidden_keys_never_leave_the_collector() {
 #[derive(Default)]
 struct Masked {
     span_names: BTreeMap<usize, String>,
+    span_status_messages: BTreeMap<usize, String>,
     span_event_messages: BTreeMap<usize, String>,
     log_bodies: BTreeMap<usize, String>,
     log_exception_messages: BTreeMap<usize, String>,
@@ -254,6 +255,8 @@ fn collect_masked(traces: &[Value], logs: &[Value]) -> Masked {
                 masked
                     .span_names
                     .insert(case, object["name"].as_str().expect("name").to_owned());
+                let status = object["status"]["message"].as_str().expect("status message");
+                masked.span_status_messages.insert(case, status.to_owned());
             } else {
                 masked
                     .span_event_messages
@@ -318,6 +321,7 @@ async fn free_text_canaries_are_masked() {
                 KeyValue::new("exception.message", input.clone()),
             ],
         );
+        span.set_status(Status::error(input.clone()));
         span.end();
         tracing::info!(case = number, "{input}");
         tracing::info!(
@@ -334,7 +338,9 @@ async fn free_text_canaries_are_masked() {
     let traces = collector
         .wait_for(Signal::Traces, |traces| {
             let masked = collect_masked(traces, &[]);
-            masked.span_names.len() == count && masked.span_event_messages.len() == count
+            masked.span_names.len() == count
+                && masked.span_status_messages.len() == count
+                && masked.span_event_messages.len() == count
         })
         .await;
     let logs = collector
@@ -348,6 +354,7 @@ async fn free_text_canaries_are_masked() {
     let mut placeholders = String::new();
     for (target, outputs) in [
         ("span name", &masked.span_names),
+        ("span status message", &masked.span_status_messages),
         ("span event exception.message", &masked.span_event_messages),
         ("log body", &masked.log_bodies),
         ("log exception.message", &masked.log_exception_messages),

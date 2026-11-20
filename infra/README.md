@@ -174,13 +174,20 @@ The latest API release is the newest `s3://sereno-artifacts-<account_id>/release
 - Grafana does not see Sentry's quota, so Sentry itself notifies: by default it emails the organization's owners and billing members when 80 % of a category's monthly volume (errors, spans, attachments) is used, and again when it runs out (https://docs.sentry.io/product/notifications/#spend-notifications). Check it once, as the founder:
   1. Sentry → **Settings → Subscription → Manage Spend Notifications** (`https://sentry.io/orgredirect/organizations/sereno-kx/settings/billing/notifications/`): under **Subscription Consumption**, keep a threshold at **80 %** and save. The docs do not say whether the free Developer plan shows this page; without it the default 80 % notification still applies.
   2. **User Settings → Notifications**, the **Spend** row, cog wheel (`https://sentry.io/settings/account/notifications/quota/`): turn on every spend notification type with delivery by **email**.
-- `temporal-cloud`, the Metrics Endpoint scrape job that reads Temporal Cloud's OpenMetrics (only Sereno's namespaces and the metrics the dashboards read, once a minute), holds a Temporal Cloud API key, so a script creates it outside Terraform; run it once, and again to rotate the key. The key belongs to a Temporal Cloud service account with the Metrics Read-Only role; the Grafana token is an access policy token with `integration-management:read`, `integration-management:write` and `stacks:read`, and the stack's Connections API URL and id are on its details page:
+- `temporal-cloud`, the Metrics Endpoint scrape job that reads Temporal Cloud's OpenMetrics (only Sereno's namespaces and the metrics the dashboards read, once a minute), holds a Temporal Cloud API key, so a script creates it outside Terraform; run it once, and again to rotate the key. The key belongs to a Temporal Cloud service account with the Metrics Read-Only role; the Grafana token is an access policy token with `integration-management:read`, `integration-management:write` and `stacks:read`, and the stack's id is on its details page. The Connections API is the region's, `https://connections-api-<region>.grafana.net` with the stack's `regionSlug` (`prod-us-east-3`), not its cluster: the cluster's host answers 530:
 
   ```sh
   GRAFANA_CONNECTIONS_API_URL="$(cat ~/.config/sereno/grafana-connections-api-url)" GRAFANA_STACK_ID="$(cat ~/.config/sereno/grafana-stack-id)" \
   GRAFANA_CONNECTIONS_API_ACCESS_TOKEN="$(cat ~/.config/sereno/grafana-connections-token)" \
     infra/scripts/grafana-temporal-scrape-job.sh <~/.config/sereno/temporal-metrics-api-key
   ```
+
+While a staging session runs, `observability-staging.yml` checks its telemetry with the scripts in `scripts/observability` (Grafana read token `GRAFANA_READ_TOKEN`, a Viewer service account):
+
+- `pii-audit.sh --seed` sends a span full of the canaries in `crates/telemetry/tests/fixtures/pii-canaries.json` through the public endpoint, waits until Tempo has it, then searches the last 24 hours of staging's traces and logs for every forbidden key and canary pattern; it expects none.
+- `slo-drill.sh <name>` breaks one SLO or alert rule on purpose (bad events to the host's Collector, or the API stopped for `api-availability` and `api-down`) and waits up to 5 minutes for its alert to fire. The drills need the apply role, so they run only from a manual dispatch on main.
+- `free-tier-fit.sh --since <epoch> --users <n>` projects the session's series, trace and log bytes and Sentry errors onto 1,000 users with prod's sampling against the free plans, and prints where each quota reaches 80 %.
+- `trace-chain.sh web|whatsapp` checks one trace across every hop; it exits 2 while the entry has no route.
 
 Plan and apply locally, with the tokens in the command's environment only:
 
