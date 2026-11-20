@@ -14,7 +14,7 @@ setup() {
   unset AWS_PROFILE
   export AWS_ACCOUNT_ID_STAGING=111111111111 CLOUDFLARE_API_TOKEN=test-token TF_VAR_cloudflare_zone_id=0123456789abcdef
   export REGION_DRILL_POLL_SECONDS=0 SSM_POLL_SECONDS=0
-  export VERSION=0123456789abcdef0123456789abcdef01234567
+  export VERSION=0123456789abcdef0123456789abcdef01234567 FIXTURES="$BATS_TEST_DIRNAME/fixtures"
 
   cat >"$fakes/aws" <<'FAKE'
 #!/usr/bin/env bash
@@ -100,6 +100,13 @@ done
 case "$1 ${2:-} ${3:-}" in
   "output -raw host_instance_id") echo i-0123456789abcdef0 ;;
   "output -raw host_public_ip") echo 203.0.113.20 ;;
+  "state list "*) cat "${FAKE_STATE:-$FIXTURES/state-recovery.txt}" ;;
+  "show -json "*)
+    if [ -n "${FAKE_PLAN:-}" ]; then cat "$FAKE_PLAN"
+    elif [ -f "$STORE/destroy-plan" ]; then cat "$FIXTURES/plan-destroy.json"
+    else cat "$FIXTURES/plan-create.json"
+    fi ;;
+  "plan "*) [[ " $* " != *" -destroy "* ]] || : >"$STORE/destroy-plan" ;;
 esac
 exit 0
 FAKE
@@ -182,6 +189,7 @@ before_loss() { sed '/ region lost at /,$d' "$CALLS"; }
 }
 
 @test "teardown destroys with the state in the recovery region" {
+  export FAKE_STATE=/dev/null
   run --separate-stderr "$script" teardown "$out"
   [ "$status" -eq 0 ]
   grep -qx 'backend: bucket = "sereno-tfstate-recovery-111111111111"' "$CALLS"
@@ -218,7 +226,7 @@ before_loss() { sed '/ region lost at /,$d' "$CALLS"; }
 }
 
 @test "teardown deletes a restored database a failed run left outside the state" {
-  export FAKE_DB_LEFT=1
+  export FAKE_DB_LEFT=1 FAKE_STATE=/dev/null
   run --separate-stderr "$script" teardown "$out"
   [ "$status" -eq 0 ]
   grep -q '^aws us-east-2 rds delete-db-instance --db-instance-identifier sereno-staging-recovery --skip-final-snapshot --delete-automated-backups' "$CALLS"
@@ -251,4 +259,48 @@ FAKE
   grep -q '^in-account us-east-2 staging' <(after_loss)
   run grep -E '^in-account (us-east-1|none) |^aws (us-east-1|none) |organizations' <(after_loss)
   [ "$status" -eq 1 ]
+}
+
+@test "the recovery root is applied from a saved plan the guard passed" {
+  run drill
+  [ "$status" -eq 0 ]
+  plan="$(sed -n 's/^terraform plan .*-out=\([^ ]*\).*/\1/p' "$CALLS")"
+  [ -n "$plan" ]
+  grep -q "^terraform show -json $plan\$" "$CALLS"
+  grep -qx "terraform apply -lock-timeout=5m -no-color $plan" "$CALLS"
+  # The plan is made after the loss, with the drill's variables, and bounded like the apply.
+  grep -q "^terraform plan .*-var-file=$out/recovery.tfvars.json" <(after_loss)
+  grep '^timeout ' "$CALLS" | grep -q ' plan '
+}
+
+@test "a recovery plan that would delete or replace anything stops the drill before the apply" {
+  export FAKE_PLAN="$FIXTURES/plan-replace.json"
+  run drill
+  [ "$status" -eq 1 ]
+  grep -q 'module.database.aws_db_instance.this' "$CALLS"
+  run grep -c '^terraform apply' "$CALLS"
+  [ "$output" -eq 0 ]
+}
+
+@test "teardown applies a saved destroy plan of exactly the recovery state" {
+  mkdir -p "$out" && echo '{}' >"$out/recovery.tfvars.json"
+  run --separate-stderr "$script" teardown "$out"
+  [ "$status" -eq 0 ]
+  plan="$(sed -n '/^terraform plan .* -destroy /s/.*-out=\([^ ]*\).*/\1/p' "$CALLS" | head -n 1)"
+  [ -n "$plan" ]
+  grep -q "^terraform show -json $plan\$" "$CALLS"
+  grep -qx "terraform apply -lock-timeout=30m -no-color $plan" "$CALLS"
+  run grep -E '^terraform destroy' "$CALLS"
+  [ "$status" -eq 1 ]
+}
+
+@test "teardown refuses a destroy plan that does not match the recovery state" {
+  mkdir -p "$out" && echo '{}' >"$out/recovery.tfvars.json"
+  export FAKE_STATE="$BATS_TEST_TMPDIR/state"
+  { cat "$FIXTURES/state-recovery.txt"; echo 'module.host.aws_eip.this'; } >"$FAKE_STATE"
+  run --separate-stderr "$script" teardown "$out"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"module.host.aws_eip.this is in the recovery state but the plan does not delete it"* ]]
+  run grep -c '^terraform apply' "$CALLS"
+  [ "$output" -eq 0 ]
 }

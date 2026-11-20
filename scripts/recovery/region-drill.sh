@@ -14,14 +14,16 @@
 #     4. Marks the region lost (region_lost_at). From then on it touches only us-east-2 and Cloudflare (the
 #        recovery root's state lives in sereno-tfstate-recovery-<account_id>, in us-east-2) and has until region_lost_at plus
 #        the budget: removes the environment's DNS records, restores the key store copy into sereno-keystore,
-#        applies infra/envs/recovery with the database copy, deploys the release from the artifacts replica on
+#        applies infra/envs/recovery with the database copy (from a saved plan that jq/plan-guard.jq passes:
+#        creates, the key store's import and in-place updates only), deploys the release from the artifacts replica on
 #        the new host and waits for https://api.staging.sereno.finance/readyz to answer 200 from it (serving_at).
 #     5. Checks the probe document in the replica and the probe item in the restored key store, and judges
 #        the timeline with jq/region-rto.jq.
 #     Writes <out-dir>/timeline.json and <out-dir>/report.json, and leaves the recovery stack up for teardown.
 #     At worst it ends about 70 minutes plus the budget after it starts.
 #   region-drill.sh teardown <out-dir>
-#     Destroys the recovery stack with <out-dir>/recovery.tfvars.json and anything a failed run left in the
+#     Destroys the recovery stack with <out-dir>/recovery.tfvars.json, from a saved destroy plan that must delete
+#     exactly the resources in the recovery state, and anything a failed run left in the
 #     recovery region outside the state: the restored key store table and database. Staging goes down
 #     afterwards on its own path (staging.yml down).
 # Locally it runs with AWS_PROFILE=sereno, like infra/scripts/full-cycle.sh: the CLI reaches the staging
@@ -203,12 +205,28 @@ records() {
   done
 }
 
+# guarded_plan <apply|destroy> <plan args...>: saves a plan to $work/recovery.tfplan and fails unless
+# jq/plan-guard.jq passes it; destroy checks it against the recovery state's resources.
+guarded_plan() {
+  local mode="$1" state=""
+  shift
+  tf plan -out="$work/recovery.tfplan" "$@" >"$out/plan-$mode.log" 2>&1 || { tail -40 "$out/plan-$mode.log" >&2; return 1; }
+  tf show -json "$work/recovery.tfplan" >"$work/plan.json" || return 1
+  [ "$mode" = apply ] || state="$(tf state list)" || return 1
+  jq -c --arg mode "$mode" --arg state "$state" -f "$root/scripts/recovery/jq/plan-guard.jq" "$work/plan.json" >&2 ||
+    { log "the recovery plan failed its guard ($mode); nothing was applied"; return 1; }
+}
+
+destroy_stack() {
+  guarded_plan destroy -destroy -lock-timeout=30m -no-color -var-file="$out/recovery.tfvars.json" &&
+    tf apply -lock-timeout=30m -no-color "$work/recovery.tfplan"
+}
+
 teardown() {
   local code=0 table db
   tf_init || return 1
   if [ -s "$out/recovery.tfvars.json" ]; then
-    tf destroy -auto-approve -lock-timeout=30m -no-color -var-file="$out/recovery.tfvars.json" ||
-      tf destroy -auto-approve -lock-timeout=30m -no-color -var-file="$out/recovery.tfvars.json" || code=1
+    destroy_stack || destroy_stack || code=1
   elif [ -n "$(tf state list 2>/dev/null)" ]; then
     log "the recovery stack has resources but no variables in $out; destroy it by hand (infra/README.md)"
     code=1
@@ -322,7 +340,10 @@ wait_job "restore $restore" "$(left)" restore_state "$restore" >/dev/null || die
 keystore_restored_at="$(now)"
 
 [ "$(left)" -gt 0 ] || die "out of budget before the recovery apply"
-tf_limit="$(left)" tf apply -auto-approve -lock-timeout=5m -no-color -var-file="$out/recovery.tfvars.json" >"$out/apply.log" 2>&1 ||
+tf_limit="$(left)" guarded_plan apply -lock-timeout=5m -no-color -var-file="$out/recovery.tfvars.json" ||
+  die "the recovery plan failed"
+[ "$(left)" -gt 0 ] || die "out of budget before the recovery apply"
+tf_limit="$(left)" tf apply -lock-timeout=5m -no-color "$work/recovery.tfplan" >"$out/apply.log" 2>&1 ||
   { tail -40 "$out/apply.log" >&2; die "the recovery apply failed"; }
 applied_at="$(now)"
 host="$(tf output -raw host_instance_id)"

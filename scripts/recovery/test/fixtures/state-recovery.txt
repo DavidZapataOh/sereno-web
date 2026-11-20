@@ -1,0 +1,5 @@
+data.aws_caller_identity.current
+module.host.data.aws_ami.this
+module.network.aws_vpc.this
+module.dns.cloudflare_dns_record.this["api"]
+module.keystore.aws_dynamodb_table.this
