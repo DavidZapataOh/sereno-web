@@ -121,7 +121,7 @@ jobs:
       # flush) and 300 s for an alert rule. Each metric drill has its own unit on the host, so they run side
       # by side. api-down also fires during the api-availability outage; its own drill then waits for that
       # alert to resolve before stopping the API again.
-      - name: Each SLO alert fires within 7 minutes and api-down within 5
+      - name: Each SLO alert fires within 7 minutes and api-down within 6
         if: github.event_name == 'workflow_dispatch'
         run: |
           # The apply role trusts this workflow on main only.

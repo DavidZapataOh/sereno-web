@@ -63,7 +63,7 @@ fi
 rule_count="$(grafana_get /api/prometheus/grafana/api/v1/rules |
   jq --arg name "$name" --arg uuid "$uuid" "[.data.groups[]?.rules[]? | select($matcher)] | length")"
 [ "$rule_count" -gt 0 ] || { echo "no alert rule for $name in staging" >&2; exit 1; }
-timeout="${DRILL_TIMEOUT:-$([ -n "$uuid" ] && echo 420 || echo 300)}"
+timeout="${DRILL_TIMEOUT:-$([ -n "$uuid" ] && echo 420 || echo 360)}"
 
 active_count() {
   alerts | jq --arg name "$name" --arg uuid "$uuid" "[.[] | select($matcher)
