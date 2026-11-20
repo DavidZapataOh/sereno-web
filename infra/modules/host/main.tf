@@ -11,7 +11,7 @@ locals {
   name    = "sereno-${var.stack}-host"
   staging = var.env == "staging"
 
-  # The artifacts bucket lives in bootstrap's region, which a host in the recovery region does not share.
+  # The artifacts bucket a host reads may live outside the provider's region.
   artifacts_region = coalesce(var.artifacts_region, data.aws_region.current.region)
 
   domains = {

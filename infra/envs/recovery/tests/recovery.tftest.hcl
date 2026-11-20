@@ -152,6 +152,47 @@ run "release_key_reaches_the_recovery_region" {
   }
 }
 
+# us-east-1 is lost: the host installs releases from the artifacts replica and its files go there too.
+run "the_host_reads_and_writes_the_artifacts_replica" {
+  command = plan
+
+  assert {
+    condition     = module.host.artifacts == { bucket = "sereno-artifacts-recovery-111111111111", region = "us-east-2" }
+    error_message = "The recovery host's files go to the artifacts replica in us-east-2, where it also reads releases."
+  }
+}
+
+# The zones come from the region asked for, not from a fixed list; the modules check them against the provider's.
+run "zones_follow_the_recovery_region" {
+  command = plan
+
+  variables {
+    region             = "us-west-2"
+    recovery_point_arn = "arn:aws:rds:us-west-2:111111111111:snapshot:awsbackup:copyjob-0a1b2c3d-4e5f-6789-abcd-ef0123456789"
+  }
+
+  override_data {
+    target          = module.network.data.aws_region.current
+    override_during = plan
+    values = {
+      region = "us-west-2"
+    }
+  }
+
+  override_data {
+    target          = module.host.data.aws_region.current
+    override_during = plan
+    values = {
+      region = "us-west-2"
+    }
+  }
+
+  assert {
+    condition     = module.network.az == "us-west-2a" && output.region == "us-west-2" && module.host.artifacts.region == "us-west-2"
+    error_message = "The network, the host and its files follow var.region."
+  }
+}
+
 run "rejects_a_point_outside_the_recovery_region" {
   command = plan
 

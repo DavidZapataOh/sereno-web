@@ -422,7 +422,7 @@ run "plan_role_cannot_read_data" {
     condition = anytrue([
       for s in jsondecode(aws_iam_role_policy.plan_denies[0].policy).Statement :
       s.Effect == "Deny" && toset(s.Action) == toset(["s3:GetObject", "s3:GetObjectVersion"])
-      && s.Resource == "arn:aws:s3:::sereno-artifacts-111111111111/caddy/*"
+      && contains(flatten([s.Resource]), "arn:aws:s3:::sereno-artifacts-111111111111/caddy/*")
     ])
     error_message = "The plan role may not read Caddy's certificates and private keys, current or past versions."
   }
@@ -465,7 +465,7 @@ run "management_has_no_ci_roles" {
   }
 
   assert {
-    condition     = !contains(keys(aws_s3_bucket.this), "artifacts") && length(aws_secretsmanager_secret.temporal_rotator) == 0 && length(aws_kms_key.release_signing) == 0
+    condition     = keys(aws_s3_bucket.this) == ["tfstate"] && length(aws_s3_bucket_replication_configuration.artifacts) == 0 && length(aws_secretsmanager_secret.temporal_rotator) == 0 && length(aws_kms_key.release_signing) == 0
     error_message = "The management account runs no stack: no artifacts bucket, no rotator key and no release key."
   }
 
@@ -512,6 +512,156 @@ run "artifacts_bucket_hardened" {
   assert {
     condition     = output.artifacts_bucket_name == "sereno-artifacts-111111111111" && output.artifacts_bucket_arn == "arn:aws:s3:::sereno-artifacts-111111111111"
     error_message = "Consumers read the artifacts bucket from the bootstrap outputs."
+  }
+}
+
+# A recovery host in us-east-2 installs releases and reads its files from there while us-east-1 is lost.
+run "artifacts_replicated_to_the_recovery_region" {
+  command = plan
+
+  variables {
+    env = "staging"
+  }
+
+  assert {
+    condition = (
+      aws_s3_bucket.this["artifacts-recovery"].bucket == "sereno-artifacts-recovery-111111111111"
+      && aws_s3_bucket.this["artifacts-recovery"].region == "us-east-2"
+      && !aws_s3_bucket.this["artifacts-recovery"].force_destroy && !aws_s3_bucket.this["artifacts-recovery"].object_lock_enabled
+    )
+    error_message = "The artifacts replica is sereno-artifacts-recovery-<account_id> in us-east-2, kept like the primary, without object lock."
+  }
+
+  assert {
+    condition = (
+      aws_s3_bucket_versioning.this["artifacts-recovery"].versioning_configuration[0].status == "Enabled"
+      && aws_s3_bucket_versioning.this["artifacts-recovery"].region == "us-east-2"
+      && alltrue(flatten([for r in aws_s3_bucket_server_side_encryption_configuration.this["artifacts-recovery"].rule : [for d in r.apply_server_side_encryption_by_default : d.sse_algorithm == "AES256"]]))
+      && aws_s3_bucket_public_access_block.this["artifacts-recovery"].restrict_public_buckets && aws_s3_bucket_public_access_block.this["artifacts-recovery"].block_public_policy
+      && aws_s3_bucket_policy.this["artifacts-recovery"].region == "us-east-2"
+    )
+    error_message = "The replica is versioned (replication requires it), encrypted with SSE-S3 like its source and closed to the public."
+  }
+
+  assert {
+    condition = (
+      aws_s3_bucket_replication_configuration.artifacts[0].bucket == "sereno-artifacts-111111111111"
+      && aws_s3_bucket_replication_configuration.artifacts[0].role == "arn:aws:iam::111111111111:role/sereno-artifacts-replication"
+      && aws_iam_role.artifacts_replication[0].name == "sereno-artifacts-replication"
+      && toset([for r in aws_s3_bucket_replication_configuration.artifacts[0].rule : r.filter[0].prefix]) == toset(["releases/", "config/", "caddy/"])
+      && alltrue([
+        for r in aws_s3_bucket_replication_configuration.artifacts[0].rule :
+        r.status == "Enabled" && r.destination[0].bucket == "arn:aws:s3:::sereno-artifacts-recovery-111111111111"
+        && r.delete_marker_replication[0].status == "Enabled"
+      ])
+    )
+    error_message = "Staging replicates releases/, config/ and caddy/ (the host restores its certificates) to the replica, deletions included."
+  }
+
+  assert {
+    condition     = output.artifacts_replica_bucket_name == "sereno-artifacts-recovery-111111111111"
+    error_message = "The recovery root reads the replica's name from the bootstrap outputs."
+  }
+}
+
+run "prod_replicates_releases_and_host_files_only" {
+  command = plan
+
+  variables {
+    env = "prod"
+  }
+
+  assert {
+    condition     = toset([for r in aws_s3_bucket_replication_configuration.artifacts[0].rule : r.filter[0].prefix]) == toset(["releases/", "config/"])
+    error_message = "Prod keeps no certificates in the artifacts bucket: it replicates releases/ and config/."
+  }
+
+  assert {
+    condition     = length(distinct([for r in aws_s3_bucket_replication_configuration.artifacts[0].rule : r.priority])) == 2
+    error_message = "Each replication rule has its own priority, as S3 requires of rules with filters."
+  }
+}
+
+# S3 assumes the role for this bucket only; it reads only the replicated prefixes and writes them only to the replica.
+run "replication_role_is_least_privilege" {
+  command = plan
+
+  variables {
+    env = "prod"
+  }
+
+  assert {
+    condition = anytrue([
+      for s in jsondecode(aws_iam_role.artifacts_replication[0].assume_role_policy).Statement :
+      s.Principal == { Service = "s3.amazonaws.com" } && s.Action == "sts:AssumeRole"
+      && s.Condition == {
+        StringEquals = { "aws:SourceAccount" = "111111111111" }
+        ArnLike      = { "aws:SourceArn" = "arn:aws:s3:::sereno-artifacts-111111111111" }
+      }
+    ])
+    error_message = "Only S3, on behalf of the account's artifacts bucket, assumes the replication role."
+  }
+
+  assert {
+    condition = toset([
+      for s in jsondecode(aws_iam_role_policy.artifacts_replication[0].policy).Statement : jsonencode([s.Effect, toset(s.Action), toset(flatten([s.Resource]))])
+      ]) == toset([
+      jsonencode(["Allow", toset(["s3:GetReplicationConfiguration", "s3:ListBucket"]), toset(["arn:aws:s3:::sereno-artifacts-111111111111"])]),
+      jsonencode(["Allow", toset(["s3:GetObjectVersionForReplication", "s3:GetObjectVersionAcl", "s3:GetObjectVersionTagging"]), toset([
+        "arn:aws:s3:::sereno-artifacts-111111111111/releases/*", "arn:aws:s3:::sereno-artifacts-111111111111/config/*",
+      ])]),
+      jsonencode(["Allow", toset(["s3:ReplicateObject", "s3:ReplicateDelete", "s3:ReplicateTags"]), toset([
+        "arn:aws:s3:::sereno-artifacts-recovery-111111111111/releases/*", "arn:aws:s3:::sereno-artifacts-recovery-111111111111/config/*",
+      ])]),
+    ])
+    error_message = "The replication role reads the replicated prefixes' versions and writes them to the replica, and nothing else."
+  }
+}
+
+run "only_replication_fills_the_replica" {
+  command = plan
+
+  variables {
+    env = "staging"
+  }
+
+  assert {
+    condition = anytrue([
+      for s in jsondecode(aws_s3_bucket_policy.this["artifacts-recovery"].policy).Statement :
+      s.Effect == "Deny" && s.Principal == "*" && s.Action == "s3:*" && s.Condition == { Bool = { "aws:SecureTransport" = "false" } }
+      && toset(s.Resource) == toset(["arn:aws:s3:::sereno-artifacts-recovery-111111111111", "arn:aws:s3:::sereno-artifacts-recovery-111111111111/*"])
+    ])
+    error_message = "The replica refuses every request that is not over TLS."
+  }
+
+  # The deploy role publishes to the primary only; a release reaches the replica by replication.
+  assert {
+    condition = anytrue([
+      for s in jsondecode(aws_s3_bucket_policy.this["artifacts-recovery"].policy).Statement :
+      s.Effect == "Deny" && s.Principal == "*" && toset(s.Action) == toset(["s3:PutObject*", "s3:DeleteObject*"])
+      && s.Resource == "arn:aws:s3:::sereno-artifacts-recovery-111111111111/releases/*"
+      && try(s.Condition.ArnNotEquals["aws:PrincipalArn"], null) == ["arn:aws:iam::111111111111:role/OrganizationAccountAccessRole"]
+    ])
+    error_message = "No one but the founder writes or deletes releases in the replica; the deploy role writes only to the primary."
+  }
+
+  assert {
+    condition = anytrue([
+      for s in jsondecode(aws_s3_bucket_policy.this["artifacts-recovery"].policy).Statement :
+      s.Effect == "Deny" && s.Principal == "*" && toset(s.Action) == toset(["s3:ReplicateObject", "s3:ReplicateDelete", "s3:ReplicateTags"])
+      && s.Resource == "arn:aws:s3:::sereno-artifacts-recovery-111111111111/*"
+      && try(s.Condition.ArnNotEquals["aws:PrincipalArn"], null) == ["arn:aws:iam::111111111111:role/sereno-artifacts-replication"]
+    ])
+    error_message = "Only the replication role replicates into the replica."
+  }
+
+  assert {
+    condition = anytrue([
+      for s in jsondecode(aws_iam_role_policy.plan_denies[0].policy).Statement :
+      s.Effect == "Deny" && toset(s.Action) == toset(["s3:GetObject", "s3:GetObjectVersion"])
+      && contains(flatten([s.Resource]), "arn:aws:s3:::sereno-artifacts-recovery-111111111111/caddy/*")
+    ])
+    error_message = "The plan role may not read the replicated certificates either."
   }
 }
 

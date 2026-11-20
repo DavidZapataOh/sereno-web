@@ -124,12 +124,22 @@ locals {
   ) : [data.aws_iam_session_context.current.issuer_arn]
 
   # tfstate: Terraform state of every root in the account. artifacts: releases and, in staging,
-  # Caddy's certificates; it lives here so staging sessions never destroy it.
+  # Caddy's certificates; it lives here so staging sessions never destroy it. artifacts-recovery: its
+  # replica in the recovery region, where a recovery host installs releases while us-east-1 is lost
+  # (infra/envs/recovery). A null region is the provider's.
+  recovery_region = "us-east-2"
   buckets = merge(
-    { tfstate = { noncurrent_days = 90 } },
-    local.member ? { artifacts = { noncurrent_days = 30 } } : {},
+    { tfstate = { noncurrent_days = 90, region = null } },
+    local.member ? {
+      artifacts            = { noncurrent_days = 30, region = null }
+      "artifacts-recovery" = { noncurrent_days = 30, region = local.recovery_region }
+    } : {},
   )
   bucket_names = { for key, _ in local.buckets : key => "sereno-${key}-${local.account_id}" }
+
+  # What a recovery host needs: releases, its own files (config/) and, in staging, Caddy's certificates.
+  replicated_prefixes  = concat(["releases/", "config/"], var.env == "staging" ? ["caddy/"] : [])
+  replication_role_arn = "arn:aws:iam::${local.account_id}:role/sereno-artifacts-replication"
 }
 
 # SSE-S3: the state holds identifiers, not secrets (CKV_SERENO_1), so a customer managed key adds
@@ -137,12 +147,15 @@ locals {
 resource "aws_s3_bucket" "this" {
   #checkov:skip=CKV_AWS_18:Server access logs need a dedicated log bucket; CloudTrail records the API calls (ADR 0011)
   #checkov:skip=CKV2_AWS_62:Nothing consumes bucket events
-  #checkov:skip=CKV_AWS_144:Versioned in one region; the state and releases are rebuilt from the repository if the region is lost
+  #checkov:skip=CKV_AWS_144:The artifacts bucket replicates to artifacts-recovery; the state is rebuilt from the repository if the region is lost
   #checkov:skip=CKV_AWS_145:SSE-S3 by design: the state holds identifiers, not secrets, and releases are public build outputs
   for_each = local.buckets
 
+  region        = each.value.region
   bucket        = local.bucket_names[each.key]
   force_destroy = false
+  # Nothing here needs to outlive a deletion by policy: releases are rebuilt from the repository.
+  object_lock_enabled = false
 
   lifecycle {
     prevent_destroy = true
@@ -152,6 +165,7 @@ resource "aws_s3_bucket" "this" {
 resource "aws_s3_bucket_versioning" "this" {
   for_each = aws_s3_bucket.this
 
+  region = each.value.region
   bucket = each.value.id
 
   versioning_configuration {
@@ -162,6 +176,7 @@ resource "aws_s3_bucket_versioning" "this" {
 resource "aws_s3_bucket_server_side_encryption_configuration" "this" {
   for_each = aws_s3_bucket.this
 
+  region = each.value.region
   bucket = each.value.id
 
   rule {
@@ -174,6 +189,7 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "this" {
 resource "aws_s3_bucket_public_access_block" "this" {
   for_each = aws_s3_bucket.this
 
+  region = each.value.region
   bucket = each.value.id
 
   block_public_acls       = true
@@ -185,6 +201,7 @@ resource "aws_s3_bucket_public_access_block" "this" {
 resource "aws_s3_bucket_ownership_controls" "this" {
   for_each = aws_s3_bucket.this
 
+  region = each.value.region
   bucket = each.value.id
 
   rule {
@@ -195,6 +212,7 @@ resource "aws_s3_bucket_ownership_controls" "this" {
 resource "aws_s3_bucket_policy" "this" {
   for_each = aws_s3_bucket.this
 
+  region = each.value.region
   bucket = each.value.id
   policy = jsonencode({
     Version = "2012-10-17"
@@ -233,6 +251,29 @@ resource "aws_s3_bucket_policy" "this" {
           ArnNotEquals = { "aws:PrincipalArn" = [local.founder_role, "arn:aws:iam::${local.account_id}:role/github-deploy"] }
         }
       }] : [],
+      # Releases reach the replica only by replication; the founder may still place one by hand.
+      each.key == "artifacts-recovery" ? [
+        {
+          Sid       = "OnlyReplicationWritesReleases"
+          Effect    = "Deny"
+          Principal = "*"
+          Action    = ["s3:PutObject*", "s3:DeleteObject*"]
+          Resource  = "arn:aws:s3:::${local.bucket_names[each.key]}/releases/*"
+          Condition = {
+            ArnNotEquals = { "aws:PrincipalArn" = [local.founder_role] }
+          }
+        },
+        {
+          Sid       = "OnlyTheReplicationRoleReplicates"
+          Effect    = "Deny"
+          Principal = "*"
+          Action    = ["s3:ReplicateObject", "s3:ReplicateDelete", "s3:ReplicateTags"]
+          Resource  = "arn:aws:s3:::${local.bucket_names[each.key]}/*"
+          Condition = {
+            ArnNotEquals = { "aws:PrincipalArn" = [local.replication_role_arn] }
+          }
+        },
+      ] : [],
     )
   })
 
@@ -242,6 +283,7 @@ resource "aws_s3_bucket_policy" "this" {
 resource "aws_s3_bucket_lifecycle_configuration" "this" {
   for_each = aws_s3_bucket.this
 
+  region = each.value.region
   bucket = each.value.id
 
   rule {
@@ -260,6 +302,88 @@ resource "aws_s3_bucket_lifecycle_configuration" "this" {
   }
 
   depends_on = [aws_s3_bucket_versioning.this]
+}
+
+# https://docs.aws.amazon.com/AmazonS3/latest/userguide/setting-repl-config-perm-overview.html
+resource "aws_iam_role" "artifacts_replication" {
+  count = local.member ? 1 : 0
+
+  name = "sereno-artifacts-replication"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Service = "s3.amazonaws.com" }
+      Action    = "sts:AssumeRole"
+      Condition = {
+        StringEquals = { "aws:SourceAccount" = local.account_id }
+        ArnLike      = { "aws:SourceArn" = local.artifacts_bucket_arn }
+      }
+    }]
+  })
+}
+
+resource "aws_iam_role_policy" "artifacts_replication" {
+  count = local.member ? 1 : 0
+
+  name = "replicate-artifacts"
+  role = aws_iam_role.artifacts_replication[0].id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "ReadReplicationConfiguration"
+        Effect   = "Allow"
+        Action   = ["s3:GetReplicationConfiguration", "s3:ListBucket"]
+        Resource = local.artifacts_bucket_arn
+      },
+      {
+        Sid      = "ReadSourceVersions"
+        Effect   = "Allow"
+        Action   = ["s3:GetObjectVersionForReplication", "s3:GetObjectVersionAcl", "s3:GetObjectVersionTagging"]
+        Resource = [for prefix in local.replicated_prefixes : "${local.artifacts_bucket_arn}/${prefix}*"]
+      },
+      {
+        Sid      = "WriteReplicas"
+        Effect   = "Allow"
+        Action   = ["s3:ReplicateObject", "s3:ReplicateDelete", "s3:ReplicateTags"]
+        Resource = [for prefix in local.replicated_prefixes : "arn:aws:s3:::${local.bucket_names["artifacts-recovery"]}/${prefix}*"]
+      },
+    ]
+  })
+}
+
+# Only objects written after this exists replicate; older ones need S3 Batch Replication (infra/README.md).
+resource "aws_s3_bucket_replication_configuration" "artifacts" {
+  count = local.member ? 1 : 0
+
+  role   = local.replication_role_arn
+  bucket = local.bucket_names["artifacts"]
+
+  dynamic "rule" {
+    for_each = local.replicated_prefixes
+
+    content {
+      id       = trimsuffix(rule.value, "/")
+      priority = rule.key
+      status   = "Enabled"
+
+      filter {
+        prefix = rule.value
+      }
+
+      delete_marker_replication {
+        status = "Enabled"
+      }
+
+      destination {
+        bucket        = "arn:aws:s3:::${local.bucket_names["artifacts-recovery"]}"
+        storage_class = "STANDARD"
+      }
+    }
+  }
+
+  depends_on = [aws_s3_bucket_versioning.this, aws_iam_role_policy.artifacts_replication]
 }
 
 # The Namespace Admin key the rotation function uses; the operator loads its value (infra/README.md),
@@ -404,7 +528,7 @@ resource "aws_iam_role_policy" "plan_denies" {
         Sid      = "DenyCaddyCertificates"
         Effect   = "Deny"
         Action   = ["s3:GetObject", "s3:GetObjectVersion"]
-        Resource = "arn:aws:s3:::${local.bucket_names["artifacts"]}/caddy/*"
+        Resource = [for key in ["artifacts", "artifacts-recovery"] : "arn:aws:s3:::${local.bucket_names[key]}/caddy/*"]
       },
       {
         Sid      = "DenyTableItems"

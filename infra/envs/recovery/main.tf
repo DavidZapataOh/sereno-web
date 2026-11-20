@@ -11,7 +11,9 @@ locals {
   az     = "${var.region}a"
   db_azs = ["${var.region}a", "${var.region}b"]
 
-  artifacts_bucket_name = coalesce(var.artifacts_bucket_name, "sereno-artifacts-${local.account_id}")
+  # The replica bootstrap keeps of the artifacts bucket: releases and the host's files, without us-east-1.
+  artifacts_bucket_name = coalesce(var.artifacts_bucket_name, "sereno-artifacts-recovery-${local.account_id}")
+  artifacts_region      = coalesce(var.artifacts_region, var.region)
   documents_bucket      = "sereno-${var.environment}-documents-recovery-${local.account_id}"
 
   # The secrets module's set; every one has a replica here (replica_region).
@@ -142,7 +144,7 @@ module "host" {
   bucket_arns           = { documents = data.aws_s3_bucket.documents.arn }
   artifacts_bucket_name = local.artifacts_bucket_name
   artifacts_bucket_arn  = "arn:aws:s3:::${local.artifacts_bucket_name}"
-  artifacts_region      = var.artifacts_region
+  artifacts_region      = local.artifacts_region
   kms_key_arns          = local.replica_key_arns
   keystore_table_arn    = module.keystore.table_arn
   secret_arns           = local.secret_arns

@@ -13,6 +13,11 @@ output "artifacts_bucket_arn" {
   value       = try("arn:aws:s3:::${aws_s3_bucket.this["artifacts"].bucket}", null)
 }
 
+output "artifacts_replica_bucket_name" {
+  description = "Replica of the artifacts bucket in the recovery region (us-east-2), which the recovery root reads; null in management."
+  value       = try(aws_s3_bucket.this["artifacts-recovery"].bucket, null)
+}
+
 output "temporal_rotator_secret_arn" {
   description = "ARN of the Temporal rotator key secret, for the secrets module; null in management."
   value       = one(aws_secretsmanager_secret.temporal_rotator[*].arn)

@@ -62,15 +62,15 @@ variable "release_signing_public_key" {
 }
 
 variable "artifacts_bucket_name" {
-  description = "Bucket holding the releases and the host's files; null for the account's artifacts bucket (bootstrap)."
+  description = "Bucket holding the releases and the host's files; null for the account's artifacts replica in the recovery region (bootstrap's artifacts_replica_bucket_name)."
   type        = string
   default     = null
 }
 
 variable "artifacts_region" {
-  description = "Region of the artifacts bucket."
+  description = "Region of the artifacts bucket; null for the recovery region, where the replica lives."
   type        = string
-  default     = "us-east-1"
+  default     = null
 }
 
 variable "temporal" {
