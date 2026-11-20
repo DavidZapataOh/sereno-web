@@ -8,11 +8,13 @@ on:
       - services/secret-rotation/**
       - docs/adr/**
       - .github/workflows/infra.yml
-      # scripts/deploy/test runs these workflows' jobs; checked on pull requests, they need no apply.
+      # scripts/deploy/test and scripts/recovery/test run these workflows' jobs; checked on pull requests, they
+      # need no apply.
       - .github/workflows/deploy-prod.yml
       - .github/workflows/canary-drill.yml
       - .github/workflows/rollback-web.yml
       - .github/workflows/production-checks.yml
+      - .github/workflows/backup-checks.yml
   push:
     branches: [main]
     paths:
@@ -90,6 +92,7 @@ jobs:
               - .github/workflows/canary-drill.yml
               - .github/workflows/rollback-web.yml
               - .github/workflows/production-checks.yml
+              - .github/workflows/backup-checks.yml
             adr:
               - .github/workflows/infra.yml
               - docs/adr/**
@@ -219,7 +222,7 @@ jobs:
           done
           exit "$failed"
       - run: bash infra/host/tests/validate.sh
-      - run: bats infra/host/tests scripts/deploy/test
+      - run: bats infra/host/tests scripts/deploy/test scripts/recovery/test
 
   adr:
     needs: changes

@@ -68,7 +68,8 @@ run "$fixtures/plan-safe.json"
 expect_status 0 "updates, replacements of unguarded types and data reads"
 
 for type in aws_db_instance aws_kms_key aws_kms_replica_key aws_dynamodb_table aws_s3_bucket aws_eip \
-  aws_secretsmanager_secret sentry_project temporalcloud_namespace temporalcloud_service_account; do
+  aws_secretsmanager_secret sentry_project temporalcloud_namespace temporalcloud_service_account \
+  aws_backup_vault aws_backup_vault_lock_configuration; do
   for actions in '["delete"]' '["delete","create"]' '["create","delete"]'; do
     plan "$type" "$actions"
     run "$work/plan.json"

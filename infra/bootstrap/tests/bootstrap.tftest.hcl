@@ -124,9 +124,13 @@ run "prod_apply_only_from_main" {
     error_message = "The prod apply role trusts only workflows on main."
   }
 
+  # backup-checks.yml proves, as the account's administrator, that the locked vaults refuse a deletion.
   assert {
-    condition     = module.github_oidc[0].role_workflows["github-terraform-apply"] == ["DavidZapataOh/sereno-web/.github/workflows/infra.yml@refs/heads/main"]
-    error_message = "The prod apply role trusts only the infra workflow on main, not any workflow that runs on main."
+    condition = toset(module.github_oidc[0].role_workflows["github-terraform-apply"]) == toset([
+      "DavidZapataOh/sereno-web/.github/workflows/infra.yml@refs/heads/main",
+      "DavidZapataOh/sereno-web/.github/workflows/backup-checks.yml@refs/heads/main",
+    ])
+    error_message = "The prod apply role trusts only the infra and backup-checks workflows on main, not any workflow that runs on main."
   }
 
   assert {

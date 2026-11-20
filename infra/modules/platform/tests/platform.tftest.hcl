@@ -129,6 +129,12 @@ run "prod_replicates_keys_and_runs_detection" {
     condition     = aws_cloudwatch_metric_alarm.db_freeable_memory[0].metric_name == "FreeableMemory" && aws_cloudwatch_metric_alarm.db_freeable_memory[0].threshold == 268435456
     error_message = "Prod watches database memory: IAM authentication uses up to 1 GiB on a 1 GiB instance (ADR 0006)."
   }
+
+  # Vault Lock in compliance mode cannot be undone three days after the apply.
+  assert {
+    condition     = module.backup[0].vault_name == "sereno-prod" && module.backup[0].lock_min_retention_days == { primary = 7, recovery = 35 }
+    error_message = "Prod locks both vaults: 7 days of PITR in the primary, 35 days of copies in the recovery region."
+  }
 }
 
 run "services_receive_the_env_contract" {
@@ -207,6 +213,15 @@ run "names_follow_stack" {
   }
 
   assert {
+    condition = (
+      module.backup[0].vault_name == "sereno-staging"
+      && module.backup[0].recovery_vault_arn == null
+      && module.backup[0].lock_min_retention_days == { primary = null, recovery = null }
+    )
+    error_message = "Staging backs up into one unlocked vault and copies nothing to the recovery region, where it has no keys."
+  }
+
+  assert {
     condition     = length(module.security) == 0 && length(module.temporal) == 0 && length(module.telemetry) == 0 && length(aws_cloudwatch_metric_alarm.db_freeable_memory) == 0
     error_message = "Staging runs no detection, alarms or Sentry projects, and never owns the persistent namespace."
   }
@@ -240,7 +255,7 @@ run "disabled_creates_nothing" {
     condition = (
       length(module.kms) + length(module.network) + length(module.database) + length(module.storage) +
       length(module.keystore) + length(module.secrets) + length(module.host) + length(module.dns) +
-      length(module.temporal) + length(module.security) + length(module.telemetry) == 0
+      length(module.temporal) + length(module.security) + length(module.telemetry) + length(module.backup) == 0
     )
     error_message = "A disabled stack must instantiate no module."
   }

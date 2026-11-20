@@ -118,9 +118,16 @@ module "storage" {
   source = "../storage"
   count  = local.instances
 
-  env         = var.env
-  stack       = local.stack
-  kms_key_arn = module.kms[0].key_arns["objects"]
+  providers = {
+    aws          = aws
+    aws.recovery = aws.recovery
+  }
+
+  env                  = var.env
+  stack                = local.stack
+  kms_key_arn          = module.kms[0].key_arns["objects"]
+  replicate            = local.is_prod
+  recovery_kms_key_arn = lookup(module.kms[0].replica_key_arns, "objects", null)
 }
 
 module "keystore" {
@@ -129,6 +136,26 @@ module "keystore" {
 
   env         = var.env
   kms_key_arn = module.kms[0].key_arns["keystore"]
+}
+
+# Only prod has recovery-region keys, so only prod copies there and locks its vaults (irreversible after 3 days).
+module "backup" {
+  source = "../backup"
+  count  = local.instances
+
+  providers = {
+    aws          = aws
+    aws.recovery = aws.recovery
+  }
+
+  env                  = var.env
+  db_instance_arn      = module.database[0].instance_arn
+  keystore_table_arn   = module.keystore[0].table_arn
+  kms_key_arn          = module.kms[0].key_arns["db"]
+  replicate            = local.is_prod
+  recovery_kms_key_arn = lookup(module.kms[0].replica_key_arns, "db", null)
+  lock                 = local.is_prod
+  copy_retention_days  = local.is_prod ? 35 : 1
 }
 
 # Staging's namespace is created once by infra/envs/staging-temporal and outlives every session.

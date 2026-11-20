@@ -125,5 +125,12 @@ resource "aws_db_instance" "this" {
     component = "database"
   }
 
+  # AWS Backup's continuous backup sets the retention to its PITR days and moves the backup window next to the
+  # maintenance window; neither is drift.
+  # https://docs.aws.amazon.com/aws-backup/latest/devguide/point-in-time-recovery.html#point-in-time-recovery-supported-services
+  lifecycle {
+    ignore_changes = [backup_retention_period, backup_window]
+  }
+
   depends_on = [aws_cloudwatch_log_group.this]
 }

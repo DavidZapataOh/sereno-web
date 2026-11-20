@@ -19,7 +19,23 @@ variable "kms_key_arn" {
 }
 
 variable "noncurrent_version_days" {
-  description = "Days a noncurrent version is kept; erasure on a user's request has to reach every version."
+  description = "Days a noncurrent version is kept, here and in the replica, and prod's replicas stay locked; erasure on a user's request has to reach every version."
   type        = number
-  default     = 30
+  default     = 35
+}
+
+variable "replicate" {
+  description = "Replicate the documents to the recovery region (us-east-2); needs recovery_kms_key_arn."
+  type        = bool
+}
+
+variable "recovery_kms_key_arn" {
+  description = "ARN of the objects key's replica in the recovery region, which encrypts the replicas."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = !var.replicate || var.recovery_kms_key_arn != null
+    error_message = "Replicating to the recovery region needs the replica of the objects key there."
+  }
 }

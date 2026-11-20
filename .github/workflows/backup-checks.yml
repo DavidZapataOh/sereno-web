@@ -1,0 +1,67 @@
+name: backup-checks
+
+# Proves that prod's backups are immutable: as the account's administrator, it asks AWS Backup to delete the
+# newest recovery point of each vault, and passes only if Vault Lock refuses
+# (scripts/recovery/assert-vault-immutable.sh). Until a vault's lock is past its three grace days, it asks
+# nothing and says so. Run by hand while prod is enabled: no schedule spends Actions minutes unasked.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: backup-checks
+  cancel-in-progress: false
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  immutable:
+    if: vars.PROD_ENABLE_APPROVED == 'true'
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - vault: sereno-prod
+            region: us-east-1
+          - vault: sereno-prod-recovery
+            region: us-east-2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/recovery
+      # The apply role trusts this workflow on main only.
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID_PROD }}:role/github-terraform-apply
+          aws-region: ${{ matrix.region }}
+      - name: Newest recovery point
+        id: point
+        env:
+          VAULT: ${{ matrix.vault }}
+          REGION: ${{ matrix.region }}
+        run: |
+          arn="$(aws backup list-recovery-points-by-backup-vault --backup-vault-name "$VAULT" --region "$REGION" --output json |
+            jq -r '[.RecoveryPoints[] | select(.Status == "COMPLETED")] | max_by(.CreationDate) | .RecoveryPointArn // empty')"
+          [ -n "$arn" ] || { echo "::error::$VAULT holds no completed recovery point."; exit 1; }
+          echo "arn=$arn" >>"$GITHUB_OUTPUT"
+      - name: Try to delete it
+        env:
+          VAULT: ${{ matrix.vault }}
+          POINT: ${{ steps.point.outputs.arn }}
+        run: |
+          status=0
+          scripts/recovery/assert-vault-immutable.sh "$VAULT" "$POINT" | tee -a "$GITHUB_STEP_SUMMARY" || status=$?
+          if [ "$status" -eq 3 ]; then
+            echo "::notice::$VAULT is still in its lock's grace days; run again once they are over."
+            exit 0
+          fi
+          exit "$status"
