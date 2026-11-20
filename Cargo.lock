@@ -261,6 +261,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "aws-sdk-backup"
+version = "1.132.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4d794b4ca6e8302b17f0e40bdccf26db1e115c5fc6aa8f70a8d3daac301a27e1"
+dependencies = [
+ "arc-swap",
+ "aws-credential-types",
+ "aws-runtime",
+ "aws-smithy-async",
+ "aws-smithy-http",
+ "aws-smithy-json",
+ "aws-smithy-observability",
+ "aws-smithy-runtime",
+ "aws-smithy-runtime-api",
+ "aws-smithy-schema",
+ "aws-smithy-types",
+ "aws-types",
+ "bytes",
+ "fastrand",
+ "http",
+ "regex-lite",
+ "tracing",
+]
+
+[[package]]
 name = "aws-sdk-rds"
 version = "1.160.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3747,6 +3772,21 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
+]
+
+[[package]]
+name = "restore-validator"
+version = "0.0.0"
+dependencies = [
+ "aws-config",
+ "aws-sdk-backup",
+ "aws-sdk-rds",
+ "jiff",
+ "opentelemetry_sdk",
+ "sqlx",
+ "store",
+ "telemetry",
+ "tokio",
 ]
 
 [[package]]

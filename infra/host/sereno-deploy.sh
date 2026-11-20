@@ -6,6 +6,9 @@
 #   sereno-deploy worker <a|b> <version> <sha256>          installs it on that worker slot and starts it there, as
 #                                                          its Build ID; sereno-worker-rollout then rolls it out
 #   sereno-deploy install <api|worker> <version> <sha256>  installs it only
+#   sereno-deploy install restore-validator <version> <sha256>
+#                                                          installs it as /opt/sereno/restore-validator/current, which
+#                                                          sereno-restore-validator runs; it has no unit
 #   sereno-deploy canary api <version> <sha256>            installs it and moves the API's traffic to it through
 #                                                          sereno-canary, whose result and exit status it returns
 #   sereno-deploy rollback api                             finishes a canary that was killed (sereno-canary rollback)
@@ -21,7 +24,7 @@
 # while another deploy runs. Redeploying installed bytes (a rollback) only moves the link and restarts.
 set -euo pipefail
 
-usage() { echo "usage: $(basename "$0") api <version> <sha256> | worker <a|b> <version> <sha256> | [install | canary] <api|worker> <version> <sha256> | rollback api | migrate api <version>" >&2; exit 2; }
+usage() { echo "usage: $(basename "$0") api <version> <sha256> | worker <a|b> <version> <sha256> | [install | canary] <api|worker> <version> <sha256> | install restore-validator <version> <sha256> | rollback api | migrate api <version>" >&2; exit 2; }
 
 mode=deploy
 case "${1:-}" in install | canary | rollback | migrate) mode="$1" && shift ;; esac
@@ -58,11 +61,12 @@ if [ "$mode" = deploy ] && [ "${1:-}" = worker ]; then
 fi
 [ $# -eq 3 ] || usage
 service="$1" version="$2" sha256="$3"
-case "$service" in api | worker) ;; *) usage ;; esac
+case "$service" in api | worker | restore-validator) ;; *) usage ;; esac
 [ "$mode" != canary ] || [ "$service" = api ] || usage
+[ "$service" != restore-validator ] || [ "$mode" = install ] || usage
 [[ "$version" =~ ^[0-9A-Za-z][0-9A-Za-z._-]*$ ]] || usage
-# Port and slot links share the directory with the versions.
-[[ "$version" =~ ^(8081|8082|a|b)(\.new)?$ ]] && usage
+# Port, slot and current links share the directory with the versions.
+[[ "$version" =~ ^(8081|8082|a|b|current)(\.new)?$ ]] && usage
 [[ "$sha256" =~ ^[0-9a-f]{64}$ ]] || usage
 
 if [ -z "${ARTIFACTS_BUCKET:-}" ]; then
@@ -133,6 +137,10 @@ trap - EXIT
 
 case "$mode" in
   install)
+    if [ "$service" = restore-validator ]; then
+      ln -sfn "$version" "$root/current.new"
+      python3 -c 'import os, sys; os.replace(sys.argv[1], sys.argv[2])' "$root/current.new" "$root/current"
+    fi
     echo "$service $version is installed"
     ;;
   canary)

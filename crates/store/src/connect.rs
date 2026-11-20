@@ -77,6 +77,20 @@ impl Rds {
             .ssl_root_cert_from_pem(RDS_CA.to_vec())
             .disable_statement_logging()
     }
+
+    /// [`Self::connect_options`] signed in with an IAM token, valid for the
+    /// next 15 minutes, for connections opened at once.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when no token can be signed within 10 s.
+    pub async fn signed_connect_options(&self) -> Result<PgConnectOptions, ConnectError> {
+        let token = timeout(SIGN_TIMEOUT, async { Signer::new(self).await.sign().await })
+            .await
+            .unwrap_or_else(|_| Err("signing timed out".into()))
+            .map_err(ConnectError::Sign)?;
+        Ok(self.connect_options().password(&token))
+    }
 }
 
 /// Why [`connect_options_from_env`] could not produce options.
@@ -152,13 +166,7 @@ pub fn pool_from_env(options: PgPoolOptions) -> Result<PgPool, ConfigError> {
 pub async fn connect_options_from_env() -> Result<PgConnectOptions, ConnectError> {
     match Target::from_lookup(|name| std::env::var(name).ok())? {
         Target::Url(url) => Ok(crate::connect_options(&url).map_err(ConfigError::InvalidUrl)?),
-        Target::Rds(rds) => {
-            let token = timeout(SIGN_TIMEOUT, async { Signer::new(&rds).await.sign().await })
-                .await
-                .unwrap_or_else(|_| Err("signing timed out".into()))
-                .map_err(ConnectError::Sign)?;
-            Ok(rds.connect_options().password(&token))
-        }
+        Target::Rds(rds) => rds.signed_connect_options().await,
     }
 }
 

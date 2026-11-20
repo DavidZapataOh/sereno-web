@@ -158,6 +158,19 @@ module "backup" {
   copy_retention_days  = local.is_prod ? 35 : 1
 }
 
+# A monthly restore test in prod, validated on the host (RPO and RTO against their budgets); staging restores on demand.
+module "restore_testing" {
+  source = "../restore-testing"
+  count  = local.prod_instances
+
+  env                  = var.env
+  vault_arn            = module.backup[0].vault_arn
+  db_instance_arn      = module.database[0].instance_arn
+  db_subnet_group_name = module.database[0].subnet_group_name
+  db_security_group_id = module.network[0].db_security_group_id
+  host_instance_id     = module.host[0].instance_id
+}
+
 # Staging's namespace is created once by infra/envs/staging-temporal and outlives every session.
 module "temporal" {
   source = "../temporal"

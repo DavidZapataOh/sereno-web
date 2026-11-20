@@ -174,8 +174,21 @@ run "role_least_privilege" {
       "arn:aws:rds-db:us-east-1:111111111111:dbuser:db-ABCDEFGHIJKLMNOPQRSTUVWXYZ/app_api",
       "arn:aws:rds-db:us-east-1:111111111111:dbuser:db-ABCDEFGHIJKLMNOPQRSTUVWXYZ/app_worker",
       "arn:aws:rds-db:us-east-1:111111111111:dbuser:db-ABCDEFGHIJKLMNOPQRSTUVWXYZ/migrator",
+      "arn:aws:rds-db:us-east-1:111111111111:dbuser:*/restore_validator",
     ])
-    error_message = "rds-db:connect is limited to app_api, app_worker and migrator."
+    error_message = "rds-db:connect is limited to app_api, app_worker and migrator on the stack's database, and to restore_validator on any (restored copies have unknown resource ids)."
+  }
+
+  assert {
+    condition = (
+      toset(flatten([
+        for s in jsondecode(aws_iam_role_policy.host.policy).Statement : s.Resource if contains(flatten([s.Action]), "rds:DescribeDBInstances")
+      ])) == toset(["arn:aws:rds:us-east-1:111111111111:db:awsbackup-restore-test-*"])
+      && one([
+        for s in jsondecode(aws_iam_role_policy.host.policy).Statement : s if contains(flatten([s.Action]), "backup:PutRestoreValidationResult")
+      ]).Action == ["backup:DescribeRestoreJob", "backup:PutRestoreValidationResult"]
+    )
+    error_message = "The host describes only restore-test instances, and reads and reports restore jobs, nothing else of AWS Backup."
   }
 
   assert {
@@ -200,9 +213,12 @@ run "role_least_privilege" {
   assert {
     condition = alltrue([
       for s in jsondecode(aws_iam_role_policy.host.policy).Statement :
-      s.Effect == "Allow" && alltrue([for r in flatten([s.Resource]) : r != "*"]) && alltrue([for a in flatten([s.Action]) : !endswith(a, "*")])
+      s.Effect == "Allow" && alltrue([for a in flatten([s.Action]) : !endswith(a, "*")]) && (
+        alltrue([for r in flatten([s.Resource]) : r != "*"])
+        || flatten([s.Action]) == ["backup:DescribeRestoreJob", "backup:PutRestoreValidationResult"]
+      )
     ])
-    error_message = "Every statement names its actions and resources; no wildcards."
+    error_message = "Every statement names its actions and resources; no wildcards, except the restore-job actions that support no resource-level permissions."
   }
 }
 
@@ -613,15 +629,16 @@ run "deploy_tooling" {
   assert {
     condition = (
       alltrue([for name, file in {
-        "sereno-deploy"          = "../../host/sereno-deploy.sh"
-        "sereno-canary"          = "../../host/canary.sh"
-        "sereno-worker-rollout"  = "../../../scripts/deploy/temporal-rollout.sh"
-        "sereno-verify-artifact" = "../../../scripts/deploy/verify-artifact.sh"
+        "sereno-deploy"            = "../../host/sereno-deploy.sh"
+        "sereno-canary"            = "../../host/canary.sh"
+        "sereno-worker-rollout"    = "../../../scripts/deploy/temporal-rollout.sh"
+        "sereno-verify-artifact"   = "../../../scripts/deploy/verify-artifact.sh"
+        "sereno-restore-validator" = "../../host/sereno-restore-validator.sh"
       } : jsondecode(local.host_bundle)["/usr/local/bin/${name}"] == { mode = "0755", content = file(file) }])
       && alltrue([for filter in ["canary-verdict", "idle-port", "api-weights", "grafana-alerts-ok", "slot-free", "version-healthy"] :
       jsondecode(local.host_bundle)["/usr/local/share/sereno/jq/${filter}.jq"].mode == "0644"])
     )
-    error_message = "The host bundle carries sereno-deploy, the API canary, the worker rollout, the release verifier and their jq filters."
+    error_message = "The host bundle carries sereno-deploy, the API canary, the worker rollout, the release verifier, the restore validator's runner and their jq filters."
   }
 
   assert {

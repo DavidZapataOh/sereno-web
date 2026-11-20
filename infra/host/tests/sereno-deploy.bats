@@ -229,6 +229,46 @@ untouched() {
   [ "$(grep -c '^systemctl' "$CALLS")" -eq 0 ]
 }
 
+@test "install of the restore validator points current at it, atomically, and touches no unit" {
+  release restore-validator v2 'echo validator'
+  mkdir -p "$SERENO_ROOT/restore-validator/v1" && ln -s v1 "$SERENO_ROOT/restore-validator/current"
+
+  run bash "$script" install restore-validator v2 "$(release_sha256 restore-validator)"
+
+  [ "$status" -eq 0 ]
+  [ -x "$SERENO_ROOT/restore-validator/v2/restore-validator" ]
+  [ "$(readlink "$SERENO_ROOT/restore-validator/current")" = v2 ]
+  [ ! -e "$SERENO_ROOT/restore-validator/current.new" ]
+  [ "$(grep -c '^systemctl' "$CALLS")" -eq 0 ]
+}
+
+@test "the restore validator is only installed: no deploy, canary, slot or version named current" {
+  release restore-validator v2 'echo validator'
+  release restore-validator current 'echo validator'
+  for args in "restore-validator v2 $(release_sha256 restore-validator)" \
+    "canary restore-validator v2 $(release_sha256 restore-validator)" \
+    "restore-validator a v2 $(release_sha256 restore-validator)" \
+    "install restore-validator current $(release_sha256 restore-validator current)" \
+    "install api current $(release_sha256)"; do
+    # shellcheck disable=SC2086
+    run bash "$script" $args
+    [ "$status" -eq 2 ] || { echo "accepted $args"; false; }
+  done
+
+  [ ! -s "$CALLS" ]
+}
+
+@test "a restore validator that does not verify leaves current where it was" {
+  release restore-validator v2 'echo validator' foreign
+  mkdir -p "$SERENO_ROOT/restore-validator/v1" && ln -s v1 "$SERENO_ROOT/restore-validator/current"
+
+  run bash "$script" install restore-validator v2 "$(release_sha256 restore-validator)"
+
+  [ "$status" -eq 3 ]
+  [ "$(readlink "$SERENO_ROOT/restore-validator/current")" = v1 ]
+  [ ! -e "$SERENO_ROOT/restore-validator/v2" ]
+}
+
 @test "canary installs the release and hands it to sereno-canary, whose exit status it returns" {
   export CANARY_EXIT=1
 

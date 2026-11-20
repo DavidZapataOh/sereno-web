@@ -7,7 +7,7 @@
 
 use opentelemetry::{
     KeyValue, global,
-    metrics::{Counter, Histogram, Meter},
+    metrics::{Counter, Gauge, Histogram, Meter},
 };
 use opentelemetry_sdk::metrics::{Aggregation, Instrument, Stream};
 
@@ -126,6 +126,34 @@ pub fn deadline_alert_delivered_before_due() -> Counter<u64> {
     )
 }
 
+/// Writes a restore test lost: from the last recovery marker in the restored
+/// copy to the restore request.
+#[must_use]
+pub fn restore_rpo() -> Gauge<f64> {
+    seconds_gauge(
+        "restore_rpo",
+        "Writes lost by the last restore test, from its last recovery marker to the request",
+    )
+}
+
+/// Time from a restore test's request until the restored copy was validated.
+#[must_use]
+pub fn restore_rto() -> Gauge<f64> {
+    seconds_gauge(
+        "restore_rto",
+        "Time from the last restore test's request until its copy was validated",
+    )
+}
+
+/// 1 when the last restore test met its budgets and passed every check, else 0.
+#[must_use]
+pub fn restore_validation_passed() -> Gauge<u64> {
+    meter()
+        .u64_gauge("restore_validation_passed")
+        .with_description("1 when the last restore test passed its validation, else 0")
+        .build()
+}
+
 /// The `sereno` meter, which every Sereno instrument belongs to.
 #[must_use]
 pub fn meter() -> Meter {
@@ -135,6 +163,14 @@ pub fn meter() -> Meter {
 fn seconds(name: &'static str, description: &'static str) -> Histogram<f64> {
     meter()
         .f64_histogram(name)
+        .with_unit(SECONDS)
+        .with_description(description)
+        .build()
+}
+
+fn seconds_gauge(name: &'static str, description: &'static str) -> Gauge<f64> {
+    meter()
+        .f64_gauge(name)
         .with_unit(SECONDS)
         .with_description(description)
         .build()

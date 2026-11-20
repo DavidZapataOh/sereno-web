@@ -8,6 +8,11 @@ output "identifier" {
   value       = aws_db_instance.this.identifier
 }
 
+output "subnet_group_name" {
+  description = "DB subnet group, which restored copies join."
+  value       = aws_db_subnet_group.this.name
+}
+
 output "resource_id" {
   description = "Instance resource ID, the <id> in rds-db:connect ARNs."
   value       = aws_db_instance.this.resource_id

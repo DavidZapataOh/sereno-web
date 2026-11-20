@@ -138,6 +138,11 @@ run "prod_replicates_keys_and_runs_detection" {
     )
     error_message = "Prod locks both vaults: 7 to 35 days in the primary, 35 to 40 days for the copies in the recovery region."
   }
+
+  assert {
+    condition     = length(module.restore_testing) == 1
+    error_message = "Prod tests a restore of its database every month."
+  }
 }
 
 run "services_receive_the_env_contract" {
@@ -225,8 +230,8 @@ run "names_follow_stack" {
   }
 
   assert {
-    condition     = length(module.security) == 0 && length(module.temporal) == 0 && length(module.telemetry) == 0 && length(aws_cloudwatch_metric_alarm.db_freeable_memory) == 0
-    error_message = "Staging runs no detection, alarms or Sentry projects, and never owns the persistent namespace."
+    condition     = length(module.security) == 0 && length(module.temporal) == 0 && length(module.telemetry) == 0 && length(aws_cloudwatch_metric_alarm.db_freeable_memory) == 0 && length(module.restore_testing) == 0
+    error_message = "Staging runs no detection, alarms, scheduled restore tests or Sentry projects, and never owns the persistent namespace."
   }
 }
 
@@ -258,7 +263,8 @@ run "disabled_creates_nothing" {
     condition = (
       length(module.kms) + length(module.network) + length(module.database) + length(module.storage) +
       length(module.keystore) + length(module.secrets) + length(module.host) + length(module.dns) +
-      length(module.temporal) + length(module.security) + length(module.telemetry) + length(module.backup) == 0
+      length(module.temporal) + length(module.security) + length(module.telemetry) + length(module.backup) +
+      length(module.restore_testing) == 0
     )
     error_message = "A disabled stack must instantiate no module."
   }
@@ -287,7 +293,7 @@ run "disabled_prod_keeps_only_telemetry_and_preview_origin" {
     condition = (
       length(module.kms) + length(module.network) + length(module.database) + length(module.storage) +
       length(module.keystore) + length(module.secrets) + length(module.host) + length(module.dns) +
-      length(module.temporal) + length(module.security) == 0
+      length(module.temporal) + length(module.security) + length(module.restore_testing) == 0
     )
     error_message = "Disabled prod must create nothing in AWS, Cloudflare or Temporal Cloud."
   }

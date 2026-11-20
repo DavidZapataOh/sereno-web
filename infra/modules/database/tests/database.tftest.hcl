@@ -130,8 +130,8 @@ run "private_only" {
   }
 
   assert {
-    condition     = aws_db_subnet_group.this.subnet_ids == toset(var.subnet_ids) && aws_db_instance.this.db_subnet_group_name == aws_db_subnet_group.this.name
-    error_message = "The database must live in the given private subnets."
+    condition     = aws_db_subnet_group.this.subnet_ids == toset(var.subnet_ids) && aws_db_instance.this.db_subnet_group_name == aws_db_subnet_group.this.name && output.subnet_group_name == aws_db_subnet_group.this.name
+    error_message = "The database must live in the given private subnets, whose group restored copies join."
   }
 }
 

@@ -53,6 +53,10 @@ locals {
     for user in local.db_users :
     "arn:aws:rds-db:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:dbuser:${var.db_resource_id}/${user}"
   ]
+  # Restore tests create instances named awsbackup-restore-test-<random>, whose resource ids nobody knows in advance:
+  # https://docs.aws.amazon.com/aws-backup/latest/devguide/restore-testing-inferred-metadata.html
+  restore_test_db_arn           = "arn:aws:rds:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:db:awsbackup-restore-test-*"
+  restore_validator_db_user_arn = "arn:aws:rds-db:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:dbuser:*/restore_validator"
 
   caddy_backup_statements = [
     {
@@ -92,11 +96,12 @@ locals {
     } : file_path => { mode = "0644", content = content } },
     { for file_path, content in merge(
       {
-        "/usr/local/bin/sereno-deploy"          = file("${local.host_files}/sereno-deploy.sh")
-        "/usr/local/bin/sereno-canary"          = file("${local.host_files}/canary.sh")
-        "/usr/local/bin/sereno-worker-rollout"  = file("${local.deploy_files}/temporal-rollout.sh")
-        "/usr/local/bin/sereno-verify-artifact" = file("${local.deploy_files}/verify-artifact.sh")
-        "/usr/local/bin/otelcol-secrets"        = file("${local.host_files}/otelcol-secrets.sh")
+        "/usr/local/bin/sereno-deploy"            = file("${local.host_files}/sereno-deploy.sh")
+        "/usr/local/bin/sereno-canary"            = file("${local.host_files}/canary.sh")
+        "/usr/local/bin/sereno-worker-rollout"    = file("${local.deploy_files}/temporal-rollout.sh")
+        "/usr/local/bin/sereno-verify-artifact"   = file("${local.deploy_files}/verify-artifact.sh")
+        "/usr/local/bin/sereno-restore-validator" = file("${local.host_files}/sereno-restore-validator.sh")
+        "/usr/local/bin/otelcol-secrets"          = file("${local.host_files}/otelcol-secrets.sh")
       },
       local.staging ? { "/usr/local/bin/sereno-tls-backup" = file("${local.host_files}/sereno-tls-backup.sh") } : {},
     ) : file_path => { mode = "0755", content = content } },
@@ -197,6 +202,27 @@ resource "aws_iam_role_policy" "host" {
           Effect   = "Allow"
           Action   = ["rds-db:connect"]
           Resource = local.db_user_arns
+        },
+        # restore_validator reads only the recovery marker and the migration history of a restored copy.
+        {
+          Sid      = "ConnectToRestoredCopies"
+          Effect   = "Allow"
+          Action   = ["rds-db:connect"]
+          Resource = [local.restore_validator_db_user_arn]
+        },
+        {
+          Sid      = "FindRestoredCopies"
+          Effect   = "Allow"
+          Action   = ["rds:DescribeDBInstances"]
+          Resource = [local.restore_test_db_arn]
+        },
+        # Neither action supports resource-level permissions:
+        # https://docs.aws.amazon.com/service-authorization/latest/reference/list_awsbackup.html
+        {
+          Sid      = "ReportRestoreValidation"
+          Effect   = "Allow"
+          Action   = ["backup:DescribeRestoreJob", "backup:PutRestoreValidationResult"]
+          Resource = ["*"]
         },
         {
           Sid      = "ListDocuments"
