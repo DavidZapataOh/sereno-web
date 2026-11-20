@@ -11,8 +11,8 @@
 #        in us-east-2.
 #     3. Backs up the database and the key store on demand into sereno-staging and copies both points to
 #        sereno-staging-recovery, as the daily rule does.
-#     4. Marks the region lost (region_lost_at). From then on it touches only us-east-2 and Cloudflare (and the
-#        recovery root's state, in the account's bucket; see infra/README.md) and has until region_lost_at plus
+#     4. Marks the region lost (region_lost_at). From then on it touches only us-east-2 and Cloudflare (the
+#        recovery root's state lives in sereno-tfstate-recovery-<account_id>, in us-east-2) and has until region_lost_at plus
 #        the budget: removes the environment's DNS records, restores the key store copy into sereno-keystore,
 #        applies infra/envs/recovery with the database copy, deploys the release from the artifacts replica on
 #        the new host and waits for https://api.staging.sereno.finance/readyz to answer 200 from it (serving_at).
@@ -103,6 +103,7 @@ caller="$(aws1 sts get-caller-identity --query Account --output text)"
 [ "$caller" = "$account_id" ] || die "the credentials reach account $caller, not the staging account $account_id" 2
 export TF_IN_AUTOMATION=true TF_INPUT=false AWS_REGION="$primary"
 state_bucket="sereno-tfstate-$account_id"
+recovery_state_bucket="sereno-tfstate-recovery-$account_id"
 
 # The token travels in a header file, never in argv.
 (
@@ -132,8 +133,8 @@ tf() {
 
 tf_init() {
   {
-    echo "bucket = \"$state_bucket\""
-    echo "region = \"$primary\""
+    echo "bucket = \"$recovery_state_bucket\""
+    echo "region = \"$recovery\""
     if [ "$local_run" = true ]; then
       printf 'assume_role = {\n  role_arn = "%s"\n}\n' "$TF_VAR_assume_role_arn"
     fi

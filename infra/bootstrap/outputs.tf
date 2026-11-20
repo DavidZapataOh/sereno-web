@@ -18,6 +18,11 @@ output "artifacts_replica_bucket_name" {
   value       = try(aws_s3_bucket.this["artifacts-recovery"].bucket, null)
 }
 
+output "recovery_state_bucket_name" {
+  description = "State bucket of infra/envs/recovery, in the recovery region (us-east-2); null in management."
+  value       = try(aws_s3_bucket.this["tfstate-recovery"].bucket, null)
+}
+
 output "temporal_rotator_secret_arn" {
   description = "ARN of the Temporal rotator key secret, for the secrets module; null in management."
   value       = one(aws_secretsmanager_secret.temporal_rotator[*].arn)

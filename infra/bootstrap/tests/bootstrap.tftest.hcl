@@ -665,6 +665,62 @@ run "only_replication_fills_the_replica" {
   }
 }
 
+# The recovery root keeps its state in the recovery region, so a recovery needs nothing from us-east-1.
+run "recovery_state_bucket_in_the_recovery_region" {
+  command = plan
+
+  variables {
+    env = "staging"
+  }
+
+  assert {
+    condition = (
+      aws_s3_bucket.this["tfstate-recovery"].bucket == "sereno-tfstate-recovery-111111111111"
+      && aws_s3_bucket.this["tfstate-recovery"].region == "us-east-2"
+      && !aws_s3_bucket.this["tfstate-recovery"].force_destroy && !aws_s3_bucket.this["tfstate-recovery"].object_lock_enabled
+    )
+    error_message = "The recovery state bucket is sereno-tfstate-recovery-<account_id> in us-east-2, kept like the state bucket, without object lock."
+  }
+
+  assert {
+    condition = (
+      aws_s3_bucket_versioning.this["tfstate-recovery"].versioning_configuration[0].status == "Enabled"
+      && alltrue(flatten([for r in aws_s3_bucket_server_side_encryption_configuration.this["tfstate-recovery"].rule : [for d in r.apply_server_side_encryption_by_default : d.sse_algorithm == "AES256"]]))
+      && aws_s3_bucket_public_access_block.this["tfstate-recovery"].restrict_public_buckets && aws_s3_bucket_public_access_block.this["tfstate-recovery"].block_public_policy
+      && aws_s3_bucket_lifecycle_configuration.this["tfstate-recovery"].rule[0].noncurrent_version_expiration[0].noncurrent_days == 90
+    )
+    error_message = "The recovery state bucket keeps every version of the state for 90 days, encrypted and closed to the public."
+  }
+
+  assert {
+    condition = anytrue([
+      for s in jsondecode(aws_s3_bucket_policy.this["tfstate-recovery"].policy).Statement :
+      s.Effect == "Deny" && s.Principal == "*" && s.Action == "s3:*" && s.Condition == { Bool = { "aws:SecureTransport" = "false" } }
+      && toset(s.Resource) == toset(["arn:aws:s3:::sereno-tfstate-recovery-111111111111", "arn:aws:s3:::sereno-tfstate-recovery-111111111111/*"])
+    ])
+    error_message = "The recovery state bucket refuses every request that is not over TLS."
+  }
+
+  assert {
+    condition = anytrue([
+      for s in jsondecode(aws_s3_bucket_policy.this["tfstate-recovery"].policy).Statement :
+      s.Effect == "Deny" && s.Principal == "*" && s.Action == "s3:*"
+      && toset(s.Resource) == toset(["arn:aws:s3:::sereno-tfstate-recovery-111111111111", "arn:aws:s3:::sereno-tfstate-recovery-111111111111/*"])
+      && toset(try(s.Condition.ArnNotEquals["aws:PrincipalArn"], [])) == toset([
+        "arn:aws:iam::111111111111:role/OrganizationAccountAccessRole",
+        "arn:aws:iam::111111111111:role/github-terraform-plan",
+        "arn:aws:iam::111111111111:role/github-terraform-apply",
+      ])
+    ])
+    error_message = "Only the founder's access role and the two Terraform roles may touch the recovery state."
+  }
+
+  assert {
+    condition     = output.recovery_state_bucket_name == "sereno-tfstate-recovery-111111111111"
+    error_message = "The recovery root's backend reads the bucket's name from the bootstrap outputs."
+  }
+}
+
 run "rotator_secret_is_empty_on_managed_key" {
   command = plan
 

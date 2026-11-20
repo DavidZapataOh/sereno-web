@@ -93,6 +93,9 @@ FAKE
 #!/usr/bin/env bash
 [[ "$1" == -chdir=* ]] && shift
 printf 'terraform %s\n' "$*" >>"$CALLS"
+for arg in "$@"; do
+  [[ "$arg" != -backend-config=* ]] || sed 's/^/backend: /' "${arg#-backend-config=}" >>"$CALLS"
+done
 case "$1 ${2:-} ${3:-}" in
   "output -raw host_instance_id") echo i-0123456789abcdef0 ;;
   "output -raw host_public_ip") echo 203.0.113.20 ;;
@@ -166,6 +169,22 @@ before_loss() { sed '/ region lost at /,$d' "$CALLS"; }
   grep -q "did not reach the replicas" "$CALLS"
   run grep -c ' region lost at ' "$CALLS"
   [ "$output" -eq 0 ]
+}
+
+@test "the recovery state lives in the recovery region" {
+  run drill
+  [ "$status" -eq 0 ]
+  grep -qx 'backend: bucket = "sereno-tfstate-recovery-111111111111"' "$CALLS"
+  grep -qx 'backend: region = "us-east-2"' "$CALLS"
+  run grep -E '^backend: (bucket = "sereno-tfstate-111111111111"|region = "us-east-1")' "$CALLS"
+  [ "$status" -eq 1 ]
+}
+
+@test "teardown destroys with the state in the recovery region" {
+  run --separate-stderr "$script" teardown "$out"
+  [ "$status" -eq 0 ]
+  grep -qx 'backend: bucket = "sereno-tfstate-recovery-111111111111"' "$CALLS"
+  grep -qx 'backend: region = "us-east-2"' "$CALLS"
 }
 
 @test "the serving deadline counts from the moment the region is lost" {

@@ -126,13 +126,15 @@ locals {
   # tfstate: Terraform state of every root in the account. artifacts: releases and, in staging,
   # Caddy's certificates; it lives here so staging sessions never destroy it. artifacts-recovery: its
   # replica in the recovery region, where a recovery host installs releases while us-east-1 is lost
-  # (infra/envs/recovery). A null region is the provider's.
+  # (infra/envs/recovery). tfstate-recovery: that recovery root's state, also in the recovery region, so a
+  # recovery needs nothing from us-east-1. A null region is the provider's.
   recovery_region = "us-east-2"
   buckets = merge(
     { tfstate = { noncurrent_days = 90, region = null } },
     local.member ? {
       artifacts            = { noncurrent_days = 30, region = null }
       "artifacts-recovery" = { noncurrent_days = 30, region = local.recovery_region }
+      "tfstate-recovery"   = { noncurrent_days = 90, region = local.recovery_region }
     } : {},
   )
   bucket_names = { for key, _ in local.buckets : key => "sereno-${key}-${local.account_id}" }
@@ -229,7 +231,7 @@ resource "aws_s3_bucket_policy" "this" {
       }],
       # If this ever locks everyone out, a root session from the management account deletes it:
       # https://docs.aws.amazon.com/IAM/latest/UserGuide/id_root-user-privileged-task.html
-      each.key == "tfstate" ? [{
+      contains(["tfstate", "tfstate-recovery"], each.key) ? [{
         Sid       = "DenyAllButTerraform"
         Effect    = "Deny"
         Principal = "*"

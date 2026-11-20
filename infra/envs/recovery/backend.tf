@@ -12,8 +12,8 @@ terraform {
     }
   }
 
-  # Bucket and region are passed at init: the account's state bucket while its region answers, and a bucket in
-  # the recovery region when it does not (see infra/README.md).
+  # The account's recovery state bucket, in the recovery region, is passed at init:
+  # -backend-config=bucket=sereno-tfstate-recovery-<account_id> -backend-config=region=us-east-2 (infra/README.md).
   backend "s3" {
     key          = "recovery.tfstate"
     encrypt      = true
