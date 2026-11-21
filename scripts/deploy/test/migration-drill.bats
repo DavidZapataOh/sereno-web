@@ -195,7 +195,8 @@ host() {
   export HOST_LOG="$BATS_TEST_TMPDIR/host.log"
   mkdir -p "$hostbin" "$etc" "$work"
   : >"$HOST_LOG"
-  printf 'DATABASE_HOST=sereno-staging.abc.us-east-1.rds.amazonaws.com\nDATABASE_PORT=5432\nDATABASE_NAME=sereno\nAWS_REGION=us-east-1\nOTHER=a b "c"\n' >"$etc/env"
+  # The services' file as the host module writes it: no AWS_REGION, which the host's CLI takes from IMDS.
+  printf 'DATABASE_HOST=sereno-staging.abc.us-east-1.rds.amazonaws.com\nDATABASE_PORT=5432\nDATABASE_NAME=sereno\nOTHER=a b "c"\n' >"$etc/env"
   printf 'SERENO_ENV=%s\nARTIFACTS_BUCKET=sereno-artifacts-111111111111\n' "$env" >"$etc/deploy.env"
   cp "$deploy/migration-drill-host.sh" "$drill_sql"/*.sql "$work/"
   echo "ca" >"$work/rds-ca.pem"
@@ -234,7 +235,7 @@ EOF
 
   [ "$status" -eq 0 ]
   grep -qx 'dnf install -y -q postgresql18 postgresql18-contrib' "$HOST_LOG"
-  grep -qx 'aws rds generate-db-auth-token --hostname sereno-staging.abc.us-east-1.rds.amazonaws.com --port 5432 --username migrator --region us-east-1' "$HOST_LOG"
+  grep -qx 'aws rds generate-db-auth-token --hostname sereno-staging.abc.us-east-1.rds.amazonaws.com --port 5432 --username migrator' "$HOST_LOG"
   line="$(grep '^psql ' "$HOST_LOG")"
   [[ "$line" == "psql -X -q -v ON_ERROR_STOP=1 -f $work/seed.sql | sereno-staging.abc.us-east-1.rds.amazonaws.com 5432 sereno migrator verify-full rds-ca.pem -c lock_timeout=3s -c statement_timeout=10min | "* ]]
   # libpq's password file, private, with ':' and '\' escaped; never in argv.

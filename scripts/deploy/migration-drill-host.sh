@@ -42,12 +42,13 @@ export PGUSER=migrator PGSSLMODE=verify-full PGSSLROOTCERT="$here/rds-ca.pem" PG
 limits='-c lock_timeout=3s -c statement_timeout=10min'
 
 # A fresh token (valid 15 minutes for new connections) in libpq's password file, with ':' and '\' escaped.
+# The CLI signs it for the host's own region, which it reads from the instance metadata like the host's other
+# scripts; the services' environment file has no region.
 # https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.IAMDBAuth.Connecting.AWSCLI.PostgreSQL.html
 # https://www.postgresql.org/docs/18/libpq-pgpass.html
 token() {
   local token
-  token="$(aws rds generate-db-auth-token --hostname "$PGHOST" --port "$PGPORT" --username "$PGUSER" \
-    --region "$(setting env AWS_REGION)")"
+  token="$(aws rds generate-db-auth-token --hostname "$PGHOST" --port "$PGPORT" --username "$PGUSER")"
   (umask 077 && printf '*:*:*:%s:%s\n' "$PGUSER" "$(sed 's/\\/\\\\/g; s/:/\\:/g' <<<"$token")" >"$PGPASSFILE")
 }
 
