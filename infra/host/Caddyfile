@@ -22,11 +22,14 @@
 
 	# The weights come from /etc/caddy/weights.env, which caddy.service loads for every start and reload:
 	# one instance serves (100), the other is idle (0) until a canary moves traffic to it. An instance
-	# gets traffic only while its /readyz answers 200.
+	# gets traffic only while its /readyz answers 200. Only one instance serves at a time, so marking it
+	# down sends every request a 503 until the next check passes: it takes three failed checks in a row
+	# (15 s), not one slow answer (https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#active-health-checks).
 	reverse_proxy 127.0.0.1:8081 127.0.0.1:8082 {
 		lb_policy weighted_round_robin {$W8081} {$W8082}
 		health_uri /readyz
 		health_interval 5s
+		health_fails 3
 	}
 
 	log_append upstream {http.reverse_proxy.upstream.hostport}

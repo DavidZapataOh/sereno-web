@@ -52,7 +52,8 @@ for weights in "100 0" "0 100"; do
     | length == 1
     and .[0].load_balancing.selection_policy == {policy: "weighted_round_robin", weights: $weights}
     and ([.[0].upstreams[].dial] == ["127.0.0.1:8081", "127.0.0.1:8082"])
-    and .[0].health_checks.active.uri == "/readyz"' <<<"$(caddy $weights adapt 2>/dev/null)" >/dev/null
+    and .[0].health_checks.active.uri == "/readyz"
+    and .[0].health_checks.active.fails == 3' <<<"$(caddy $weights adapt 2>/dev/null)" >/dev/null
 done
 adapted="$(caddy 100 0 adapt 2>/dev/null)"
 # The canary finds the idle port in the live config, which has the same shape as adapt's output.
