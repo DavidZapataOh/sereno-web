@@ -8,15 +8,10 @@ on:
       - services/secret-rotation/**
       - docs/adr/**
       - .github/workflows/infra.yml
-      # scripts/deploy/test and scripts/recovery/test run these workflows' jobs; checked on pull requests, they
-      # need no apply.
-      - .github/workflows/deploy-prod.yml
-      - .github/workflows/canary-drill.yml
-      - .github/workflows/migration-drill.yml
+      # scripts/deploy/test and scripts/recovery/test run workflows' jobs and check every workflow's runners;
+      # checked on pull requests, they need no apply.
+      - .github/workflows/**
       - tests/migration-drill/**
-      - .github/workflows/rollback-web.yml
-      - .github/workflows/production-checks.yml
-      - .github/workflows/backup-checks.yml
   push:
     branches: [main]
     paths:
@@ -90,13 +85,8 @@ jobs:
               - infra/host/**
               - infra/modules/host/variables.tf
               - scripts/**
-              - .github/workflows/deploy-prod.yml
-              - .github/workflows/canary-drill.yml
-              - .github/workflows/migration-drill.yml
+              - .github/workflows/**
               - tests/migration-drill/**
-              - .github/workflows/rollback-web.yml
-              - .github/workflows/production-checks.yml
-              - .github/workflows/backup-checks.yml
             adr:
               - .github/workflows/infra.yml
               - docs/adr/**

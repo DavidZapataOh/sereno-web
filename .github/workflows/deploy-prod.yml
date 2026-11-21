@@ -101,8 +101,9 @@ jobs:
     needs: [changes, release-api, release-restore-validator]
     # Also after a failed release, so the pull request hears of it.
     if: ${{ !cancelled() && needs.changes.outputs.api == 'true' }}
-    # Mostly waits on the host: the smallest runner.
-    runs-on: ubuntu-slim
+    # Mostly waits on the host, for longer than the 15 minutes a single-CPU runner (ubuntu-slim) may run a job.
+    # It needs only bash, the AWS CLI, jq, curl and gh, which the Arm runner has.
+    runs-on: ubuntu-24.04-arm
     # Every step's own limit, the rollback's included, fits inside.
     timeout-minutes: 135
     permissions:
@@ -278,7 +279,9 @@ jobs:
   worker:
     needs: [changes, release-worker, api]
     if: ${{ !cancelled() && needs.changes.outputs.worker == 'true' && needs.api.outputs.needs_person != 'true' }}
-    runs-on: ubuntu-slim
+    # The rollout outlasts the 15 minutes a single-CPU runner (ubuntu-slim) may run a job; like the api job it
+    # needs only bash, the AWS CLI, jq, curl and gh.
+    runs-on: ubuntu-24.04-arm
     # Every step's own limit, the rollback's included, fits inside.
     timeout-minutes: 95
     permissions:

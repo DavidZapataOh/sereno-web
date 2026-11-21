@@ -415,6 +415,21 @@ yaml() { ruby -ryaml -e "w = YAML.load_file(ARGV[0]); puts($1)" "${2:-$workflow}
   [ "$(yaml 'w["concurrency"]["group"]')" = deploy-prod ] && [ "$(yaml 'w["concurrency"]["cancel-in-progress"]')" = false ]
 }
 
+@test "workflows: no job on a single-CPU runner may need more than the 15 minutes GitHub gives it" {
+  # https://docs.github.com/en/actions/reference/runners/github-hosted-runners: a job on a single-CPU runner
+  # (ubuntu-slim) is ended at 15 minutes; one without timeout-minutes may run for GitHub's default 360.
+  run ruby -ryaml -e '
+    Dir[File.join(ARGV[0], ".github/workflows/*.yml")].sort.each do |file|
+      (YAML.load_file(file)["jobs"] || {}).each do |name, job|
+        next unless job["runs-on"] == "ubuntu-slim"
+        minutes = job["timeout-minutes"] || 360
+        puts "#{File.basename(file)} #{name}: #{minutes} minutes" if !minutes.is_a?(Integer) || minutes > 15
+      end
+    end' "$root"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ] || { echo "$output"; false; }
+}
+
 @test "drill: staging comes up only once the drill build exists" {
   [ "$(yaml 'Array(w["jobs"]["up"]["needs"]).join(",")' "$root/.github/workflows/canary-drill.yml")" = release ]
 }
