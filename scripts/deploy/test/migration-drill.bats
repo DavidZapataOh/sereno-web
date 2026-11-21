@@ -17,14 +17,16 @@ setup() {
 }
 
 # report [jq expression applied to the passing input] [jq args]: the verdict over the recorded output of a drill
-# that passes (oha-ok.json for both runs, the load's p99 at 1.5 times the baseline's, pgbench-passed.txt, the
-# migrations done inside the load), changed by the expression.
+# that passes (oha-ok.json for both runs, the load's p99 at 1.5 times the baseline's, 200 answers in flight
+# during the migrations between 10 and 29.9 ms, pgbench-passed.txt, the migrations done inside the load), changed
+# by the expression.
 report() {
   local change="${1:-.}"
   shift || true
   jq -n --slurpfile ok "$fixtures/oha-ok.json" --rawfile pgbench "$fixtures/pgbench-passed.txt" '{
       baseline: $ok[0],
       load: ($ok[0] | .latencyPercentiles.p99 *= 1.5),
+      during_migrations: [range(0; 200) | 0.01 + . * 0.0001],
       pgbench: $pgbench,
       migrations: {exit: 0, started: 1795100060, finished: 1795100250},
       times: {started: 1795100000, load_finished: 1795100602, pgbench_finished: 1795100610}
@@ -38,8 +40,10 @@ report() {
 
   [ "$status" -eq 0 ]
   jq -e '.passed == true and .failures == []' <<<"$output"
-  jq -e '.p99_ms == {baseline: 25.454, load: 38.182} and .p99_ratio == 1.5 and .limits == {p99_factor: 2}' <<<"$output"
-  jq -e '.responses == {total: 1002, by_status: {"200": 1002}, errors_5xx: 0, no_answer: 0}' <<<"$output"
+  jq -e '.p99_ms == {baseline: 25.454, load: 38.182, migrations: 29.8} and .p99_ratio == 1.5' <<<"$output"
+  jq -e '.slowest_ms == {baseline: 28.387, load: 28.387, migrations: 29.9}' <<<"$output"
+  jq -e '.limits == {p99_factor: 2, slowest_factor: 2}' <<<"$output"
+  jq -e '.responses == {total: 1002, by_status: {"200": 1002}, errors_5xx: 0, no_answer: 0, during_migrations: 200}' <<<"$output"
   jq -e '.pgbench == {exit: 0, processed: 890944, failed: 0, aborted: 0, tps: 14854.626010}' <<<"$output"
   jq -e '.migrations == {exit: 0, started: 1795100060, finished: 1795100250, seconds: 190}' <<<"$output"
 }
@@ -55,7 +59,45 @@ report() {
 
 @test "verdict: the factor can be given" {
   run report '.load.latencyPercentiles.p99 = .baseline.latencyPercentiles.p99 * 2.5' --argjson p99_factor 3
-  jq -e '.passed == true and .limits == {p99_factor: 3}' <<<"$output"
+  jq -e '.passed == true and .limits == {p99_factor: 3, slowest_factor: 2}' <<<"$output"
+
+  run report '.during_migrations += [0.06]' --argjson slowest_factor 3
+  jq -e '.passed == true and .limits == {p99_factor: 2, slowest_factor: 3}' <<<"$output"
+}
+
+@test "verdict: p99 while the migrations run must stay strictly under twice the baseline, in any order" {
+  run report '.during_migrations = ([range(0; 198) | 0.01] + [.baseline.latencyPercentiles.p99 * 1.99 | ., .] | reverse)'
+  jq -e '.passed == true and .p99_ms.migrations == 50.654' <<<"$output"
+
+  run report '.during_migrations = ([range(0; 198) | 0.01] + [.baseline.latencyPercentiles.p99 * 2 | ., .] | reverse)'
+  jq -e '.passed == false and .p99_ms.migrations == 50.909 and .slowest_ms.migrations == 50.909' <<<"$output"
+  jq -e '.failures == ["p99 while the migrations ran 50.909 ms, not under twice the first minute'"'"'s 25.454 ms"]' <<<"$output"
+}
+
+@test "verdict: one slow answer while the migrations run fails the drill, though the p99 hides it" {
+  run report '.during_migrations += [3]'
+  jq -e '.passed == false and .p99_ms.migrations == 29.8 and .slowest_ms.migrations == 3000' <<<"$output"
+  jq -e '.responses.during_migrations == 201' <<<"$output"
+  jq -e '.failures == ["slowest answer while the migrations ran 3000 ms, not under twice the first minute'"'"'s 28.387 ms"]' <<<"$output"
+
+  run report '.during_migrations += [.baseline.summary.slowest * 2]'
+  jq -e '.passed == false' <<<"$output"
+
+  run report '.during_migrations += [.baseline.summary.slowest * 1.99]'
+  jq -e '.passed == true and .slowest_ms.migrations == 56.491' <<<"$output"
+}
+
+@test "verdict: no latency recorded while the migrations ran fails the drill" {
+  run report '.during_migrations = null'
+  jq -e '.passed == false and .p99_ms.migrations == null and .slowest_ms.migrations == null' <<<"$output"
+  jq -e '.failures == ["no latency was recorded while the migrations ran"]' <<<"$output"
+
+  run report '.during_migrations = []'
+  jq -e '.passed == false and .responses.during_migrations == 0' <<<"$output"
+  jq -e '.failures == ["no request was answered while the migrations ran"]' <<<"$output"
+
+  run report '.baseline.summary.slowest = null'
+  jq -e '.passed == false and (.failures | index("the first minute has no slowest answer") != null)' <<<"$output"
 }
 
 @test "verdict: one 5xx, in the first minute or under load, fails the drill" {
@@ -139,7 +181,8 @@ report() {
 # --- migration-drill-host.sh ---
 
 # A host with fake dnf, aws, psql and pgbench in front of PATH; psql and pgbench log their argv and the libpq
-# environment they get, and fail when $FAIL_ON names the file they are given.
+# environment they get, record the password file's directory in $PGPASS_DIRS, and fail when $FAIL_ON names the
+# file they are given.
 host() {
   local env="${1:-staging}"
   hostbin="$BATS_TEST_TMPDIR/hostbin" etc="$BATS_TEST_TMPDIR/etc" work="$BATS_TEST_TMPDIR/drill"
@@ -165,6 +208,7 @@ EOF
 name="$(basename "$0")"
 [ "$*" != --version ] || { echo "$name (PostgreSQL) 18.7"; exit 0; }
 echo "$name $* | $PGHOST $PGPORT $PGDATABASE $PGUSER $PGSSLMODE $(basename "$PGSSLROOTCERT") ${PGOPTIONS:-} | $(cat "$PGPASSFILE") $(stat -c %a "$PGPASSFILE" 2>/dev/null || stat -f %Lp "$PGPASSFILE")" >>"$HOST_LOG"
+dirname "$PGPASSFILE" >>"$PGPASS_DIRS"
 for arg in "$@"; do
   [ -n "${FAIL_ON:-}" ] && [[ "$arg" == *"$FAIL_ON"* ]] && { echo "ERROR: canceling statement due to lock timeout" >&2; exit 3; }
 done
@@ -173,7 +217,7 @@ exit 0
 EOF
   done
   chmod +x "$hostbin"/*
-  export PATH="$hostbin:$PATH" SERENO_ETC="$etc" PGBENCH_OUTPUT="$BATS_TEST_TMPDIR/pgbench.out"
+  export PATH="$hostbin:$PATH" SERENO_ETC="$etc" PGBENCH_OUTPUT="$BATS_TEST_TMPDIR/pgbench.out" PGPASS_DIRS="$BATS_TEST_TMPDIR/pgpass-dirs"
   sed '$d' "$fixtures/pgbench-passed.txt" >"$PGBENCH_OUTPUT"
 }
 
@@ -253,6 +297,27 @@ EOF
   [[ "$(grep '^psql ' "$HOST_LOG")" == 'psql -X -q -v ON_ERROR_STOP=1 -c DROP SCHEMA IF EXISTS drill CASCADE | '* ]]
 }
 
+@test "host: the token's password file and its directory are gone when each step ends, however it ends" {
+  host
+
+  for step in prepare "pgbench 600" migrate cleanup; do
+    : >"$PGPASS_DIRS"
+    run --separate-stderr "$work/migration-drill-host.sh" $step
+    [ "$status" -eq 0 ]
+    [ "$(sort -u "$PGPASS_DIRS" | grep -c .)" -eq 1 ] || { echo "$step: no single password file directory"; false; }
+    dir="$(cat "$PGPASS_DIRS" | head -1)"
+    [ ! -e "$dir" ] || { echo "$step left $dir behind"; false; }
+    [[ "$dir" != "$work"* ]]
+  done
+
+  export FAIL_ON=0002_concurrent_index
+  : >"$PGPASS_DIRS"
+  run --separate-stderr "$work/migration-drill-host.sh" migrate
+  [ "$status" -eq 1 ]
+  [ ! -e "$(head -1 "$PGPASS_DIRS")" ]
+  [ -z "$(find "$work" -name 'pgpass*')" ]
+}
+
 @test "host: nothing runs outside staging" {
   host prod
 
@@ -276,8 +341,10 @@ EOF
 # --- migration-drill.sh ---
 
 # The staging host: the unpack-and-prepare command, pgbench (answers the recorded output), the migrations and
-# the cleanup, each logged to $COMMANDS by fake-host. A fake oha logs its arguments and prints $OHA_BASELINE for
-# the first minute and $OHA_LOAD for the rest.
+# the cleanup (run for real against $PAYLOAD, with the host's side as true, or false when $CLEANUP_FAILS), each
+# logged to $COMMANDS by fake-host. A fake oha logs its arguments and prints $OHA_BASELINE for the first minute and
+# $OHA_LOAD for the rest; given --db-url, it stores answers as oha does: 100 of 20 ms over a minute from 30 s before
+# it was called, and one of 5 s starting $OHA_SLOW_AT seconds in when that is set.
 drill_host() {
   fake_host staging
   export OHA_BASELINE="$fixtures/oha-ok.json" OHA_LOAD="$BATS_TEST_TMPDIR/load.json" PAYLOAD="$BATS_TEST_TMPDIR/payload"
@@ -288,15 +355,32 @@ case "$1" in
   *"base64 -d"*)
     # The unpacking runs for real, into $PAYLOAD; the last line (prepare) is the host's.
     bash -c "$(sed '$d' <<<"${1//\/run\/sereno-migration-drill/$PAYLOAD}")" || { fake-invocation 1; exit; }
+    cp -Rp "$PAYLOAD" "$PAYLOAD.unpacked"
     [ -n "${PREPARE_FAILS:-}" ] && fake-invocation 1 || fake-invocation 0 ;;
   *" pgbench 600") printf '%s\n' "$(cat "$PGBENCH_FIXTURE")" >"$BATS_TEST_TMPDIR/pgbench.out"; fake-invocation 0 "$BATS_TEST_TMPDIR/pgbench.out" ;;
   *" migrate") [ -n "${MIGRATE_FAILS:-}" ] && fake-invocation 1 || fake-invocation 0 ;;
+  *"migration-drill-host.sh cleanup"*)
+    command="${1//\/run\/sereno-migration-drill\/migration-drill-host.sh cleanup/${CLEANUP_FAILS:+false}${CLEANUP_FAILS:-true}}"
+    code=0
+    bash -c "${command//\/run\/sereno-migration-drill/$PAYLOAD}" || code=$?
+    fake-invocation "$code" ;;
   *) fake-invocation 0 ;;
 esac
 EOF
   cat >"$fakes/oha" <<'EOF'
 #!/usr/bin/env bash
 echo "oha $*" >>"$CALLS"
+db= previous=
+for arg in "$@"; do [ "$previous" = --db-url ] && db="$arg"; previous="$arg"; done
+if [ -n "$db" ]; then
+  run=$(($(date +%s) - 30))
+  sqlite3 "$db" "CREATE TABLE oha (url TEXT NOT NULL, start REAL NOT NULL, start_latency_correction REAL, end REAL NOT NULL,
+      duration REAL NOT NULL, status INTEGER NOT NULL, len_bytes INTEGER NOT NULL, run INTEGER NOT NULL);
+    WITH RECURSIVE r(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM r WHERE i < 99)
+    INSERT INTO oha SELECT 'https://api.staging.sereno.finance/readyz', i * 0.6, NULL, i * 0.6 + 0.02, 0.02, 200, 18, $run FROM r;"
+  [ -z "${OHA_SLOW_AT:-}" ] || sqlite3 "$db" \
+    "INSERT INTO oha VALUES ('https://api.staging.sereno.finance/readyz', $OHA_SLOW_AT, NULL, $OHA_SLOW_AT + 5, 5, 200, 18, $run)"
+fi
 case "$*" in
   *"-z 1m "*) cat "$OHA_BASELINE" ;;
   *) cat "$OHA_LOAD" ;;
@@ -313,6 +397,7 @@ EOF
 
   [ "$status" -eq 0 ]
   jq -e '.passed == true and .p99_ratio == 1.5 and .pgbench.processed == 890944' "$BATS_TEST_TMPDIR/out/report.json"
+  jq -e '.p99_ms.migrations == 20 and .slowest_ms.migrations == 20 and .responses.during_migrations > 0' "$BATS_TEST_TMPDIR/out/report.json"
   [ "$(jq -c . "$BATS_TEST_TMPDIR/out/report.json")" = "$output" ]
   jq -e '.times | (.started <= .load_finished) and (.load_finished <= .pgbench_finished)' "$BATS_TEST_TMPDIR/out/report.json"
   d=/run/sereno-migration-drill
@@ -321,9 +406,36 @@ EOF
   grep -qx "$d/migration-drill-host.sh prepare" "$COMMANDS"
   grep -qx "$d/migration-drill-host.sh pgbench 600" "$COMMANDS"
   grep -qx "$d/migration-drill-host.sh migrate" "$COMMANDS"
-  [ "$(tail -1 "$COMMANDS")" = "$d/migration-drill-host.sh cleanup" ]
+  [ "$(tail -1 "$COMMANDS")" = "$d/migration-drill-host.sh cleanup; code=\$?; rm -rf $d; exit \$code" ]
+  [ ! -e "$PAYLOAD" ]
   grep -qx 'oha -z 1m -q 200 -w --no-tui --output-format json https://api.staging.sereno.finance/readyz' "$CALLS"
-  grep -qx 'oha -z 9m -q 200 -w --no-tui --output-format json https://api.staging.sereno.finance/readyz' "$CALLS"
+  grep -qx "oha -z 9m -q 200 -w --no-tui --output-format json --db-url $BATS_TEST_TMPDIR/out/load.db https://api.staging.sereno.finance/readyz" "$CALLS"
+}
+
+@test "drill script: only answers in flight while the migrations ran count as theirs" {
+  drill_host
+  for before_or_after in 0 500; do
+    export OHA_SLOW_AT=$before_or_after
+    run --separate-stderr "$deploy/migration-drill.sh" run "$BATS_TEST_TMPDIR/out"
+    [ "$status" -eq 0 ] || { echo "the answer at $OHA_SLOW_AT s counted"; false; }
+    jq -e '.slowest_ms.migrations == 20' "$BATS_TEST_TMPDIR/out/report.json"
+  done
+
+  export OHA_SLOW_AT=28
+  run --separate-stderr "$deploy/migration-drill.sh" run "$BATS_TEST_TMPDIR/out"
+  [ "$status" -eq 1 ]
+  jq -e '.passed == false and .slowest_ms.migrations == 5000' "$BATS_TEST_TMPDIR/out/report.json"
+}
+
+@test "drill script: the host's directory goes even when its cleanup fails" {
+  drill_host
+  export CLEANUP_FAILS=1
+
+  run --separate-stderr "$deploy/migration-drill.sh" run "$BATS_TEST_TMPDIR/out"
+
+  [ "$status" -eq 0 ]
+  [ ! -e "$PAYLOAD" ]
+  [[ "$stderr" == *"the drill's schema could not be dropped"* ]]
 }
 
 @test "drill script: the host gets the drill's SQL, its own side and the RDS CA bundle, nothing else" {
@@ -331,12 +443,13 @@ EOF
 
   run --separate-stderr "$deploy/migration-drill.sh" run "$BATS_TEST_TMPDIR/out"
 
-  [ "$(cd "$PAYLOAD" && find . -type f | sort | paste -sd' ' -)" = \
+  unpacked="$PAYLOAD.unpacked"
+  [ "$(cd "$unpacked" && find . -type f | sort | paste -sd' ' -)" = \
     "./0001_add_column.up.sql ./0002_concurrent_index.up.sql ./0003_backfill.up.sql ./drill_write.sql ./migration-drill-host.sh ./rds-ca.pem ./seed.sql" ]
-  cmp "$PAYLOAD/rds-ca.pem" "$root/crates/store/rds-ca.pem"
-  cmp "$PAYLOAD/0003_backfill.up.sql" "$drill_sql/0003_backfill.up.sql"
-  [ -x "$PAYLOAD/migration-drill-host.sh" ]
-  [ "$(stat -c %a "$PAYLOAD" 2>/dev/null || stat -f %Lp "$PAYLOAD")" = 700 ]
+  cmp "$unpacked/rds-ca.pem" "$root/crates/store/rds-ca.pem"
+  cmp "$unpacked/0003_backfill.up.sql" "$drill_sql/0003_backfill.up.sql"
+  [ -x "$unpacked/migration-drill-host.sh" ]
+  [ "$(stat -c %a "$unpacked" 2>/dev/null || stat -f %Lp "$unpacked")" = 700 ]
 }
 
 @test "drill script: aborted pgbench clients fail the drill, and the host is cleaned" {
@@ -347,7 +460,7 @@ EOF
 
   [ "$status" -eq 1 ]
   jq -e '.passed == false and .pgbench.aborted == 8' <<<"$output"
-  [ "$(tail -1 "$COMMANDS")" = "/run/sereno-migration-drill/migration-drill-host.sh cleanup" ]
+  [[ "$(tail -1 "$COMMANDS")" == "/run/sereno-migration-drill/migration-drill-host.sh cleanup;"* ]]
 }
 
 @test "drill script: failed migrations fail the drill" {
@@ -369,7 +482,7 @@ EOF
   [ "$status" -eq 1 ]
   [ "$(grep -c '^oha ' "$CALLS")" -eq 0 ]
   [ "$(grep -c 'pgbench 600\|migrate$' "$COMMANDS")" -eq 0 ]
-  [ "$(tail -1 "$COMMANDS")" = "/run/sereno-migration-drill/migration-drill-host.sh cleanup" ]
+  [[ "$(tail -1 "$COMMANDS")" == "/run/sereno-migration-drill/migration-drill-host.sh cleanup;"* ]]
 }
 
 @test "drill script: bad arguments" {
@@ -527,4 +640,12 @@ yaml() { ruby -ryaml -e "w = YAML.load_file(ARGV[0]); puts($1)" "$workflow"; }
   [ "$(yaml 'w["jobs"]["drill"]["steps"].last["if"]')" = "always()" ]
   [ "$(yaml 'w["jobs"]["drill"]["permissions"].to_a.sort.inspect')" = '[["contents", "read"], ["id-token", "write"]]' ]
   [[ "$(yaml 'w["jobs"]["drill"]["steps"][0]["with"]["sparse-checkout"]')" == *tests/migration-drill* ]]
+}
+
+@test "workflow: the drill outlasts the 15 minutes a single-CPU runner allows, so it runs on Arm with oha for Arm" {
+  [ "$(yaml 'w["jobs"]["drill"]["runs-on"]')" = ubuntu-24.04-arm ]
+  [ "$(yaml 'w["jobs"]["drill"]["timeout-minutes"]')" -gt 15 ]
+  install="$(yaml 'w["jobs"]["drill"]["steps"].find { |s| s["name"] == "Install oha" }["run"]')"
+  [[ "$install" == *"https://github.com/hatoo/oha/releases/download/v1.16.0/oha-linux-arm64"* ]]
+  [[ "$install" == *'99a790eb8c3e0feaca974bd6b32f0f8d4426a0c5b289f39e833e5b2c7529cd39  $RUNNER_TEMP/bin/oha" | sha256sum -c -'* ]]
 }

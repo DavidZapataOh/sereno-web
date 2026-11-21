@@ -12,8 +12,9 @@
 #   cleanup        stops pgbench and drops the drill's schema.
 # Connects as migrator with an IAM token, from the API's database settings in /etc/sereno/env, over TLS that
 # verifies the RDS endpoint against the CA bundle. The token goes into a libpq password file only root can
-# read, never into argv. The drill's objects live in the drill schema only; none of this goes through the
-# application's migrations or their history.
+# read, never into argv, in a private directory that goes with it when the step ends, however it ends. The
+# drill's objects live in the drill schema only; none of this goes through the application's migrations or
+# their history.
 # Exits as the step's command does, 1 when a migration fails and 2 on bad arguments or outside staging.
 # Usage: migration-drill-host.sh prepare | pgbench <seconds> | migrate | cleanup
 set -euo pipefail
@@ -35,7 +36,9 @@ setting() { sed -n "s/^$2=//p" "$etc/$1" | tail -1; }
 
 export PGHOST PGPORT PGDATABASE
 PGHOST="$(setting env DATABASE_HOST)" PGPORT="$(setting env DATABASE_PORT)" PGDATABASE="$(setting env DATABASE_NAME)"
-export PGUSER=migrator PGSSLMODE=verify-full PGSSLROOTCERT="$here/rds-ca.pem" PGPASSFILE="$here/pgpass" PGAPPNAME=migration-drill
+secrets="$(mktemp -d)"
+trap 'rm -rf "$secrets"' EXIT
+export PGUSER=migrator PGSSLMODE=verify-full PGSSLROOTCERT="$here/rds-ca.pem" PGPASSFILE="$secrets/pgpass" PGAPPNAME=migration-drill
 limits='-c lock_timeout=3s -c statement_timeout=10min'
 
 # A fresh token (valid 15 minutes for new connections) in libpq's password file, with ':' and '\' escaped.

@@ -59,8 +59,9 @@ jobs:
 
   drill:
     needs: [release, up]
-    # Waits on the canary while oha sends 50 requests a second: the smallest runner is enough.
-    runs-on: ubuntu-slim
+    # Waits on the canary while oha sends 50 requests a second. The job outlasts the 15 minutes a single-CPU
+    # runner (ubuntu-slim) may run, so it takes the Arm runner.
+    runs-on: ubuntu-24.04-arm
     # The canary's 45 minutes, its rollback and the reads around it.
     timeout-minutes: 60
     permissions:
@@ -84,8 +85,8 @@ jobs:
       - name: Install oha
         run: |
           mkdir -p "$RUNNER_TEMP/bin"
-          curl -sSfL -o "$RUNNER_TEMP/bin/oha" https://github.com/hatoo/oha/releases/download/v1.16.0/oha-linux-amd64
-          echo "620bb9e16fb53eabc9a3fc45f88bdb41fefa3fee5c05e75892011ce320391716  $RUNNER_TEMP/bin/oha" | sha256sum -c -
+          curl -sSfL -o "$RUNNER_TEMP/bin/oha" https://github.com/hatoo/oha/releases/download/v1.16.0/oha-linux-arm64
+          echo "99a790eb8c3e0feaca974bd6b32f0f8d4426a0c5b289f39e833e5b2c7529cd39  $RUNNER_TEMP/bin/oha" | sha256sum -c -
           chmod +x "$RUNNER_TEMP/bin/oha"
           echo "$RUNNER_TEMP/bin" >>"$GITHUB_PATH"
       - name: Drill

@@ -418,3 +418,12 @@ yaml() { ruby -ryaml -e "w = YAML.load_file(ARGV[0]); puts($1)" "${2:-$workflow}
 @test "drill: staging comes up only once the drill build exists" {
   [ "$(yaml 'Array(w["jobs"]["up"]["needs"]).join(",")' "$root/.github/workflows/canary-drill.yml")" = release ]
 }
+
+@test "drill: the canary drill outlasts the 15 minutes a single-CPU runner allows, so it runs on Arm with oha for Arm" {
+  canary="$root/.github/workflows/canary-drill.yml"
+  [ "$(yaml 'w["jobs"]["drill"]["runs-on"]' "$canary")" = ubuntu-24.04-arm ]
+  [ "$(yaml 'w["jobs"]["drill"]["timeout-minutes"]' "$canary")" -gt 15 ]
+  install="$(yaml 'w["jobs"]["drill"]["steps"].find { |s| s["name"] == "Install oha" }["run"]' "$canary")"
+  [[ "$install" == *"https://github.com/hatoo/oha/releases/download/v1.16.0/oha-linux-arm64"* ]]
+  [[ "$install" == *'99a790eb8c3e0feaca974bd6b32f0f8d4426a0c5b289f39e833e5b2c7529cd39  $RUNNER_TEMP/bin/oha" | sha256sum -c -'* ]]
+}

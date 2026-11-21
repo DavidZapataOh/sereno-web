@@ -7,12 +7,13 @@
 #        directory on the staging host, installs psql and pgbench there and seeds drill.drill_load.
 #     2. For 10 minutes: pgbench writes to drill.drill_load from the host with 8 clients, and oha sends 200
 #        requests a second from here to the API's /readyz (which reads the database), the first minute apart
-#        as the baseline.
+#        as the baseline. oha keeps every answer of the rest in <out-dir>/load.db (needs sqlite3).
 #     3. Once the first minute is over, applies the migrations on the host.
-#     4. Judges it: no 5xx, every request answered, p99 under load below twice the first minute's, pgbench
-#        without errors, and the migrations done before the load ends. Writes <out-dir>/report.json, prints it
+#     4. Judges it: no 5xx, every request answered, p99 under load and while the migrations ran below twice the
+#        first minute's, their slowest answer below twice the first minute's slowest, pgbench without errors,
+#        and the migrations done before the load ends. Writes <out-dir>/report.json, prints it
 #        on one line and exits 0 only when the drill passes.
-#     The drill's schema is dropped at the end, whatever happened.
+#     The drill's schema and the host's directory are removed at the end, whatever happened.
 #   migration-drill.sh credits <out-dir>
 #     Adds to <out-dir>/report.json how low the database's CPU credits went during the drill (CloudWatch,
 #     needs cloudwatch:GetMetricStatistics). A db.t4g.micro that runs out of them is data for moving to a
@@ -70,7 +71,8 @@ finish() {
     kill "$pid" 2>/dev/null || true
     wait "$pid" 2>/dev/null || true
   done
-  "$ssm_run" "$host" 300 "$helper cleanup" >&2 || echo "the drill's schema could not be dropped on $host" >&2
+  "$ssm_run" "$host" 300 "$helper cleanup; code=\$?; rm -rf $dir; exit \$code" >&2 ||
+    echo "the drill's schema could not be dropped on $host" >&2
   rm -rf "$work"
 }
 trap finish EXIT
@@ -88,9 +90,10 @@ started="$(date +%s)"
 pgbench=$!
 pids+=("$pgbench")
 
-load() { oha -z "$1" -q 200 -w --no-tui --output-format json "$url" 2>>"$out/oha.err"; }
+load() { oha -z "$1" -q 200 -w --no-tui --output-format json "${@:2}" "$url" 2>>"$out/oha.err"; }
 load 1m >"$out/baseline.json" || true
-load 9m >"$out/load.json" &
+rm -f "$out/load.db"
+load 9m --db-url "$out/load.db" >"$out/load.json" &
 under_load=$!
 pids+=("$under_load")
 
@@ -111,13 +114,23 @@ json() {
   value="$(jq -cs 'if length == 1 and (.[0] | type) == "object" then .[0] else null end' "$1" 2>/dev/null)" || value=null
   echo "${value:-null}"
 }
+# The latency of every answer in flight while the migrations ran, as one JSON array (null without oha's record).
+# oha stores each request's start and end in seconds from its own start, which it records as whole epoch seconds
+# in run, and the window's ends are whole seconds too, so it is widened by a second on each side.
+if [ -s "$out/load.db" ] && sqlite3 -readonly "$out/load.db" "SELECT duration FROM oha
+  WHERE run + \"end\" + 1 > $migrations_started AND run + start < $migrations_finished + 1" >"$work/during-migrations.txt"; then
+  jq -sc . "$work/during-migrations.txt" >"$work/during-migrations.json"
+else
+  echo null >"$work/during-migrations.json"
+fi
 jq -n --argjson baseline "$(json "$out/baseline.json")" --argjson load "$(json "$out/load.json")" \
-  --rawfile pgbench "$out/pgbench.log" \
+  --slurpfile during_migrations "$work/during-migrations.json" --rawfile pgbench "$out/pgbench.log" \
   --argjson migrations "$(jq -n --argjson exit "$migrations_exit" --argjson started "$migrations_started" \
     --argjson finished "$migrations_finished" '{exit: $exit, started: $started, finished: $finished}')" \
   --argjson times "$(jq -n --argjson started "$started" --argjson load "$load_finished" --argjson pgbench "$pgbench_finished" \
     '{started: $started, load_finished: $load, pgbench_finished: $pgbench}')" \
-  '{baseline: $baseline, load: $load, pgbench: (if $pgbench == "" then null else $pgbench end), migrations: $migrations, times: $times}' |
+  '{baseline: $baseline, load: $load, during_migrations: $during_migrations[0],
+    pgbench: (if $pgbench == "" then null else $pgbench end), migrations: $migrations, times: $times}' |
   jq -f "$here/jq/migration-drill.jq" >"$report"
 jq -c . "$report"
 jq -e .passed "$report" >/dev/null
