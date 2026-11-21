@@ -143,7 +143,8 @@ inventory() {
         arn:aws:kms:*)
           state="$(as_account staging aws kms describe-key --region "$region" --key-id "$arn" --output json |
             jq -r .KeyMetadata.KeyState)" || return 2
-          if [ "$state" = PendingDeletion ]; then
+          # A multi-Region primary stays in PendingReplicaDeletion until its replicas are deleted.
+          if [ "$state" = PendingDeletion ] || [ "$state" = PendingReplicaDeletion ]; then
             echo "pending deletion: $arn"
             continue
           fi

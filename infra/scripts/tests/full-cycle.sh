@@ -168,6 +168,15 @@ run inventory
 expect 0 "a key pending deletion is tolerated"
 expect_line '^pending deletion: arn:aws:kms:us-east-1:333333333333:key/11111111-1111-1111-1111-111111111111$' "and listed apart"
 
+# A multi-Region primary waits in PendingReplicaDeletion until its replicas (themselves pending deletion) are gone,
+# and only then starts its own waiting period: it is scheduled all the same.
+reset
+baseline "arn:aws:kms:us-east-1:333333333333:key/mrk-11111111111111111111111111111111=kms"
+echo '{"arn:aws:kms:us-east-1:333333333333:key/mrk-11111111111111111111111111111111": "PendingReplicaDeletion"}' >"$FAKE_KMS"
+run inventory
+expect 0 "a primary key waiting for its replicas' deletion is tolerated"
+expect_line '^pending deletion: arn:aws:kms:us-east-1:333333333333:key/mrk-11111111111111111111111111111111$' "and listed apart"
+
 reset
 baseline "arn:aws:kms:us-east-1:333333333333:key/11111111-1111-1111-1111-111111111111=kms"
 run inventory
