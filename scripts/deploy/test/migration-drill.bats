@@ -42,7 +42,7 @@ report() {
   jq -e '.passed == true and .failures == []' <<<"$output"
   jq -e '.p99_ms == {baseline: 25.454, load: 38.182, migrations: 29.8} and .p99_ratio == 1.5' <<<"$output"
   jq -e '.slowest_ms == {baseline: 28.387, load: 28.387, migrations: 29.9}' <<<"$output"
-  jq -e '.limits == {p99_factor: 2, slowest_factor: 2}' <<<"$output"
+  jq -e '.limits == {p99_factor: 2, slowest_ms_max: 1000}' <<<"$output"
   jq -e '.responses == {total: 1002, by_status: {"200": 1002}, errors_5xx: 0, no_answer: 0, during_migrations: 200}' <<<"$output"
   jq -e '.pgbench == {exit: 0, processed: 890944, failed: 0, aborted: 0, tps: 14854.626010}' <<<"$output"
   jq -e '.migrations == {exit: 0, started: 1795100060, finished: 1795100250, seconds: 190}' <<<"$output"
@@ -57,12 +57,12 @@ report() {
   jq -e '.failures == ["p99 under load 50.909 ms, not under twice the first minute'"'"'s 25.454 ms"]' <<<"$output"
 }
 
-@test "verdict: the factor can be given" {
+@test "verdict: the limits can be given" {
   run report '.load.latencyPercentiles.p99 = .baseline.latencyPercentiles.p99 * 2.5' --argjson p99_factor 3
-  jq -e '.passed == true and .limits == {p99_factor: 3, slowest_factor: 2}' <<<"$output"
+  jq -e '.passed == true and .limits == {p99_factor: 3, slowest_ms_max: 1000}' <<<"$output"
 
-  run report '.during_migrations += [0.06]' --argjson slowest_factor 3
-  jq -e '.passed == true and .limits == {p99_factor: 2, slowest_factor: 3}' <<<"$output"
+  run report '.during_migrations += [1.5]' --argjson slowest_ms_max 2000
+  jq -e '.passed == true and .limits == {p99_factor: 2, slowest_ms_max: 2000}' <<<"$output"
 }
 
 @test "verdict: p99 while the migrations run must stay strictly under twice the baseline, in any order" {
@@ -74,17 +74,22 @@ report() {
   jq -e '.failures == ["p99 while the migrations ran 50.909 ms, not under twice the first minute'"'"'s 25.454 ms"]' <<<"$output"
 }
 
-@test "verdict: one slow answer while the migrations run fails the drill, though the p99 hides it" {
+@test "verdict: an answer blocked for a second while the migrations run fails the drill, though the p99 hides it" {
   run report '.during_migrations += [3]'
   jq -e '.passed == false and .p99_ms.migrations == 29.8 and .slowest_ms.migrations == 3000' <<<"$output"
   jq -e '.responses.during_migrations == 201' <<<"$output"
-  jq -e '.failures == ["slowest answer while the migrations ran 3000 ms, not under twice the first minute'"'"'s 28.387 ms"]' <<<"$output"
+  jq -e '.failures == ["slowest answer while the migrations ran 3000 ms, not under 1000 ms"]' <<<"$output"
 
-  run report '.during_migrations += [.baseline.summary.slowest * 2]'
-  jq -e '.passed == false' <<<"$output"
+  run report '.during_migrations += [1]'
+  jq -e '.passed == false and .slowest_ms.migrations == 1000' <<<"$output"
 
-  run report '.during_migrations += [.baseline.summary.slowest * 1.99]'
-  jq -e '.passed == true and .slowest_ms.migrations == 56.491' <<<"$output"
+  run report '.during_migrations += [0.999]'
+  jq -e '.passed == true and .slowest_ms.migrations == 999' <<<"$output"
+}
+
+@test "verdict: one retransmitted answer while the migrations run, slower than any in the first minute, still passes" {
+  run report '.during_migrations += [0.23]'
+  jq -e '.passed == true and .slowest_ms == {baseline: 28.387, load: 28.387, migrations: 230}' <<<"$output"
 }
 
 @test "verdict: no latency recorded while the migrations ran fails the drill" {
@@ -96,8 +101,9 @@ report() {
   jq -e '.passed == false and .responses.during_migrations == 0' <<<"$output"
   jq -e '.failures == ["no request was answered while the migrations ran"]' <<<"$output"
 
+  # The first minute's slowest is recorded, not judged.
   run report '.baseline.summary.slowest = null'
-  jq -e '.passed == false and (.failures | index("the first minute has no slowest answer") != null)' <<<"$output"
+  jq -e '.passed == true and .slowest_ms.baseline == null' <<<"$output"
 }
 
 @test "verdict: one 5xx, in the first minute or under load, fails the drill" {

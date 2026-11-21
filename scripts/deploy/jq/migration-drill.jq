@@ -5,12 +5,13 @@
 #   pgbench         migration-drill-host.sh's pgbench output, ending in "pgbench exited <status>" (null when missing);
 #   migrations      {exit, started, finished}: how the migrations ended, and when, in epoch seconds;
 #   times           {started, load_finished, pgbench_finished}, in epoch seconds.
-# Optional arguments (--argjson): p99_factor (2), slowest_factor (2).
+# Optional arguments (--argjson): p99_factor (2), slowest_ms_max (1000).
 # The drill passes only when no response was a 5xx and every request got an answer, the p99 under load and the
-# p99 while the migrations ran stay under p99_factor times the first minute's, the slowest answer while they ran
-# stays under slowest_factor times the first minute's slowest, pgbench exited 0 with transactions processed,
-# none failed and no client aborted (pgbench counts an aborted client's transaction as neither), and the
-# migrations succeeded before the load and pgbench ended, so they ran under both.
+# p99 while the migrations ran stay under p99_factor times the first minute's, no answer while they ran took
+# slowest_ms_max or more (an absolute bound: a lone retransmission stays under it, a request blocked on a lock
+# for a second does not; the first minute's slowest is recorded, not judged), pgbench exited 0 with
+# transactions processed, none failed and no client aborted (pgbench counts an aborted client's transaction as
+# neither), and the migrations succeeded before the load and pgbench ended, so they ran under both.
 # Outputs {passed, failures, p99_ms, slowest_ms, p99_ratio, limits, responses, pgbench, migrations, times}.
 
 def ms: if type == "number" then (. * 1000000 | round) / 1000 else null end;
@@ -22,7 +23,7 @@ def p99: if length == 0 then null else sort[length * 0.99 | floor] end;
 def times_word($factor): if $factor == 2 then "twice" else "\($factor) times" end;
 
 ($ARGS.named.p99_factor // 2 | tonumber) as $factor
-| ($ARGS.named.slowest_factor // 2 | tonumber) as $slowest_factor
+| ($ARGS.named.slowest_ms_max // 1000 | tonumber) as $slowest_ms_max
 | . as $in
 | [.baseline, .load | select(type == "object")] as $runs
 | ($runs | map(statuses) | add // [] | group_by(.key) | map({key: .[0].key, value: (map(.value) | add)}) | from_entries) as $by_status
@@ -56,15 +57,14 @@ def times_word($factor): if $factor == 2 then "twice" else "\($factor) times" en
     if $baseline_p99 != null and $load_p99 != null and $load_p99 >= $factor * $baseline_p99
     then "p99 under load \($load_p99 | ms) ms, not under \(times_word($factor)) the first minute's \($baseline_p99 | ms) ms"
     else empty end,
-    if .baseline != null and $baseline_slowest == null then "the first minute has no slowest answer" else empty end,
     if $window == null then "no latency was recorded while the migrations ran"
     elif $window == [] then "no request was answered while the migrations ran"
     else
       (if $baseline_p99 != null and $window_p99 >= $factor * $baseline_p99
        then "p99 while the migrations ran \($window_p99 | ms) ms, not under \(times_word($factor)) the first minute's \($baseline_p99 | ms) ms"
        else empty end),
-      (if $baseline_slowest != null and $window_slowest >= $slowest_factor * $baseline_slowest
-       then "slowest answer while the migrations ran \($window_slowest | ms) ms, not under \(times_word($slowest_factor)) the first minute's \($baseline_slowest | ms) ms"
+      (if ($window_slowest | ms) >= $slowest_ms_max
+       then "slowest answer while the migrations ran \($window_slowest | ms) ms, not under \($slowest_ms_max) ms"
        else empty end)
     end,
     if $pgbench.exit == null then "pgbench gave no exit status"
@@ -87,7 +87,7 @@ def times_word($factor): if $factor == 2 then "twice" else "\($factor) times" en
     p99_ms: {baseline: ($baseline_p99 | ms), load: ($load_p99 | ms), migrations: ($window_p99 | ms)},
     slowest_ms: {baseline: ($baseline_slowest | ms), load: (.load.summary.slowest? // null | ms), migrations: ($window_slowest | ms)},
     p99_ratio: $ratio,
-    limits: {p99_factor: $factor, slowest_factor: $slowest_factor},
+    limits: {p99_factor: $factor, slowest_ms_max: $slowest_ms_max},
     responses: {total: (([$by_status[]] | add // 0) + $no_answer), by_status: $by_status, errors_5xx: $errors_5xx, no_answer: $no_answer,
       during_migrations: ($window | if . == null then null else length end)},
     pgbench: $pgbench,

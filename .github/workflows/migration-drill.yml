@@ -4,8 +4,8 @@ name: migration-drill
 # and for 10 minutes the drill's migrations (tests/migration-drill: a column with a default, a concurrent
 # index, a batched backfill) change a table of a million rows that pgbench keeps writing to, while 200
 # requests a second reach the API. The drill passes only with no 5xx, every request answered, p99 under load
-# and while the migrations ran below twice the first minute's, their slowest answer below twice the first
-# minute's slowest and pgbench without errors (scripts/deploy/migration-drill.sh). How low the database's
+# and while the migrations ran below twice the first minute's, no answer while they ran taking a second or
+# more, and pgbench without errors (scripts/deploy/migration-drill.sh). How low the database's
 # CPU credits went is added to the report, which is kept as the run's artifact. Staging goes down at the end
 # whatever happened, and the run checks it did. Run by hand: no schedule spends Actions minutes or staging
 # hours unasked.

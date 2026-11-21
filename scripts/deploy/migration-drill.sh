@@ -10,7 +10,7 @@
 #        as the baseline. oha keeps every answer of the rest in <out-dir>/load.db (needs sqlite3).
 #     3. Once the first minute is over, applies the migrations on the host.
 #     4. Judges it: no 5xx, every request answered, p99 under load and while the migrations ran below twice the
-#        first minute's, their slowest answer below twice the first minute's slowest, pgbench without errors,
+#        first minute's, no answer while they ran taking a second or more, pgbench without errors,
 #        and the migrations done before the load ends. Writes <out-dir>/report.json, prints it
 #        on one line and exits 0 only when the drill passes.
 #     The drill's schema and the host's directory are removed at the end, whatever happened.
