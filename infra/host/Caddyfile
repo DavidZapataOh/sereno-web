@@ -21,15 +21,15 @@
 	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
 
 	# The weights come from /etc/caddy/weights.env, which caddy.service loads for every start and reload:
-	# one instance serves (100), the other is idle (0) until a canary moves traffic to it. An instance
-	# gets traffic only while its /readyz answers 200. Only one instance serves at a time, so marking it
-	# down sends every request a 503 until the next check passes: it takes three failed checks in a row
-	# (15 s), not one slow answer (https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#active-health-checks).
+	# one instance serves (100), the other is idle (0) until a canary moves traffic to it. The check only asks
+	# whether the process is up. /readyz also asks the database, which both instances share: taking the serving
+	# one out over a slow answer from it would turn every request into a 503. (health_fails cannot soften that:
+	# it counts failures since the last change of state, not failures in a row.) The canary checks /readyz itself.
+	# https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#active-health-checks
 	reverse_proxy 127.0.0.1:8081 127.0.0.1:8082 {
 		lb_policy weighted_round_robin {$W8081} {$W8082}
-		health_uri /readyz
+		health_uri /healthz
 		health_interval 5s
-		health_fails 3
 	}
 
 	log_append upstream {http.reverse_proxy.upstream.hostport}
