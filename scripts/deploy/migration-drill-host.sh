@@ -5,7 +5,9 @@
 #   prepare        installs psql and pgbench (the AL2023 PostgreSQL 18 client; the host is replaced at the
 #                  session's end) and seeds drill.drill_load (seed.sql).
 #   pgbench <s>    writes to drill.drill_load for <s> seconds with 8 clients (drill_write.sql), prints pgbench's
-#                  output and, last, "pgbench exited <status>".
+#                  output and, last, "pgbench exited <status>". It writes 200 transactions a second, one for each
+#                  request the drill sends: without a pace it takes all of a db.t4g.micro (about 990 a second, CPU
+#                  over 95 %, memory swapping) and every answer stalls, with or without migrations.
 #   migrate        applies the drill's migrations in order, with the session limits the application's runner
 #                  sets (lock_timeout 3 s, statement_timeout 10 min). psql sends one statement at a time in
 #                  autocommit, so concurrent index builds and batched DO blocks run as they do there.
@@ -64,7 +66,7 @@ case "$step" in
   pgbench)
     token
     code=0
-    pgbench -n -c 8 -T "$2" -f "$here/drill_write.sql" 2>&1 || code=$?
+    pgbench -n -c 8 -R 200 -T "$2" -f "$here/drill_write.sql" 2>&1 || code=$?
     echo "pgbench exited $code"
     exit "$code"
     ;;

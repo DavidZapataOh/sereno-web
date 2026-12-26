@@ -158,6 +158,13 @@ report() {
   jq -e '.failures == ["pgbench had 3 failed transactions"]' <<<"$output"
 }
 
+@test "verdict: a writer that fell behind its 200 transactions a second fails the drill" {
+  run report '.pgbench |= sub("tps = [0-9.]+"; "tps = 189.9")'
+  jq -e '.passed == false and .failures == ["pgbench wrote 189.9 transactions a second, not at least 190"]' <<<"$output"
+  run report '.pgbench |= sub("tps = [0-9.]+"; "tps = 190.0")'
+  jq -e '.passed == true' <<<"$output"
+}
+
 @test "verdict: pgbench without its summary or its exit status fails the drill" {
   run report '.pgbench |= sub("pgbench exited 0\n"; "")'
   jq -e '.passed == false and .pgbench.exit == null' <<<"$output"
@@ -243,13 +250,13 @@ EOF
   run ! grep -q 'X-Amz-Signature' <(grep -v '^psql ' "$HOST_LOG" | grep -v '^aws ')
 }
 
-@test "host: pgbench writes with 8 clients for the given seconds and reports how it exited" {
+@test "host: pgbench writes 200 transactions a second with 8 clients for the given seconds and reports how it exited" {
   host
 
   run --separate-stderr "$work/migration-drill-host.sh" pgbench 600
 
   [ "$status" -eq 0 ]
-  [[ "$(grep '^pgbench ' "$HOST_LOG")" == "pgbench -n -c 8 -T 600 -f $work/drill_write.sql | sereno-staging.abc.us-east-1.rds.amazonaws.com 5432 sereno migrator verify-full rds-ca.pem  | "* ]]
+  [[ "$(grep '^pgbench ' "$HOST_LOG")" == "pgbench -n -c 8 -R 200 -T 600 -f $work/drill_write.sql | sereno-staging.abc.us-east-1.rds.amazonaws.com 5432 sereno migrator verify-full rds-ca.pem  | "* ]]
   [ "$(tail -1 <<<"$output")" = "pgbench exited 0" ]
   grep -q '^number of failed transactions: 0' <<<"$output"
 }

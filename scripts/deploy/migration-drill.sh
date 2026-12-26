@@ -5,12 +5,12 @@
 #   migration-drill.sh run <out-dir>
 #     1. Unpacks the drill's SQL, the host's side (migration-drill-host.sh) and the RDS CA bundle into a private
 #        directory on the staging host, installs psql and pgbench there and seeds drill.drill_load.
-#     2. For 10 minutes: pgbench writes to drill.drill_load from the host with 8 clients, and oha sends 200
+#     2. For 10 minutes: pgbench writes 200 transactions a second to drill.drill_load from the host, and oha sends 200
 #        requests a second from here to the API's /readyz (which reads the database), the first minute apart
 #        as the baseline. oha keeps every answer of the rest in <out-dir>/load.db (needs sqlite3).
 #     3. Once the first minute is over, applies the migrations on the host.
 #     4. Judges it: no 5xx, every request answered, p99 under load and while the migrations ran below twice the
-#        first minute's, no answer while they ran taking a second or more, pgbench without errors,
+#        first minute's, no answer while they ran taking a second or more, pgbench without errors and on pace,
 #        and the migrations done before the load ends. Writes <out-dir>/report.json, prints it
 #        on one line and exits 0 only when the drill passes.
 #     The drill's schema and the host's directory are removed at the end, whatever happened.
