@@ -4,7 +4,6 @@ use api::{
     AppState, recovery_marker,
     user_hash_key::{self, SharedUserHasher},
 };
-use sqlx::postgres::PgPoolOptions;
 use telemetry::{TelemetryConfig, TelemetryGuard};
 use tokio::{net::TcpListener, signal};
 
@@ -51,7 +50,7 @@ async fn migrate() -> ExitCode {
 async fn serve() -> ExitCode {
     // Declared first so it is dropped last, after the server has drained.
     let _telemetry = start_telemetry();
-    let pool = match store::pool_from_env(PgPoolOptions::new().max_connections(DB_CONNECTIONS)) {
+    let pool = match store::pool_from_env(DB_CONNECTIONS) {
         Ok(pool) => pool,
         Err(error) => {
             eprintln!("database: {error}");

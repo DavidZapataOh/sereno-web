@@ -14,7 +14,10 @@ use sqlx::{
     ConnectOptions as _, PgPool,
     postgres::{PgConnectOptions, PgPoolOptions, PgSslMode},
 };
-use tokio::time::{sleep, timeout};
+use tokio::{
+    task::JoinSet,
+    time::{sleep, timeout},
+};
 
 /// Amazon RDS root CAs (RSA2048, RSA4096, ECC384) of the launch region
 /// (us-east-1) and the recovery region (us-east-2). sqlx adds them to the
@@ -132,25 +135,69 @@ impl Target {
     }
 }
 
-/// A pool for the database the environment names, which connects on first
-/// use, so a service starts (and answers `/healthz`) while the database is
-/// unreachable. On RDS it signs an IAM token now and every 10 minutes in a
-/// background task, retrying from 5 s up to every minute on failure; until
-/// a token is signed, connections fail. Call it inside a Tokio runtime.
+/// A pool of `connections` to the database the environment names, opened in
+/// the background, so a service starts (and answers `/healthz`) while the
+/// database is unreachable, and requests find connections already open: on
+/// RDS a sign-in takes about a second. There it also signs an IAM token now
+/// and every 10 minutes, retrying from 5 s up to every minute on failure;
+/// until a token is signed, connections fail. Call it inside a Tokio runtime.
 ///
 /// # Errors
 ///
 /// Returns an error when the environment names no database or names it badly.
-pub fn pool_from_env(options: PgPoolOptions) -> Result<PgPool, ConfigError> {
-    match Target::from_lookup(|name| std::env::var(name).ok())? {
-        Target::Url(url) => Ok(options
-            .connect_lazy_with(crate::connect_options(&url).map_err(ConfigError::InvalidUrl)?)),
+pub fn pool_from_env(connections: u32) -> Result<PgPool, ConfigError> {
+    open(
+        Target::from_lookup(|name| std::env::var(name).ok())?,
+        connections,
+    )
+}
+
+fn open(target: Target, connections: u32) -> Result<PgPool, ConfigError> {
+    let options = fixed_size(connections);
+    match target {
+        Target::Url(url) => {
+            let pool = options
+                .connect_lazy_with(crate::connect_options(&url).map_err(ConfigError::InvalidUrl)?);
+            let filling = pool.clone();
+            tokio::spawn(async move { fill(&filling, connections).await });
+            Ok(pool)
+        }
         Target::Rds(rds) => {
             let base = rds.connect_options();
             let pool = options.connect_lazy_with(base.clone());
-            tokio::spawn(keep_token_fresh(pool.clone(), base, rds));
+            tokio::spawn(keep_token_fresh(pool.clone(), base, rds, connections));
             Ok(pool)
         }
+    }
+}
+
+/// Never closes a healthy connection: ones opened together would expire
+/// together, and requests would wait while the pool reopened them all.
+fn fixed_size(connections: u32) -> PgPoolOptions {
+    PgPoolOptions::new()
+        .max_connections(connections)
+        .idle_timeout(None)
+        .max_lifetime(None)
+}
+
+/// Opens connections until the pool holds `connections`, starting over every
+/// 5 s while the database refuses them. sqlx otherwise opens one only when a
+/// caller finds none idle, and drops it half-open if that caller gives up.
+async fn fill(pool: &PgPool, connections: u32) {
+    while !pool.is_closed() {
+        let mut opening = JoinSet::new();
+        for _ in 0..connections {
+            let pool = pool.clone();
+            // Dropping the connection returns it to the pool at once.
+            opening.spawn(async move { pool.acquire().await.is_ok() });
+        }
+        let opened = opening.join_all().await;
+        if pool.size() >= connections {
+            return;
+        }
+        let failed = opened.iter().filter(|opened| !**opened).count();
+        tracing::warn!(failed, "the database pool is not full yet");
+        sleep(FIRST_RETRY).await;
     }
 }
 
@@ -207,9 +254,9 @@ impl Signer {
     }
 }
 
-async fn keep_token_fresh(pool: PgPool, base: PgConnectOptions, rds: Rds) {
+async fn keep_token_fresh(pool: PgPool, base: PgConnectOptions, rds: Rds, connections: u32) {
     let signer = Arc::new(Signer::new(&rds).await);
-    renew(&pool, &base, || {
+    renew(&pool, &base, connections, || {
         let signer = Arc::clone(&signer);
         async move { signer.sign().await }
     })
@@ -218,14 +265,15 @@ async fn keep_token_fresh(pool: PgPool, base: PgConnectOptions, rds: Rds) {
 
 /// The schedule of [`keep_token_fresh`], apart from AWS: every signed token
 /// becomes the password of the pool's next connections, until the pool is
-/// closed. Open connections stay open; a token is checked only when a
-/// connection is made.
-async fn renew<F, T>(pool: &PgPool, base: &PgConnectOptions, mut token: T)
+/// closed, and the first one fills the pool. Open connections stay open; a
+/// token is checked only when a connection is made.
+async fn renew<F, T>(pool: &PgPool, base: &PgConnectOptions, connections: u32, mut token: T)
 where
     T: FnMut() -> F,
     F: Future<Output = Result<String, BoxError>>,
 {
     let mut retry = FIRST_RETRY;
+    let mut filling = false;
     while !pool.is_closed() {
         let signed = timeout(SIGN_TIMEOUT, token())
             .await
@@ -233,6 +281,11 @@ where
         let wait = match signed {
             Ok(token) => {
                 pool.set_connect_options(base.clone().password(&token));
+                if !filling {
+                    filling = true;
+                    let pool = pool.clone();
+                    tokio::spawn(async move { fill(&pool, connections).await });
+                }
                 retry = FIRST_RETRY;
                 RENEW_INTERVAL
             }
@@ -261,7 +314,7 @@ mod tests {
         let base = (*pool.connect_options()).clone();
         let start = tokio::time::Instant::now();
         let calls = Mutex::new(Vec::new());
-        let schedule = renew(&pool, &base, || {
+        let schedule = renew(&pool, &base, 0, || {
             let attempt = {
                 let mut calls = calls.lock().expect("unpoisoned");
                 calls.push(start.elapsed().as_secs());
@@ -293,7 +346,7 @@ mod tests {
         );
         let base = (*pool.connect_options()).clone();
         let mut signed = 0;
-        let schedule = renew(&pool, &base, || {
+        let schedule = renew(&pool, &base, 0, || {
             signed += 1;
             async { Ok("token".to_owned()) }
         });
@@ -314,26 +367,76 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_renewed_token_signs_in_the_next_connections() {
+    async fn the_first_token_signs_in_and_fills_the_pool() {
         let (_container, migrated) = crate::testing::database(1).await;
         let base = (*migrated.connect_options()).clone().password("expired");
-        let pool = PgPoolOptions::new()
-            .max_connections(1)
+        let pool = fixed_size(2)
             .acquire_timeout(Duration::from_secs(5))
             .connect_lazy_with(base.clone());
-        let select = || sqlx::query("SELECT 1").execute(&pool);
-        assert!(select().await.is_err(), "the stale password signs in");
+        assert!(pool.acquire().await.is_err(), "the stale password signs in");
 
-        let renewal = renew(&pool, &base, || async { Ok("sereno".to_owned()) });
+        let renewal = renew(&pool, &base, 2, || async { Ok("sereno".to_owned()) });
         tokio::select! {
             () = renewal => unreachable!("renewal runs while the pool is open"),
-            result = async {
-                // The first token is set before the first sleep.
-                tokio::task::yield_now().await;
-                select().await
-            } => {
-                result.expect("the renewed token signs in");
-            }
+            filled = timeout(Duration::from_secs(20), async {
+                while pool.num_idle() < 2 {
+                    sleep(Duration::from_millis(20)).await;
+                }
+            }) => filled.expect("the signed-in pool fills without a query"),
         }
+    }
+
+    async fn backends(admin: &PgPool, application: &str) -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM pg_stat_activity WHERE application_name = $1")
+            .bind(application)
+            .fetch_one(admin)
+            .await
+            .expect("count backends")
+    }
+
+    #[tokio::test]
+    async fn a_new_pool_opens_every_connection_before_any_query() {
+        let (container, admin) = crate::testing::database(1).await;
+        let url = format!(
+            "postgres://sereno:sereno@{}:{}/sereno?application_name=filled",
+            container.get_host().await.expect("host"),
+            container.get_host_port_ipv4(5432).await.expect("port"),
+        );
+        let pool = open(Target::Url(url), 4).expect("valid url");
+        timeout(Duration::from_secs(20), async {
+            while backends(&admin, "filled").await < 4 {
+                sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .expect("four connections open without a query");
+        assert_eq!(pool.size(), 4);
+    }
+
+    #[tokio::test]
+    async fn filling_starts_over_until_the_database_accepts_connections() {
+        let (_container, migrated) = crate::testing::database(1).await;
+        let good = (*migrated.connect_options()).clone();
+        let pool = fixed_size(3).connect_lazy_with(good.clone().password("expired"));
+        let fix = async {
+            sleep(Duration::from_secs(1)).await;
+            assert_eq!(pool.size(), 0);
+            pool.set_connect_options(good);
+        };
+        let filled = timeout(Duration::from_secs(20), async {
+            tokio::join!(fill(&pool, 3), fix);
+        });
+        filled.await.expect("the pool fills");
+        assert_eq!(pool.size(), 3);
+    }
+
+    /// Connections opened together would expire together, and the pool would
+    /// reopen them all inside requests.
+    #[test]
+    fn a_fixed_pool_never_retires_its_connections() {
+        let options = fixed_size(3);
+        assert_eq!(options.get_max_connections(), 3);
+        assert_eq!(options.get_idle_timeout(), None);
+        assert_eq!(options.get_max_lifetime(), None);
     }
 }

@@ -78,11 +78,21 @@ impl LogLimiter {
     }
 }
 
+/// Takes the connection in a task of its own: a probe that gives up on one
+/// still being opened leaves it to the pool. Dropped half-open instead, under
+/// traffic, every one is abandoned and the pool never fills.
+async fn select_one(pool: PgPool) -> Result<(), sqlx::Error> {
+    let mut connection = tokio::spawn(async move { pool.acquire().await })
+        .await
+        .map_err(|_| sqlx::Error::WorkerCrashed)??;
+    sqlx::query("SELECT 1").execute(&mut *connection).await?;
+    Ok(())
+}
+
 /// `200` when every dependency answers, `503` otherwise; the body names each.
 pub async fn readyz(State(readiness): State<Readiness>) -> (StatusCode, Json<ReadinessReport>) {
-    let failure = match timeout(DB_TIMEOUT, sqlx::query("SELECT 1").execute(&readiness.pool)).await
-    {
-        Ok(Ok(_)) => None,
+    let failure = match timeout(DB_TIMEOUT, select_one(readiness.pool.clone())).await {
+        Ok(Ok(())) => None,
         Ok(Err(error)) => Some(failure_kind(&error)),
         Err(_) => Some("timeout"),
     };

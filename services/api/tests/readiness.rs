@@ -89,6 +89,41 @@ async fn readyz_503_within_a_second_when_db_hangs() {
     );
 }
 
+/// A database whose connections take longer to open than the probe waits, as
+/// on RDS under load. The probe gives up; the connection it started must not,
+/// or a pool short of connections under traffic never fills.
+#[tokio::test]
+async fn a_probe_that_gives_up_leaves_its_connection_to_the_pool() {
+    let (_container, migrated) = store::testing::database(1).await;
+    let options = (*migrated.connect_options()).clone();
+    let upstream = (options.get_host().to_owned(), options.get_port());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
+    let port = listener.local_addr().expect("address").port();
+    let proxy = tokio::spawn(async move {
+        while let Ok((mut client, _)) = listener.accept().await {
+            let upstream = upstream.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(1500)).await;
+                let mut server = tokio::net::TcpStream::connect(upstream)
+                    .await
+                    .expect("reach postgres");
+                let _ = tokio::io::copy_bidirectional(&mut client, &mut server).await;
+            });
+        }
+    });
+    let pool = PgPoolOptions::new()
+        .max_connections(1)
+        .connect_lazy_with(options.host("127.0.0.1").port(port));
+
+    let first = get(pool.clone(), "/readyz").await;
+    assert_eq!(first.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let second = get(pool, "/readyz").await;
+    proxy.abort();
+    assert_eq!(second.status(), StatusCode::OK);
+}
+
 /// Without a database to point at there is nothing to be ready for: the API
 /// names the missing setting and exits.
 #[test]
