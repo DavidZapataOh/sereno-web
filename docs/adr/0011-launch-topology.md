@@ -7,7 +7,7 @@ date: 2026-11-17
 
 ## Context and Problem Statement
 
-ADRs 0002 to 0010 choose the pieces: a Nitro Enclaves host, RDS for PostgreSQL, Temporal Cloud, S3, KMS, Vercel, Grafana and Sentry, the WhatsApp Cloud API. This decision fixes how they are laid out in AWS at launch: how many servers and zones, what the network exposes, how TLS, DNS and administrative access work, and which environments exist. The launch has few or no paying users, so the topology must keep the non-negotiable protections (per-user encryption, key release bound to the enclave measurement, row-level security, encryption at rest, PITR, TLS everywhere) at the lowest fixed cost, and say exactly when each saving stops being acceptable. The region is us-east-1 (launch region, pending ADR 0001).
+ADRs 0002 to 0010 choose the pieces: a Nitro Enclaves host, RDS for PostgreSQL, Temporal Cloud, S3, KMS, Vercel, Grafana and Sentry, the WhatsApp Cloud API. This decision fixes how they are laid out in AWS at launch: how many servers and zones, what the network exposes, how TLS, DNS and administrative access work, and which environments exist. The launch has few or no paying users, so the topology must keep the non-negotiable protections (per-user encryption, key release bound to the enclave measurement, row-level security, encryption at rest, PITR, TLS everywhere) at the lowest fixed cost, and say exactly when each saving stops being acceptable. The region is us-east-1 (ADR 0001).
 
 ## Considered Options
 
@@ -17,7 +17,7 @@ ADRs 0002 to 0010 choose the pieces: a Nitro Enclaves host, RDS for PostgreSQL, 
 
 ## Decision Outcome
 
-Chosen option: the launch topology, because it keeps every non-negotiable protection and costs USD 127.91 a month with no users, against USD 1,124.20 for the enterprise topology, and its limits are written down with the user counts and dates at which each one is lifted.
+Chosen option: the launch topology, because it keeps every non-negotiable protection and costs USD 141.43 a month with no users, against USD 1,124.20 for the enterprise topology, and its limits are written down with the user counts and dates at which each one is lifted.
 
 Compute and network:
 
@@ -61,30 +61,30 @@ The smoke tests of ADRs 0002, 0003 and 0005 ran on this shape in the `staging` a
 
 ## Cost
 
-Whole infrastructure bill per scenario, USD per month (cost model of 2026-11-17, us-east-1, on-demand list prices). The launch column includes staging on demand, Vercel, Temporal Cloud, Grafana, Sentry and DNS; WhatsApp and AI providers are not included.
+Whole infrastructure bill per scenario, USD per month (us-east-1, on-demand list prices; the launch column comes from the cost model run on 2026-12-26, the enterprise column from the one of 2026-11-17). The launch column includes staging on demand, Vercel, Temporal Cloud, Grafana, Sentry and DNS; WhatsApp and AI providers are not included.
 
 | Users | Launch topology (chosen) | Enterprise topology | ECS on EC2   |
 | ----- | -----------------------: | ------------------: | ------------ |
-| 0     |                   127.91 |            1,124.20 | not modelled |
-| 1,000 |                   170.13 |            1,182.86 | not modelled |
-| 5,000 |                   492.58 |            1,417.56 | not modelled |
+| 0     |                   141.43 |            1,124.20 | not modelled |
+| 1,000 |                   183.65 |            1,182.86 | not modelled |
+| 5,000 |                   494.42 |            1,417.56 | not modelled |
 
 Upgrades priced by the cost model, added to the launch column:
 
 | Upgrade                                                       | 100 users | 1,000 users | 5,000 users |
 | ------------------------------------------------------------- | --------: | ----------: | ----------: |
-| Second zone (Multi-AZ database, second server, load balancer) |    107.13 |      108.03 |      264.97 |
+| Second zone (Multi-AZ database, second server, load balancer) |    119.54 |      120.44 |      264.97 |
 | Private network (NAT gateway, interface endpoints)            |     80.35 |       80.75 |       82.55 |
-| Staging always on, instead of 40 hours a month                |     75.99 |       75.99 |       75.99 |
+| Staging always on, instead of 40 hours a month                |     87.03 |       87.03 |       87.03 |
 
 ## Upgrade Triggers
 
-- Add a second zone at 540 paying users or before 2027-07-01 (start of the income-tax filing season), whichever comes first. At 540 users it costs USD 107.18 a month, 2 % of revenue at USD 10 per user.
-- Add the private network (NAT, interface endpoints, Temporal PrivateLink, a load balancer with WAF) at about 950 paying users, together with the second zone, which brings the load balancer: both together cost USD 188.52 a month at that point.
+- Add a second zone at 600 paying users or before 2027-07-01 (start of the income-tax filing season), whichever comes first. At 600 users it costs USD 119.59 a month, 2 % of revenue at USD 10 per user.
+- Add the private network (NAT, interface endpoints, Temporal PrivateLink, a load balancer with WAF) at about 1,010 paying users, together with the second zone, which brings the load balancer: both together cost USD 201.19 a month at that point.
 - Move the server to `m7g.xlarge` at 4,172 users.
 - Add a second server at 8,343 users.
-- The cost model would afford the private network alone at 410 users (USD 80.48 a month, 2 % of revenue), but private subnets need the load balancer that comes with the second-zone layout, so it is bought with the second zone at about 950 users, not alone.
-- Never keep staging always on: it would add USD 75.99 a month for an environment used 40 hours.
+- The cost model would afford the private network alone at 410 users (USD 80.48 a month, 2 % of revenue), but private subnets need the load balancer that comes with the second-zone layout, so it is bought with the second zone at about 1,010 users, not alone.
+- Never keep staging always on: it would add USD 87.03 a month for an environment used 40 hours.
 
 ## More Information
 

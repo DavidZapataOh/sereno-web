@@ -47,7 +47,7 @@ variable "engine_version" {
 variable "instance_class" {
   description = "Instance class."
   type        = string
-  default     = "db.t4g.micro"
+  default     = "db.t4g.small"
 }
 
 variable "allocated_storage" {

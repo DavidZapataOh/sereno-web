@@ -44,7 +44,7 @@ The smoke test of ADR 0002 created the `enclave` key with rotation enabled and v
 - Good, because the multi-Region replicas keep the cross-region backups decryptable without exporting key material.
 - Good, because the API and the workers hold no database password: they use IAM authentication tokens, which live 15 minutes.
 - Good, because the Temporal rotation function holds a Namespace Admin key, not the Temporal account admin key, so a compromise of an AWS account does not yield Temporal account admin.
-- Bad, because IAM database authentication needs between 300 and 1,000 MiB of extra memory on the database instance, according to AWS. A `db.t4g.micro` has 1 GiB, so memory on the database is watched from the first day; the smoke test of ADR 0003 connected with IAM on that class but did not measure the memory.
+- Bad, because IAM database authentication needs between 300 and 1,000 MiB of extra memory on the database instance, according to AWS. A `db.t4g.micro` has 1 GiB and ran out of it in the drill of ADR 0003, so the launch class is `db.t4g.small`, with 2 GiB, and memory on the database is watched from the first day.
 - Bad, because the key administrator role can still change a key policy, including the `enclave` key's. ADR 0002 records that residual trust point; the product does not claim that operators cannot see user data.
 - Bad, because secrets use an AWS managed key, whose policy Sereno cannot change, and log encryption is managed by CloudWatch Logs without a KMS key, so neither has a key policy or KMS audit trail of Sereno's own.
 - Bad, because every service on the launch server can read every secret the instance role allows; a compromise of one service exposes the secrets of all of them.

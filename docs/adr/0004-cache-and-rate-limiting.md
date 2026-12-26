@@ -31,7 +31,7 @@ This decision was not load-tested. The atomic counter statement and the `LISTEN/
 - Good, because there is no extra service, network path, credential or bill line. ElastiCache Serverless would add USD 6.13 a month at 0 users.
 - Good, because this state gets the same encryption, row-level security, backups and audit trail as the rest of the database.
 - Good, because a single atomic statement per check is simpler to reason about than a script that runs inside a cache.
-- Bad, because every rate-limit check and cost-guard reservation is a write to PostgreSQL. On a `db.t4g.micro` those writes spend the same CPU credits as the product's queries.
+- Bad, because every rate-limit check and cost-guard reservation is a write to PostgreSQL. On a `db.t4g.small` those writes spend the same CPU credits as the product's queries.
 - Bad, because a process-memory cache is only valid while there is one process per service. A second API server needs `LISTEN` in every process, or a shared cache.
 - Bad, because `NOTIFY` is not durable: a process that is disconnected when a notification is sent misses it, so each process must drop its whole cache when it reconnects.
 

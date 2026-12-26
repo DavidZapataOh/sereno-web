@@ -76,7 +76,7 @@ resource "aws_cloudwatch_log_group" "this" {
 }
 
 resource "aws_db_instance" "this" {
-  #checkov:skip=CKV_AWS_157:Single-AZ at launch; Multi-AZ at 540 paying users or before 2027-07-01 (ADR 0003)
+  #checkov:skip=CKV_AWS_157:Single-AZ at launch; Multi-AZ at 600 paying users or before 2027-07-01 (ADR 0003)
   #checkov:skip=CKV_AWS_118:Enhanced Monitoring bills CloudWatch Logs ingestion; Performance Insights covers it
   identifier     = local.identifier
   engine         = "postgres"

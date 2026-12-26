@@ -42,8 +42,8 @@ run "launch_shape_single_az" {
   }
 
   assert {
-    condition     = aws_db_instance.this.instance_class == "db.t4g.micro" && !aws_db_instance.this.multi_az && aws_db_instance.this.availability_zone == var.az
-    error_message = "The launch shape is a single-AZ db.t4g.micro in the host's zone."
+    condition     = aws_db_instance.this.instance_class == "db.t4g.small" && !aws_db_instance.this.multi_az && aws_db_instance.this.availability_zone == var.az
+    error_message = "The launch shape is a single-AZ db.t4g.small in the host's zone."
   }
 
   assert {

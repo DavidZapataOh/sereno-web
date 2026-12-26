@@ -304,7 +304,7 @@ resource "vercel_project_environment_variable" "sentry_dsn" {
   comment    = "Sentry project the ${each.key} deployments report errors to; managed by Terraform"
 }
 
-# IAM database authentication uses 300 to 1,000 MiB on a 1 GiB db.t4g.micro (ADR 0006). Grafana reads no CloudWatch
+# IAM database authentication uses 300 to 1,000 MiB of the 2 GiB of a db.t4g.small (ADR 0006). Grafana reads no CloudWatch
 # metrics, so this alarm is the memory watch. Settings from AWS's recommended FreeableMemory alarm:
 # https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Best_Practice_Recommended_Alarms_AWS_Services.html
 resource "aws_sns_topic" "alerts" {
@@ -330,7 +330,7 @@ resource "aws_cloudwatch_metric_alarm" "db_freeable_memory" {
   count = local.prod_instances
 
   alarm_name          = "sereno-${local.stack}-db-freeable-memory"
-  alarm_description   = "Database freeable memory below 25 % of 1 GiB for 15 minutes"
+  alarm_description   = "Database freeable memory below 25 % of 2 GiB for 15 minutes"
   namespace           = "AWS/RDS"
   metric_name         = "FreeableMemory"
   dimensions          = { DBInstanceIdentifier = module.database[0].identifier }
@@ -339,7 +339,7 @@ resource "aws_cloudwatch_metric_alarm" "db_freeable_memory" {
   evaluation_periods  = 15
   datapoints_to_alarm = 15
   comparison_operator = "LessThanThreshold"
-  threshold           = 268435456
+  threshold           = 536870912
   alarm_actions       = [aws_sns_topic.alerts[0].arn]
   ok_actions          = [aws_sns_topic.alerts[0].arn]
 

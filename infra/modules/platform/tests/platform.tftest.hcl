@@ -137,8 +137,8 @@ run "prod_replicates_keys_and_runs_detection" {
   }
 
   assert {
-    condition     = aws_cloudwatch_metric_alarm.db_freeable_memory[0].metric_name == "FreeableMemory" && aws_cloudwatch_metric_alarm.db_freeable_memory[0].threshold == 268435456
-    error_message = "Prod watches database memory: IAM authentication uses up to 1 GiB on a 1 GiB instance (ADR 0006)."
+    condition     = aws_cloudwatch_metric_alarm.db_freeable_memory[0].metric_name == "FreeableMemory" && aws_cloudwatch_metric_alarm.db_freeable_memory[0].threshold == 536870912
+    error_message = "Prod watches database memory: IAM authentication uses up to 1 GiB on a 2 GiB instance (ADR 0006)."
   }
 
   # Vault Lock in compliance mode cannot be undone three days after the apply.

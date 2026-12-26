@@ -80,7 +80,7 @@ The staging namespace adds USD 1.10 a month at every scenario. PrivateLink and a
 
 ## Upgrade Triggers
 
-- Add Temporal PrivateLink when the private network ships, which the cost model affords together with a second zone at 950 paying users. Before that, confirm with Temporal whether PrivateLink requires a plan other than pay-as-you-go.
+- Add Temporal PrivateLink when the private network ships, which the cost model affords together with a second zone at 1,010 paying users. Before that, confirm with Temporal whether PrivateLink requires a plan other than pay-as-you-go.
 - Re-evaluate a self-hosted Temporal when the Temporal Cloud line exceeds USD 500 a month for 3 consecutive months. The cost model reaches it at about 21,200 users, or 8.5 million actions a month at 400 actions per user plus 50,000 fixed.
 - Move to `temporalio-sdk` 1.2.x once it has been published for 14 days and passes the smoke workflow on the dev server.
 
