@@ -50,11 +50,21 @@ test("rive canvases match production", async ({ page }) => {
   });
   await page.goto("/");
   await page.clock.runFor(1000);
-  release();
-  // The conversation scene only loads once it is about a screen away; it is checked below.
+  // The scenes' code arrives in real time and React reveals them on a timer: step the clock until
+  // their canvases mount. The conversation scene only loads once it is about a screen away; it is
+  // checked below.
+  const canvases = page.locator("canvas");
   await expect
-    .poll(() => canvasesSized(page.locator("canvas")))
-    .toEqual([true, true, true]);
+    .poll(
+      async () => {
+        await page.clock.runFor(16);
+        return canvases.count();
+      },
+      { intervals: [50], timeout: 30_000 },
+    )
+    .toBe(3);
+  release();
+  await expect.poll(() => canvasesSized(canvases)).toEqual([true, true, true]);
 
   await expect
     .poll(
