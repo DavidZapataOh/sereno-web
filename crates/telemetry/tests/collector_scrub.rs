@@ -399,11 +399,10 @@ fn url_cases(traces: &[Value]) -> BTreeMap<usize, serde_json::Map<String, Value>
     spans
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn url_personal_data_never_leaves_the_collector() {
+/// One span per `url_case`, with personal data in the URLs of its name,
+/// attributes or status.
+fn emit_url_cases() {
     const QUERY: &str = "?phone=3001234567#x";
-    let collector = Collector::start("100", "2000").await;
-    let guard = telemetry::init(collector.telemetry_config().await).expect("install telemetry");
     let url_tracer = global::tracer("collector-test");
     url_tracer
         .span_builder(format!("GET /medidor{QUERY}"))
@@ -465,6 +464,13 @@ async fn url_personal_data_never_leaves_the_collector() {
         .start(&url_tracer);
     unready.set_status(Status::error("is ready? no"));
     unready.end();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn url_personal_data_never_leaves_the_collector() {
+    let collector = Collector::start("100", "2000").await;
+    let guard = telemetry::init(collector.telemetry_config().await).expect("install telemetry");
+    emit_url_cases();
     tokio::task::spawn_blocking(move || drop(guard))
         .await
         .expect("flush telemetry");
