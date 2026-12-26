@@ -123,6 +123,11 @@ jobs:
           # The apply role trusts this workflow on main only.
           [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::Staging runs from main only."; exit 1; }
           [[ "${HOURS:-4}" =~ ^[1-8]$ ]] || { echo "::error::hours must be a whole number from 1 to 8."; exit 1; }
+      # The runner image brings both; db-bootstrap.sh needs them once everything is up and billing.
+      - name: Check the tools
+        run: |
+          psql --version
+          session-manager-plugin --version
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -197,14 +202,9 @@ jobs:
             aws ec2 wait instance-running --instance-ids "$id"
           fi
       # The database users and extensions migrations need, before anything migrates. psql runs here, through the
-      # host's port forwarding, so the master password never reaches the host. This runner image has no psql: the
-      # client comes from Ubuntu 24.04's archive (noble-updates), pinned.
+      # host's port forwarding, so the master password never reaches the host.
       - name: Bootstrap the database
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends postgresql-client-16=16.15-0ubuntu0.24.04.1 >/dev/null
-          psql --version
-          infra/scripts/db-bootstrap.sh staging
+        run: infra/scripts/db-bootstrap.sh staging
       # Session secrets are created empty by the apply. Values go to the CLI on stdin, never in argv. The
       # bearer token must equal the Vercel preview's OTEL_EXPORTER_OTLP_HEADERS, so it comes from a
       # repository secret; the user hash key is new each session, since staging's hashes need not outlive it.
