@@ -23,7 +23,7 @@ sqlx = { workspace = true, features = ["postgres"] }
 store = { path = "../../crates/store" }
 telemetry = { path = "../../crates/telemetry", features = ["http"] }
 thiserror.workspace = true
-tokio = { workspace = true, features = ["time"] }
+tokio = { workspace = true, features = ["sync", "time"] }
 tower = { workspace = true, optional = true }
 tracing.workspace = true
 zeroize.workspace = true

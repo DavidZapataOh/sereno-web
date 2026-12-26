@@ -8,7 +8,7 @@ use telemetry::{TelemetryConfig, TelemetryGuard};
 use tokio::{net::TcpListener, signal};
 
 const DEFAULT_PORT: u16 = 8080;
-/// Per process; two run during a deploy, well under a `db.t4g.micro`'s limit.
+/// Per process; two run during a deploy, well under a `db.t4g.small`'s limit.
 const DB_CONNECTIONS: u32 = 10;
 
 /// `api` serves; `api migrate` applies the schema migrations and exits. The

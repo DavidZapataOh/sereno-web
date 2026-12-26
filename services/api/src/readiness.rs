@@ -1,5 +1,6 @@
-//! `GET /readyz`: whether this instance can serve, as Caddy and the synthetic
-//! check see it. `/healthz` only says the process is up.
+//! `GET /readyz`: whether this instance can serve, as the canary and the
+//! synthetic check see it. `/healthz`, which Caddy probes, only says the
+//! process is up.
 
 use std::{
     sync::{Arc, Mutex, PoisonError},
@@ -9,7 +10,7 @@ use std::{
 use axum::{Json, extract::State, http::StatusCode};
 use serde::Serialize;
 use sqlx::PgPool;
-use tokio::time::timeout;
+use tokio::{sync::Semaphore, time::timeout};
 
 /// The longest a probe waits on the database before calling it down.
 const DB_TIMEOUT: Duration = Duration::from_secs(1);
@@ -19,14 +20,18 @@ const LOG_INTERVAL: Duration = Duration::from_secs(30);
 #[derive(Clone, Debug)]
 pub struct Readiness {
     pool: PgPool,
+    /// One permit per pool connection a probe may be waiting for.
+    acquiring: Arc<Semaphore>,
     failures_logged: Arc<LogLimiter>,
 }
 
 impl Readiness {
     #[must_use]
     pub fn new(pool: PgPool) -> Self {
+        let connections = pool.options().get_max_connections() as usize;
         Self {
             pool,
+            acquiring: Arc::new(Semaphore::new(connections)),
             failures_logged: Arc::default(),
         }
     }
@@ -61,8 +66,8 @@ pub(crate) fn failure_kind(error: &sqlx::Error) -> &'static str {
     }
 }
 
-/// Lets one log line through per [`LOG_INTERVAL`]: Caddy probes every 5 s
-/// per instance, and one line says as much as a hundred.
+/// Lets one log line through per [`LOG_INTERVAL`]: anyone can probe, and one
+/// line says as much as a hundred.
 #[derive(Debug, Default)]
 struct LogLimiter(Mutex<Option<Instant>>);
 
@@ -80,18 +85,27 @@ impl LogLimiter {
 
 /// Takes the connection in a task of its own: a probe that gives up on one
 /// still being opened leaves it to the pool. Dropped half-open instead, under
-/// traffic, every one is abandoned and the pool never fills.
-async fn select_one(pool: PgPool) -> Result<(), sqlx::Error> {
-    let mut connection = tokio::spawn(async move { pool.acquire().await })
+/// traffic, every one is abandoned and the pool never fills. The task keeps
+/// its permit, so probes of a hung database do not pile up behind the pool.
+async fn select_one(readiness: Readiness) -> Result<(), sqlx::Error> {
+    let permit = readiness
+        .acquiring
+        .acquire_owned()
         .await
-        .map_err(|_| sqlx::Error::WorkerCrashed)??;
+        .map_err(|_| sqlx::Error::PoolClosed)?;
+    let mut connection = tokio::spawn(async move {
+        let _permit = permit;
+        readiness.pool.acquire().await
+    })
+    .await
+    .map_err(|_| sqlx::Error::WorkerCrashed)??;
     sqlx::query("SELECT 1").execute(&mut *connection).await?;
     Ok(())
 }
 
 /// `200` when every dependency answers, `503` otherwise; the body names each.
 pub async fn readyz(State(readiness): State<Readiness>) -> (StatusCode, Json<ReadinessReport>) {
-    let failure = match timeout(DB_TIMEOUT, select_one(readiness.pool.clone())).await {
+    let failure = match timeout(DB_TIMEOUT, select_one(readiness.clone())).await {
         Ok(Ok(())) => None,
         Ok(Err(error)) => Some(failure_kind(&error)),
         Err(_) => Some("timeout"),
@@ -118,7 +132,36 @@ pub async fn readyz(State(readiness): State<Readiness>) -> (StatusCode, Json<Rea
 mod tests {
     use std::{io, time::Instant};
 
+    use sqlx::postgres::PgPoolOptions;
+    use tokio::{net::TcpListener, runtime::Handle, task::JoinSet};
+
     use super::*;
+
+    #[tokio::test]
+    async fn probes_of_a_hung_database_leave_no_more_tasks_than_connections() {
+        // Accepts connections in its backlog and never answers them.
+        let hung = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let port = hung.local_addr().expect("address").port();
+        let pool = PgPoolOptions::new()
+            .max_connections(3)
+            .connect_lazy(&format!("postgres://sereno@127.0.0.1:{port}/sereno"))
+            .expect("valid url");
+        let readiness = Readiness::new(pool);
+        let before = Handle::current().metrics().num_alive_tasks();
+
+        let mut probes = JoinSet::new();
+        for _ in 0..50 {
+            let readiness = readiness.clone();
+            probes.spawn(async move {
+                timeout(Duration::from_millis(100), select_one(readiness)).await
+            });
+        }
+        let answers = probes.join_all().await;
+
+        assert!(answers.iter().all(Result::is_err), "every probe times out");
+        let left = Handle::current().metrics().num_alive_tasks() - before;
+        assert!(left <= 3, "{left} tasks still wait for a connection");
+    }
 
     #[test]
     fn failures_are_named_by_kind() {
