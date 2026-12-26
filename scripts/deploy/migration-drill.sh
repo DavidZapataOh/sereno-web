@@ -77,7 +77,8 @@ finish() {
 }
 trap finish EXIT
 
-mkdir "$work/payload"
+# tar gives the host's directory this one's mode.
+mkdir -m 700 "$work/payload"
 cp "$here/migration-drill-host.sh" "$root/tests/migration-drill/"*.sql "$root/crates/store/rds-ca.pem" "$work/payload/"
 payload="$(tar -czf - -C "$work/payload" . | base64 | tr -d '\n' | fold -w 76)"
 "$ssm_run" "$host" 900 "rm -rf $dir && mkdir -m 700 $dir && base64 -d <<'PAYLOAD' | tar -xz --no-same-owner -C $dir

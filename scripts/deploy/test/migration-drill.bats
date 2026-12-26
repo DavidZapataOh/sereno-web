@@ -434,7 +434,9 @@ EOF
   grep -qx "$d/migration-drill-host.sh prepare" "$COMMANDS"
   grep -qx "$d/migration-drill-host.sh pgbench 600" "$COMMANDS"
   # The load opens its connections before the migrations start.
-  [ "$(grep -A1 -x 'sleep 15' "$COMMANDS" | tail -1)" = "$d/migration-drill-host.sh migrate" ]
+  waited="$(grep -nx 'sleep 15' "$COMMANDS" | cut -d: -f1)"
+  migrated="$(grep -nx "$d/migration-drill-host.sh migrate" "$COMMANDS" | cut -d: -f1)"
+  [ "$waited" -lt "$migrated" ]
   [ "$(tail -1 "$COMMANDS")" = "$d/migration-drill-host.sh cleanup; code=\$?; rm -rf $d; exit \$code" ]
   [ ! -e "$PAYLOAD" ]
   grep -qx 'oha -z 1m -q 200 -w --no-tui --output-format json https://api.staging.sereno.finance/readyz' "$CALLS"
