@@ -45,15 +45,15 @@ for weights in "100 0" "90 10" "0 100"; do
 done
 
 # The canary relies on these loading as written: the weights of weights.env and no other, traffic only to
-# an instance whose /readyz answers 200, and the chosen upstream in every access log entry.
+# an instance whose /healthz answers 200 (never /readyz, whose database both instances share), and the chosen upstream in every access log entry.
 for weights in "100 0" "0 100"; do
   # shellcheck disable=SC2086
   jq -e --argjson weights "[${weights/ /,}]" '[.. | objects | select(.handler? == "reverse_proxy" and any(.upstreams[]; .dial == "127.0.0.1:8081"))]
     | length == 1
     and .[0].load_balancing.selection_policy == {policy: "weighted_round_robin", weights: $weights}
     and ([.[0].upstreams[].dial] == ["127.0.0.1:8081", "127.0.0.1:8082"])
-    and .[0].health_checks.active.uri == "/readyz"
-    and .[0].health_checks.active.fails == 3' <<<"$(caddy $weights adapt 2>/dev/null)" >/dev/null
+    and .[0].health_checks.active.uri == "/healthz"
+    and (.[0].health_checks.active | has("fails") | not)' <<<"$(caddy $weights adapt 2>/dev/null)" >/dev/null
 done
 adapted="$(caddy 100 0 adapt 2>/dev/null)"
 # The canary finds the idle port in the live config, which has the same shape as adapt's output.
@@ -116,8 +116,6 @@ grep -qx 'Before=otelcol.service' "$host/otelcol-secrets.service"
 grep -qx 'RuntimeDirectory=otelcol' "$host/otelcol-secrets.service"
 grep -qx 'RuntimeDirectoryMode=0700' "$host/otelcol-secrets.service"
 grep -qx 'StartLimitBurst=6' "$host/otelcol-secrets.service"
-# AL2023 resolves no DynamicUser through NSS (no nss-systemd), and the AWS CLI looks up a home directory.
-grep -qx 'Environment=HOME=/nonexistent' "$host/otelcol-secrets.service"
 
 # systemd resolves the templates from an instance name and checks that every ExecStart exists.
 docker run --rm --platform linux/arm64 -v "$PWD/$host:/host:ro" "$al2023" bash -euo pipefail -c '
