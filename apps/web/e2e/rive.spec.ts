@@ -26,6 +26,11 @@ test("rive canvases match production", async ({ page }) => {
   test.setTimeout(240_000);
   // The canvases are transparent, so the hero photo behind them is part of each shot.
   const imageProblems = await matchBaselineImages(page);
+  // The scenes only load on capable devices (src/lib/device-capability.ts), which CI's runners are not.
+  await page.addInitScript(() => {
+    for (const property of ["hardwareConcurrency", "deviceMemory"])
+      Object.defineProperty(navigator, property, { value: 8 });
+  });
   await page.clock.install({ time: START });
   await page.clock.pauseAt(START);
   // The fake performance.now() keeps a few real milliseconds from install, which shifts the
