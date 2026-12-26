@@ -33,12 +33,12 @@ Each cell has at least 1,260 samples. Packet loss was at most 1.1 % (Bogotá, Mo
 
 Not measured, because RIPE Atlas had no stable probe there: Claro and Tigo in Bogotá, and all three operators in Cali and Barranquilla. These 8 of 12 combinations did not count for or against any region.
 
-| Criterion                              | us-east-1        | sa-east-1                               |
-| -------------------------------------- | ---------------- | --------------------------------------- |
-| Worst measured p95 (limit 120 ms)      | 91.2 ms          | 160.7 ms, rejected                      |
-| Services, RDS PostgreSQL 18, Nitro     | All offered      | All offered                             |
-| Legal basis for personal data          | Yes              | Yes, with a written adequacy assessment |
-| Monthly cost at 1,000 users            | USD 171.33       | USD 241.87                              |
+| Criterion                          | us-east-1   | sa-east-1                               |
+| ---------------------------------- | ----------- | --------------------------------------- |
+| Worst measured p95 (limit 120 ms)  | 91.2 ms     | 160.7 ms, rejected                      |
+| Services, RDS PostgreSQL 18, Nitro | All offered | All offered                             |
+| Legal basis for personal data      | Yes         | Yes, with a written adequacy assessment |
+| Monthly cost at 1,000 users        | USD 171.33  | USD 241.87                              |
 
 Google Cloud, Azure and smaller providers were not measured or priced. AWS was kept because the design depends on KMS releasing a key only to a measured enclave image, which was proven there on the smallest server that supports it (ADR 0002), next to managed PostgreSQL 18 (ADR 0003).
 
