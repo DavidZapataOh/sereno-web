@@ -47,4 +47,7 @@ jobs:
       - run: pnpm format:check
       - run: pnpm audit --prod --audit-level high
       - run: pnpm --filter benchmark exec playwright install --with-deps chromium
+      # Ubuntu blocks the user namespaces that the sandbox of a downloaded Chromium needs.
+      # https://chromium.googlesource.com/chromium/src/+/main/docs/security/apparmor-userns-restrictions.md
+      - run: echo 0 | sudo tee /proc/sys/kernel/apparmor_restrict_unprivileged_userns
       - run: pnpm turbo run lint typecheck test build --affected
