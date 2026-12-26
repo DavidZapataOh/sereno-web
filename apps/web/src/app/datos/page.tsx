@@ -58,6 +58,12 @@ export default function PrivacyPage() {
               píxeles de publicidad. Si dejas tu número, guardamos con él de
               dónde llegaste.
             </li>
+            <li>
+              <strong>Los errores de la página</strong>, para arreglarlos: si
+              algo falla, nos llega qué falló, en qué página y desde qué tipo de
+              navegador. Antes de enviarlo tapamos números y correos, y no
+              guardamos tu dirección IP con el error.
+            </li>
           </ul>
 
           <h2>Lo que no hacemos</h2>
@@ -90,9 +96,9 @@ export default function PrivacyPage() {
           <p>
             Tu número, en una base de datos cifrada de un proveedor de nube
             (Neon, en Estados Unidos). La medición de uso de la página, en
-            PostHog (Estados Unidos). Al usar la página y dejar tu número
-            aceptas esa transferencia, que se hace solo para los fines
-            descritos.
+            PostHog (Estados Unidos). Los errores de la página, en Sentry
+            (Estados Unidos). Al usar la página y dejar tu número aceptas esa
+            transferencia, que se hace solo para los fines descritos.
           </p>
         </article>
       </main>

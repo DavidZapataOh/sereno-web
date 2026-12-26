@@ -1,0 +1,55 @@
+[package]
+name = "telemetry"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+http = ["dep:axum", "dep:opentelemetry-http", "dep:tower-http"]
+sqlx = ["dep:sqlx"]
+temporal = ["dep:temporalio-common"]
+testing = ["opentelemetry_sdk/testing"]
+
+[dependencies]
+axum = { workspace = true, features = ["matched-path"], optional = true }
+common = { path = "../common" }
+hmac.workspace = true
+opentelemetry.workspace = true
+opentelemetry-appender-tracing.workspace = true
+opentelemetry-http = { workspace = true, optional = true }
+opentelemetry-otlp.workspace = true
+opentelemetry_sdk.workspace = true
+regex.workspace = true
+secrecy.workspace = true
+sentry.workspace = true
+sha2.workspace = true
+sqlx = { workspace = true, optional = true }
+temporalio-common = { workspace = true, optional = true }
+thiserror.workspace = true
+tower-http = { workspace = true, optional = true }
+tracing.workspace = true
+tracing-opentelemetry.workspace = true
+tracing-subscriber.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+axum.workspace = true
+futures.workspace = true
+reqwest.workspace = true
+sentry = { workspace = true, features = ["test"] }
+sqlx = { workspace = true, features = ["postgres", "runtime-tokio"] }
+serde_json.workspace = true
+telemetry = { path = ".", features = ["http", "sqlx", "temporal", "testing"] }
+temporalio-client.workspace = true
+temporalio-macros.workspace = true
+temporalio-sdk.workspace = true
+temporalio-workflow.workspace = true
+testcontainers.workspace = true
+testcontainers-modules = { workspace = true, features = ["postgres"] }
+tokio.workspace = true
+tower.workspace = true
+uuid.workspace = true
+
+[lints]
+workspace = true

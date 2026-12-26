@@ -1,0 +1,19 @@
+# Caddy for crates/telemetry/tests/collector_sampling.rs, in the Collector's
+# network namespace: the production metrics options and loopback metrics
+# site, and one site that answers 200 or, on /fail, 500.
+{
+	admin off
+	metrics {
+		per_host
+	}
+}
+
+http://api.test:8080 {
+	respond /fail 500
+	respond 200
+}
+
+http://127.0.0.1:2019 {
+	bind 127.0.0.1
+	metrics
+}

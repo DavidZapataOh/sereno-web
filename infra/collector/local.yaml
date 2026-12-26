@@ -1,0 +1,35 @@
+# Overlay for compose.yaml, loaded after collector.yaml: the same pipelines,
+# listening inside the container and printing to its console instead of
+# exporting to Grafana Cloud (docker compose logs otel-collector).
+
+extensions:
+  basicauth/grafana:
+    client_auth:
+      username: unused
+      password: unused
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+exporters:
+  otlp_http/grafana:
+    endpoint: http://127.0.0.1:1
+  debug:
+    verbosity: normal
+
+service:
+  extensions: [bearertokenauth/web]
+  pipelines:
+    traces/out:
+      exporters: [debug]
+    # No Caddy to scrape, and the host is a laptop.
+    metrics:
+      receivers: [otlp, span_metrics]
+      exporters: [debug]
+    logs:
+      exporters: [debug]

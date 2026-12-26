@@ -66,11 +66,9 @@ Whole stack, lean profile, on-demand (cost model run on 2026-12-26):
 
 | Users | us-east-1 (USD per month) | sa-east-1 (USD per month) |
 | ----- | ------------------------: | ------------------------: |
-| 0     |                    129.11 |                    189.51 |
-| 1,000 |                    171.33 |                    241.87 |
-| 5,000 |                    493.78 |                    742.69 |
-
-ADR 0011 shows USD 1.20 a month less because its model run, of 2026-11-17, had four secrets instead of seven.
+| 0     |                    141.43 |                    216.46 |
+| 1,000 |                    183.65 |                    268.82 |
+| 5,000 |                    494.42 |                    744.09 |
 
 ## Upgrade Triggers
 

@@ -3,7 +3,7 @@ status: accepted
 date: 2026-11-17
 ---
 
-# Database: RDS for PostgreSQL 18 on a single-AZ db.t4g.micro
+# Database: RDS for PostgreSQL 18 on a single-AZ db.t4g.small
 
 ## Context and Problem Statement
 
@@ -20,13 +20,23 @@ Sereno keeps each user's financial records in PostgreSQL. The schema relies on P
 
 ## Decision Outcome
 
-Chosen option: RDS for PostgreSQL 18, single-AZ, `db.t4g.micro` with 20 GB of gp3 in the host's zone, because it is the cheapest option at launch that offers every required extension, IAM authentication, enforced TLS and PITR inside the same private network and AWS account as the host.
+Chosen option: RDS for PostgreSQL 18, single-AZ, `db.t4g.small` with 20 GB of gp3 in the host's zone, because it is the cheapest managed option at launch that offers every required extension, IAM authentication, enforced TLS and PITR inside the same private network and AWS account as the host.
+
+The class was `db.t4g.micro` until 2026-12-26. That day a drill applied an additive migration, a concurrent index and a backfill of a million rows while the API took 200 requests a second and a writer made 200 small updates a second, both signed in with IAM:
+
+| Drill of 2026-12-26             | `db.t4g.micro` (1 GiB) | `db.t4g.small` (2 GiB) |
+| ------------------------------- | ---------------------- | ---------------------- |
+| Requests answered with an error | 257 of 119,514         | 0 of 120,002           |
+| Swap used                       | about 375 MB           | 0 MB                   |
+| Free memory under load          | about 80 MB            | about 560 MB           |
+
+Performance Insights was off in both runs, and production turns it on, so the memory it takes on `db.t4g.small` is still to be measured. Between the two runs the drill also changed to open its connections before the migrations; that explains the client timeouts of the first run, not its errors.
 
 Production settings: storage encrypted with Sereno's own KMS key, forced RLS on every user table, PITR with 7 days of retention, and automated backups copied to a second region. The waitlist table moves from Neon later.
 
 On RDS, pg_partman maintenance runs from `pg_cron`, not from `pg_partman_bgw`. RDS does not allow `pg_partman_bgw` in `shared_preload_libraries`, and the `postgres18` family has no `pg_partman_bgw.*` parameters. The parameter group therefore preloads `pg_cron,pg_stat_statements`, sets `cron.database_name` to the application database, and sets `rds.force_ssl = 1`. A cron job calls `partman.run_maintenance_proc()`.
 
-Smoke test on the launch shape (us-east-1a, 2026-11-17). The instance was reached through an SSM port-forwarding session on the host. Its security group admits 5432 only from the host's security group.
+Smoke test on a `db.t4g.micro` (us-east-1a, 2026-11-17). The instance was reached through an SSM port-forwarding session on the host. Its security group admits 5432 only from the host's security group.
 
 | Check                                        | Result                                                                                                                                                      |
 | -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -48,9 +58,9 @@ The smoke instance used the AWS-managed `aws/rds` key and kept backups for 1 day
 
 ### Consequences
 
-- Good, because every feature the schema needs passed on the exact engine and class planned for launch.
+- Good, because every feature the schema needs passed on the exact engine planned for launch.
 - Good, because services sign in with short-lived IAM tokens over TLS, and the database security group admits 5432 only from the host's security group.
-- Good, because it costs USD 13.98 a month at launch, less than any managed alternative that was priced.
+- Good, because it costs USD 25.66 a month at launch and stays in Sereno's own network and account. Neon costs less (USD 19.80), but its Launch plan has no private networking.
 - Bad, because one zone is one point of failure. A zone outage means restoring from PITR: the restorable point was under 5 minutes behind in this test, and the restore time was not measured.
 - Bad, because a `t4g` class runs on CPU credits. Sustained load beyond the baseline is billed as Unlimited credits, and the cost model does not price those yet.
 - Bad, because partition maintenance depends on a `pg_cron` job, which has to exist in every environment and be monitored.
@@ -61,31 +71,31 @@ The smoke instance used the AWS-managed `aws/rds` key and kept backups for 1 day
 
 ## Cost
 
-Database per scenario, lean profile, us-east-1, on-demand (cost model of 2026-11-17). Cross-region copies are a separate line in the model and also include document storage.
+Database per scenario, lean profile, us-east-1, on-demand (cost model run on 2026-12-26). Cross-region copies are a separate line in the model and also include document storage.
 
 | Users | Instance     | Storage | Monthly cost (USD) |
 | ----- | ------------ | ------- | -----------------: |
-| 0     | db.t4g.micro | 20 GB   |              13.98 |
-| 1,000 | db.t4g.micro | 27 GB   |              15.21 |
+| 0     | db.t4g.small | 20 GB   |              25.66 |
+| 1,000 | db.t4g.small | 27 GB   |              26.89 |
 | 5,000 | db.t4g.large | 127 GB  |             111.10 |
 
 Alternatives, USD per month:
 
 | Option                                                                          |      0 |  1,000 |        5,000 |
 | ------------------------------------------------------------------------------- | -----: | -----: | -----------: |
-| RDS single-AZ (chosen)                                                          |  13.98 |  15.21 |       111.10 |
+| RDS single-AZ (chosen)                                                          |  25.66 |  26.89 |       111.10 |
 | Neon Launch                                                                     |  19.80 |  28.80 |        71.95 |
 | Supabase Pro + 7-day PITR                                                       | 125.00 | 125.00 |       125.00 |
 | Aurora Serverless v2, writer and reader at 0.5 ACU minimum (enterprise profile) |  87.71 | 105.92 | not modelled |
 
-Adding a second zone (Multi-AZ database plus a second host and a load balancer) costs USD 107.13 more per month at 100 users, 108.03 at 1,000 and 264.97 at 5,000.
+Adding a second zone (Multi-AZ database plus a second host and a load balancer) costs USD 119.54 more per month at 100 users, 120.44 at 1,000 and 264.97 at 5,000.
 
-Neon is cheaper at 5,000 users. According to the launch cost review, however, its Launch plan has no private networking and no SOC 2, Neon holds the encryption key at rest, and it adds another data processor under Ley 1581. Supabase charges USD 100 a month for PITR alone. A self-managed PostgreSQL on EC2 was not priced: it would need its own backups, PITR, patching and failover.
+Neon is cheaper at launch and at 5,000 users. According to the launch cost review, however, its Launch plan has no private networking and no SOC 2, Neon holds the encryption key at rest, and it adds another data processor under Ley 1581. Supabase charges USD 100 a month for PITR alone. A self-managed PostgreSQL on EC2 was not priced: it would need its own backups, PITR, patching and failover.
 
 ## Upgrade Triggers
 
-- Move to Multi-AZ at 540 paying users or before 2027-07-01 (start of the income-tax filing season), whichever comes first.
-- Move to `db.t4g.small` at 1,217 users, `db.t4g.medium` at 2,434 and `db.t4g.large` at 4,867.
+- Move to Multi-AZ at 600 paying users or before 2027-07-01 (start of the income-tax filing season), whichever comes first.
+- Move to `db.t4g.medium` at 2,434 users and `db.t4g.large` at 4,867.
 - Move to Aurora only when a feature needs storage-level cloning or a global database.
 
 ## More Information

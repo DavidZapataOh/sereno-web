@@ -1,0 +1,47 @@
+pgbench (18.7 (Homebrew))
+pgbench: error: client 1 script 0 aborted in command 3 query 0: ERROR:  column "amount" does not exist
+LINE 1: UPDATE drill.drill_load SET amount = amount + 1 WHERE id = 7...
+                                             ^
+HINT:  Perhaps you meant to reference the column "drill_load.amount2".
+pgbench: error: client 2 script 0 aborted in command 3 query 0: ERROR:  column "amount" does not exist
+LINE 1: UPDATE drill.drill_load SET amount = amount + 1 WHERE id = 9...
+                                             ^
+HINT:  Perhaps you meant to reference the column "drill_load.amount2".
+pgbench: error: client 4 script 0 aborted in command 3 query 0: ERROR:  column "amount" does not exist
+LINE 1: UPDATE drill.drill_load SET amount = amount + 1 WHERE id = 3...
+                                             ^
+HINT:  Perhaps you meant to reference the column "drill_load.amount2".
+pgbench: error: client 6 script 0 aborted in command 3 query 0: ERROR:  column "amount" does not exist
+LINE 1: UPDATE drill.drill_load SET amount = amount + 1 WHERE id = 7...
+                                             ^
+HINT:  Perhaps you meant to reference the column "drill_load.amount2".
+pgbench: error: client 7 script 0 aborted in command 3 query 0: ERROR:  column "amount" does not exist
+LINE 1: UPDATE drill.drill_load SET amount = amount + 1 WHERE id = 5...
+                                             ^
+HINT:  Perhaps you meant to reference the column "drill_load.amount2".
+pgbench: error: client 0 script 0 aborted in command 3 query 0: ERROR:  column "amount" does not exist
+LINE 1: UPDATE drill.drill_load SET amount = amount + 1 WHERE id = 4...
+                                             ^
+HINT:  Perhaps you meant to reference the column "drill_load.amount2".
+pgbench: error: client 3 script 0 aborted in command 3 query 0: ERROR:  column "amount" does not exist
+LINE 1: UPDATE drill.drill_load SET amount = amount + 1 WHERE id = 3...
+                                             ^
+HINT:  Perhaps you meant to reference the column "drill_load.amount2".
+pgbench: error: client 5 script 0 aborted in command 3 query 0: ERROR:  column "amount" does not exist
+LINE 1: UPDATE drill.drill_load SET amount = amount + 1 WHERE id = 8...
+                                             ^
+HINT:  Perhaps you meant to reference the column "drill_load.amount2".
+transaction type: /run/sereno-migration-drill/drill_write.sql
+scaling factor: 1
+query mode: simple
+number of clients: 8
+number of threads: 1
+maximum number of tries: 1
+duration: 8 s
+number of transactions actually processed: 47095
+number of failed transactions: 0 (0.000%)
+latency average = 0.509 ms
+initial connection time = 36.954 ms
+tps = 15707.281248 (without initial connection time)
+pgbench: error: Run was aborted; the above results are incomplete.
+pgbench exited 2

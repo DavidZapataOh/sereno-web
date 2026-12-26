@@ -1,7 +1,6 @@
 import { defineConfig } from "@playwright/test";
 
 const baseURL = process.env.BASE_URL ?? "http://localhost:3000";
-const bypass = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
 
 const chromium = { browserName: "chromium" as const };
 
@@ -23,12 +22,8 @@ export default defineConfig({
   fullyParallel: true,
   retries: 0,
   reporter: [["list"]],
-  use: {
-    baseURL,
-    extraHTTPHeaders: bypass
-      ? { "x-vercel-protection-bypass": bypass }
-      : undefined,
-  },
+  // The bypass secret reaches only the target, through e2e/test.ts (e2e/bypass.ts).
+  use: { baseURL },
   projects: [
     staticProject(390, 844),
     staticProject(768, 1024),
@@ -38,6 +33,11 @@ export default defineConfig({
       name: "waitlist",
       testMatch: /waitlist/,
       use: { ...chromium, viewport: { width: 1440, height: 900 } },
+    },
+    {
+      name: "bypass",
+      testMatch: /bypass\.spec\.ts$/,
+      use: chromium,
     },
     {
       name: "motion-1440",

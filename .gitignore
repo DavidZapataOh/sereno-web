@@ -19,10 +19,13 @@ node_modules
 
 # production
 /build
+/dist
 
 # misc
 .DS_Store
 *.pem
+# Public certificates only: Amazon RDS root CAs, trusted for verify-full.
+!/crates/store/rds-ca.pem
 
 # debug
 npm-debug.log*
@@ -71,3 +74,8 @@ tests/benchmark/lighthouse-reports/
 # terraform
 .terraform/
 *.tfstate*
+*.tfbackend
+*_override.tf
+
+# local development
+!.env.local.example

@@ -11,7 +11,7 @@ impl SmokeActivities {
     #[activity]
     pub fn echo(
         _ctx: ActivityContext,
-        SmokeInput { message }: SmokeInput,
+        SmokeInput { message, .. }: SmokeInput,
     ) -> Result<SmokeOutput, ActivityError> {
         Ok(SmokeOutput {
             echoed: format!("echo: {message}"),

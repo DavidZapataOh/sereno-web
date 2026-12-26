@@ -1,0 +1,76 @@
+{
+  "status": "success",
+  "data": {
+    "groups": [
+      {
+        "name": "web-availability (prod)",
+        "file": "Sereno prod",
+        "folderUid": "sereno-prod",
+        "rules": [
+          {
+            "state": "firing",
+            "name": "SLO Fast Burn: web-availability (prod)",
+            "query": "",
+            "duration": 0,
+            "labels": {
+              "rollback": "web",
+              "sereno_env": "prod",
+              "severity": "page"
+            },
+            "health": "ok",
+            "isPaused": false,
+            "type": "alerting",
+            "lastEvaluation": "2026-11-16T07:01:00Z",
+            "evaluationTime": 0.02,
+            "alerts": [],
+            "totals": {},
+            "totalsFiltered": {}
+          },
+          {
+            "state": "inactive",
+            "name": "SLO Slow Burn: web-availability (prod)",
+            "query": "",
+            "duration": 0,
+            "labels": {
+              "sereno_env": "prod",
+              "severity": "notify"
+            },
+            "health": "ok",
+            "isPaused": false,
+            "type": "alerting",
+            "lastEvaluation": "2026-11-16T07:01:00Z",
+            "evaluationTime": 0.02,
+            "alerts": [],
+            "totals": {},
+            "totalsFiltered": {}
+          }
+        ]
+      },
+      {
+        "name": "api-availability (prod)",
+        "file": "Sereno prod",
+        "folderUid": "sereno-prod",
+        "rules": [
+          {
+            "state": "firing",
+            "name": "SLO Fast Burn: api-availability (prod)",
+            "query": "",
+            "duration": 0,
+            "labels": {
+              "sereno_env": "prod",
+              "severity": "page"
+            },
+            "health": "ok",
+            "isPaused": false,
+            "type": "alerting",
+            "lastEvaluation": "2026-11-16T07:01:00Z",
+            "evaluationTime": 0.02,
+            "alerts": [],
+            "totals": {},
+            "totalsFiltered": {}
+          }
+        ]
+      }
+    ]
+  }
+}

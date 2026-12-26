@@ -1,0 +1,67 @@
+# Static: every value comes from /etc/caddy/env, and the API's weights from /etc/caddy/weights.env
+# (https://caddyserver.com/docs/caddyfile/concepts#environment-variables).
+{
+	email {$ACME_EMAIL}
+	# Only Caddy can open /run/caddy (RuntimeDirectoryMode=0700), so no other local process can change
+	# the config through the admin API.
+	admin unix//run/caddy/admin.sock
+	# A host label, so the API availability SLO counts only the API's requests.
+	metrics {
+		per_host
+	}
+	# Port 80 stays closed (ADR 0011): no redirect listener, and certificates come only through
+	# TLS-ALPN-01 on 443.
+	auto_https disable_redirects
+	cert_issuer acme {
+		disable_http_challenge
+	}
+}
+
+{$API_DOMAIN}, {$AUTH_DOMAIN}, {$MCP_DOMAIN} {
+	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+
+	# The weights come from /etc/caddy/weights.env, which caddy.service loads for every start and reload:
+	# one instance serves (100), the other is idle (0) until a canary moves traffic to it. The check only asks
+	# whether the process is up. /readyz also asks the database, which both instances share: taking the serving
+	# one out over a slow answer from it would turn every request into a 503. (health_fails cannot soften that:
+	# it counts failures since the last change of state, not failures in a row.) The canary checks /readyz itself.
+	# https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#active-health-checks
+	reverse_proxy 127.0.0.1:8081 127.0.0.1:8082 {
+		lb_policy weighted_round_robin {$W8081} {$W8082}
+		health_uri /healthz
+		health_interval 5s
+	}
+
+	log_append upstream {http.reverse_proxy.upstream.hostport}
+	log {
+		output file /var/log/caddy/access.log
+		format json
+	}
+}
+
+# The web's traces, exported from Vercel's servers to the Collector's OTLP/HTTP receiver, which checks
+# their bearer token. Every other request to this name gets a 404 from Caddy.
+{$OTEL_DOMAIN} {
+	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+
+	@traces {
+		method POST
+		path /v1/traces
+	}
+	handle @traces {
+		# The receiver's max_request_body_size, enforced before anything reaches it.
+		request_body {
+			max_size 5MiB
+		}
+		reverse_proxy 127.0.0.1:4318
+	}
+	handle {
+		respond 404
+	}
+}
+
+# Read-only metrics for the OpenTelemetry Collector, on loopback.
+http://127.0.0.1:2019 {
+	bind 127.0.0.1
+	metrics
+}

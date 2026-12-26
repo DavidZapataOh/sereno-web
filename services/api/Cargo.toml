@@ -5,13 +5,43 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[features]
+# Answers a share of requests with 500 (FAULT_5XX_RATIO), for rollback drills.
+# Release builds leave it off, so production binaries never carry it.
+fault-injection = ["dep:fastrand", "dep:tower"]
+
 [dependencies]
-axum.workspace = true
-tokio.workspace = true
+aws-config.workspace = true
+aws-sdk-secretsmanager.workspace = true
+axum = { workspace = true, features = ["json"] }
+base64.workspace = true
+fastrand = { workspace = true, optional = true }
+secrecy.workspace = true
+sentry-tower.workspace = true
+serde.workspace = true
+sqlx = { workspace = true, features = ["postgres"] }
+store = { path = "../../crates/store" }
+telemetry = { path = "../../crates/telemetry", features = ["http"] }
+thiserror.workspace = true
+tokio = { workspace = true, features = ["sync", "time"] }
+tower = { workspace = true, optional = true }
+tracing.workspace = true
+zeroize.workspace = true
 
 [dev-dependencies]
+criterion.workspace = true
 http-body-util.workspace = true
+opentelemetry.workspace = true
+serde_json.workspace = true
+store = { path = "../../crates/store", features = ["testing"] }
+telemetry = { path = "../../crates/telemetry", features = ["http", "testing"] }
+tokio = { workspace = true, features = ["io-util", "test-util"] }
 tower.workspace = true
+tracing-subscriber.workspace = true
+
+[[bench]]
+name = "telemetry_overhead"
+harness = false
 
 [lints]
 workspace = true

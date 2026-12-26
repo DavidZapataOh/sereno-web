@@ -1,0 +1,32 @@
+# One API process per instance; the instance name is its port. One port serves while the other is idle until a
+# canary starts the next release on it; /opt/sereno/api/<port> links each to its version.
+[Unit]
+Description=Sereno API on port %i
+After=network-online.target
+Wants=network-online.target
+# Before the first deploy there is nothing to run; a deploy restarts the unit.
+ConditionPathExists=/opt/sereno/api/%i/api
+
+[Service]
+ExecStart=/opt/sereno/api/%i/api
+Environment=PORT=%i DATABASE_USER=app_api
+EnvironmentFile=/etc/sereno/env
+# Only a rollback drill writes it (FAULT_5XX_RATIO); release builds ignore the variable.
+EnvironmentFile=-/etc/sereno/drill.env
+DynamicUser=yes
+ProtectSystem=strict
+NoNewPrivileges=yes
+# Two instances run together during a canary, beside two workers and the Collector, within the memory the
+# enclave leaves the host.
+MemoryMax=512M
+Restart=always
+CapabilityBoundingSet=
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+# AF_VSOCK reaches the enclave; AF_UNIX serves local sockets.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_VSOCK
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

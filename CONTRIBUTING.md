@@ -7,7 +7,7 @@ The rules in [AGENTS.md](AGENTS.md) apply to every change, whether it is written
 1. Branch from `main` with an English name (`feat/...`, `fix/...`, `chore/...`).
 2. Commit with Conventional Commits.
 3. Open a PR. CI must be green and the Vercel preview must be checked.
-4. Get explicit approval, then merge to `main`. Merging publishes sereno.finance.
+4. Get explicit approval, then merge to `main`. Merging publishes sereno.finance once the production deployment passes its Deployment Checks (below).
 
 ## Setup
 
@@ -15,6 +15,21 @@ The rules in [AGENTS.md](AGENTS.md) apply to every change, whether it is written
 - Rust from `rust-toolchain.toml` (rustup installs it on first use).
 - `cargo install --locked cargo-nextest@0.9.150 cargo-deny@0.20.2` for the Rust checks.
 - Playwright browser: `pnpm --filter web exec playwright install chromium`.
+
+## Local development
+
+The local stack needs Docker and costs nothing: no AWS account is involved.
+
+```bash
+docker compose up -d --wait
+bash infra/local/check.sh
+cp .env.local.example .env.local
+```
+
+- `postgres`: PostgreSQL 18 on `127.0.0.1:5432` (user, password and database `sereno`) with pgvector, pg_partman and pg_cron, and the same `shared_preload_libraries` and `cron.database_name` as the RDS parameter group. `check.sh` runs `infra/smoke/postgres/check.sql`, the check RDS passed, against it (about 80 seconds, one pg_cron cycle).
+- `temporal`: `temporal server start-dev` on `127.0.0.1:7233`, web UI on `http://127.0.0.1:8233`, namespace `default`. It needs no API key and does not encrypt payloads.
+- `otel-collector`: the production OpenTelemetry Collector configuration (`infra/collector/collector.yaml`) with the `local.yaml` overlay, OTLP on `127.0.0.1:4317` (gRPC) and `127.0.0.1:4318` (HTTP, bearer token `local`). It scrubs and samples as in production and prints the result instead of sending it to Grafana Cloud: `docker compose logs -f otel-collector`.
+- `docker compose down` stops the stack and keeps its data; add `--volumes` to erase it.
 
 ## Checks
 
@@ -40,7 +55,23 @@ BASE_URL=https://sereno.finance pnpm --filter web test:e2e --update-snapshots=al
 BASE_URL=<target url> pnpm --filter web test:e2e
 ```
 
-Without `BASE_URL` the tests start `pnpm start` on `http://localhost:3000`, so build first. For protected previews set `VERCEL_AUTOMATION_BYPASS_SECRET`. The `visual` workflow runs the same procedure on demand.
+Without `BASE_URL` the tests start `pnpm start` on `http://localhost:3000`, so build first. For protected previews set `VERCEL_AUTOMATION_BYPASS_SECRET`. The `visual` workflow runs the same procedure on demand, and on every production deployment as a Deployment Check.
+
+## Production releases of the web
+
+Vercel builds every push to `main`, but serves it on sereno.finance only once its Deployment Checks pass. `production-checks.yml` runs them when Vercel reports the deployment ready: Lighthouse CI and the visual parity suite against the deployment's own URL, from the commit it was built from, and sets the commit statuses `Vercel - sereno: lighthouse` and `Vercel - sereno: e2e`. Previews get Lighthouse only, as `Vercel - sereno: lighthouse (preview)`.
+
+Vercel has no API for the required checks, so set them once by hand, and only once the repository has GitHub Actions minutes for them every month: a required check that never runs keeps every production deployment unpublished. The project's **Settings → Build and Deployment → Deployment Checks → Add Checks**, provider **GitHub**, then select `Vercel - sereno: lighthouse` and `Vercel - sereno: e2e` (they are listed once each has run). Keep automatic aliasing for production on (**Settings → Environments → Production**).
+
+A deployment whose checks fail stays unpublished; **Force Promote** on its deployment page publishes it anyway, for a deliberate visual change that the parity suite rejects. Vercel documents no CLI or API equivalent: `vercel promote` has no force option, and its docs do not say whether it overrides failing checks, so bypass them only from the dashboard. When the checks cannot run at all, the workflow marks them errored and opens an issue "Deployment Checks of <commit> could not run".
+
+When the web's availability SLO burns fast in prod, `rollback-web.yml` rolls production back to the deployment before (infra/README.md, "Observability") and opens the issue "Web SLO fast burn in prod". A rollback turns off the auto-assignment of production domains, so later pushes build but do not go live. Once the fix is merged and its production deployment has passed its checks, promote it, which serves it and turns auto-assignment back on:
+
+```bash
+vercel promote <url of the fixed deployment> --scope <team>
+```
+
+or use **Manage** on the project's production deployment tile, then close the issue.
 
 ## Comparing against other products
 
@@ -54,6 +85,34 @@ pnpm bench --sereno-url=<origin> --targets=<id>,<id> --runs=2
 It exits with 1 when any Sereno flow could not be measured, when Sereno breaks an error budget, or when it is worse than the best rival on any metric. `--runs=2` also writes `stability.json`. Set `CRUX_API_KEY` to add CrUX field data. For protected previews set `VERCEL_AUTOMATION_BYPASS_SECRET` (or name another variable with `--bypass-secret-env`); it is sent only to Sereno's origin. Browsers come from `pnpm --filter benchmark exec playwright install chromium`.
 
 The third-party budget of 3 counts hosts in the harness and requests in the Lighthouse CI assertions of `apps/web/lighthouserc.json`.
+
+## Database migrations
+
+Migrations live in `crates/store/migrations` and are applied by `api migrate` (`store::migrate::run_migrations`) as the `migrator` database user, before a new version of the API serves. The previous version keeps serving while they run, and a deploy that fails is rolled back by running the previous binary, never by reverting the schema. So every migration must work with the version before it (N-1):
+
+- **Expand, then contract.** Add a column, table or index in one release; start using it in the next; drop what the old version reads only once no running version reads it. A rename is an add, a dual write, a backfill and, later, a drop.
+- **New columns** are nullable or have a constant default, which PostgreSQL adds without rewriting the table. Add `NOT NULL` to an existing column with a `CHECK (...) NOT VALID` constraint, `VALIDATE CONSTRAINT` in a later migration, then `SET NOT NULL`.
+- **Locks.** The migration session waits at most 3 s for a lock (`lock_timeout`) and 10 minutes for a statement (`statement_timeout`). A migration blocked by a long transaction fails with `55P03` instead of stalling every query queued behind it; run it again. Keep each statement's lock short, and never change these settings in a migration (`SET`, `RESET`, `set_config`), as a pasted `pg_dump` header does.
+- **Indexes on existing tables** use `CREATE INDEX CONCURRENTLY`, alone in a file whose first line is `-- no-transaction`. sqlx sends a file as one query, and PostgreSQL runs a query of several statements as one implicit transaction, where `CONCURRENTLY` is refused, so such a file holds exactly one statement. A build that fails leaves an `INVALID` index behind; the next run of `api migrate`, holding the migrations lock, drops it before migrating (unless another session is still building it), so the same file builds it again. If `api migrate` keeps failing with `42P07` (`relation ... already exists`) on that file, something other than autovacuum held the table's `ShareUpdateExclusiveLock` (a manual `VACUUM`, `ANALYZE` or index build, or a long `ALTER TABLE`): wait for it to end, or check `pg_locks` and `pg_stat_activity`, and run it again. Never write `IF NOT EXISTS` there: it would keep the invalid index.
+- **Backfills** run in batches that commit as they go, so no transaction holds row locks for long: one `DO` block in its own `-- no-transaction` file, with a `COMMIT` after each batch (transaction control works only in a block that is the whole query). The block must finish within the 10-minute statement timeout; a longer backfill belongs in a worker job.
+
+  ```sql
+  -- no-transaction
+  DO $$
+  BEGIN
+    LOOP
+      UPDATE account SET country = 'CO'
+      WHERE id IN (SELECT id FROM account WHERE country IS NULL LIMIT 1000);
+      EXIT WHEN NOT FOUND;
+      COMMIT;
+    END LOOP;
+  END
+  $$;
+  ```
+
+- **Roles and extensions.** `migrator` owns what it creates and grants the other users (`app_api`, `app_worker`, `restore_validator`) what they need; it cannot create roles or untrusted extensions. A new untrusted extension or a new user goes into `infra/scripts/db-bootstrap.sql`, which runs as the RDS master user, and a migration only refers to it.
+- **Checks.** A pull request that touches `crates/store/migrations` runs squawk (`.squawk.toml`) on the migrations it adds, and the tests of the base branch against the new migrations (`tests/migrations/schema-compat.sh <base-ref>` runs the same locally). A rename or drop in one step fails the second; use expand and contract instead.
+- **Down migrations** exist for local development and tests. `crates/store/tests/migration_conventions.rs` checks these file rules.
 
 ## Pull requests
 

@@ -1,13 +1,21 @@
-use api::router;
+use api::{AppState, router};
 use axum::{
     body::Body,
     http::{Method, Request, Response, StatusCode, header},
 };
 use http_body_util::BodyExt;
+use sqlx::postgres::PgPoolOptions;
 use tower::ServiceExt;
 
+/// A database that refuses every connection: `/healthz` answers without it.
+fn state() -> AppState {
+    AppState::new(PgPoolOptions::new().connect_lazy_with(
+        store::connect_options("postgres://sereno@127.0.0.1:1/sereno").expect("valid url"),
+    ))
+}
+
 async fn send(method: Method, uri: &str) -> Response<Body> {
-    router()
+    router(state())
         .oneshot(
             Request::builder()
                 .method(method)

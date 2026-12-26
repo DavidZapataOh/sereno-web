@@ -1,0 +1,28 @@
+[package]
+name = "store"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+# Postgres in a container for tests; enable only from dev-dependencies.
+testing = ["dep:testcontainers", "dep:testcontainers-modules"]
+
+[dependencies]
+aws-config.workspace = true
+aws-sdk-rds.workspace = true
+sqlx = { workspace = true, features = ["postgres", "runtime-tokio", "migrate", "macros", "tls-rustls-aws-lc-rs"] }
+testcontainers = { workspace = true, optional = true }
+testcontainers-modules = { workspace = true, features = ["postgres"], optional = true }
+thiserror.workspace = true
+tokio = { workspace = true, features = ["time"] }
+tracing.workspace = true
+
+[dev-dependencies]
+store = { path = ".", features = ["testing"] }
+tokio = { workspace = true, features = ["test-util"] }
+tracing-subscriber.workspace = true
+
+[lints]
+workspace = true

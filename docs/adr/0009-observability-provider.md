@@ -31,6 +31,7 @@ Both plans therefore allow Sereno's use, with no service levels and, for Grafana
 - Grafana Cloud receives traces (tail-sampled), metrics and logs, and hosts the SLOs and their alerts. Free includes 10,000 active series, 50 GB of logs and 50 GB of traces a month, 14 days of retention and 3 active users.
 - Sentry receives errors only; traces go to Grafana. Developer includes 5,000 errors a month, 30 days of lookback and 1 user.
 - Each provider's stack or organization is created in a US data region.
+- Terraform creates one Sentry project per service (`api`, `worker`, `web`) for all environments, told apart by the `environment` tag, with one client key each. The provider's `sentry_key` resource stores the public DSN in the Terraform state, and also the deprecated secret part of the DSN (`secret`, `dsn_secret`), which the provider always reads and cannot leave out. This is accepted: Sentry documents the DSN as safe to keep public because it only allows submitting events, never reading them, and calls the secret part optional and effectively deprecated. Mitigation: the state lives in each account's `sereno-tfstate-<account_id>` bucket (created by `infra/bootstrap`), encrypted at rest with SSE-S3, TLS only, and denied by bucket policy to every principal except the founder (directly in the management account, through `OrganizationAccountAccessRole` in member accounts) and the two Terraform CI roles. If the state leaks, each key is replaced (a new `sentry_key`, the old one deleted), which revokes the old DSN.
 
 If a provider ends the free plan, the fallback is the paid plan of the same provider (Grafana Pro, Sentry Team), USD 48 a month together, with no change to the instrumentation.
 
@@ -43,6 +44,7 @@ If a provider ends the free plan, the fallback is the paid plan of the same prov
 - Bad, because Grafana Free carries no contractual obligation to protect customer or personal data, so the rule that telemetry carries no personal data is a hard requirement, not a preference.
 - Bad, because retention is short: 14 days in Grafana and 30 days in Sentry.
 - Bad, because the free plans allow 3 Grafana users and 1 Sentry user.
+- Bad, because a leaked Terraform state lets anyone send events to Sentry with the stored DSN and spend the 5,000-error quota until the key is replaced.
 
 ### Confirmation
 
@@ -73,4 +75,6 @@ The cost model would pay for Sentry Team from 150 users if the rule were to spen
 - Grafana Labs Master Services Agreement, sections 2.1, 8.3 and 13.15: https://grafana.com/legal/msa/ (accessed 2026-11-17)
 - Grafana Labs Terms of Service, which point to the MSA for Grafana Labs' software, including free trials: https://grafana.com/legal/terms/ (accessed 2026-11-17)
 - Sentry plans, Developer and Team: https://sentry.io/pricing/ (accessed 2026-11-17)
+- Sentry DSN, safe to keep public, secret part deprecated: https://docs.sentry.io/concepts/key-terms/dsn-explainer/ (accessed 2026-11-17)
+- Terraform `sentry_key` resource and its stored attributes: https://registry.terraform.io/providers/jianyuan/sentry/0.15.8/docs/resources/key (accessed 2026-11-17)
 - Sentry Terms of Service, sections 2.1 and 17: https://sentry.io/terms/ (accessed 2026-11-17)

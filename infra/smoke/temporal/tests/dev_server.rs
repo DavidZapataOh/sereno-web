@@ -163,10 +163,11 @@ async fn failure_details_are_not_stored_in_clear() -> Result<(), BoxError> {
 /// Runs a worker in-process until the workflow completes, then shuts it down.
 async fn run_smoke(client: &Client, message: &str) -> Result<SmokeRun, BoxError> {
     let runtime = Runtime::from_current_tokio(RuntimeOptions::default())?;
-    let mut worker = Worker::new(&runtime, client.clone(), worker_options()?)?;
+    let mut worker = Worker::new(&runtime, client.clone(), worker_options(None)?)?;
     let shutdown = worker.shutdown_handle();
     let input = SmokeInput {
         message: message.to_owned(),
+        hold: false,
     };
     let start = async {
         let run = tokio::time::timeout(Duration::from_secs(30), run_and_await(client, input)).await;

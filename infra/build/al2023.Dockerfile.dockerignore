@@ -1,0 +1,7 @@
+# Only what cargo needs to build the workspace.
+*
+!Cargo.toml
+!Cargo.lock
+!rust-toolchain.toml
+!crates
+!services

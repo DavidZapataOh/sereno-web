@@ -1,0 +1,20 @@
+{
+  "deploymentName": "sereno-worker",
+  "BuildID": "v2",
+  "status": "current",
+  "createTime": "2026-11-19T04:46:13.208257Z",
+  "routingChangedTime": "2026-11-19T04:46:18.479721Z",
+  "currentSinceTime": "2026-11-19T04:46:18.479721Z",
+  "rampPercentage": 0,
+  "taskQueuesInfos": [
+    {
+      "name": "smoke",
+      "type": "workflow"
+    },
+    {
+      "name": "smoke",
+      "type": "activity"
+    }
+  ],
+  "metadata": null
+}

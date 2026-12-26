@@ -1,4 +1,5 @@
 import type { Page, Route } from "@playwright/test";
+import { fetchWithBypass, targetURL } from "./bypass";
 
 export const ROUTES = [
   "/",
@@ -35,13 +36,6 @@ export async function settle(page: Page): Promise<void> {
 }
 
 const baselineURL = process.env.BASELINE_URL ?? "https://sereno.finance";
-const targetURL = process.env.BASE_URL ?? "http://localhost:3000";
-const bypassHeaders: Record<string, string> = process.env
-  .VERCEL_AUTOMATION_BYPASS_SECRET
-  ? {
-      "x-vercel-protection-bypass": process.env.VERCEL_AUTOMATION_BYPASS_SECRET,
-    }
-  : {};
 
 // Same source asset, different encoder: Vercel's image optimizer and the local
 // `next start` (sharp) emit different bytes for one webp, which is not a page change.
@@ -61,9 +55,8 @@ function loadBaselineImages(): Promise<Map<string, string>> {
   baselineImages ??= (async () => {
     const images = new Map<string, string>();
     for (const route of ROUTES) {
-      const html = await (
-        await fetch(new URL(route, baselineURL), { headers: bypassHeaders })
-      ).text();
+      const url = new URL(route, baselineURL);
+      const html = await (await fetchWithBypass(url)).text();
       for (const [, url, width, quality] of html.matchAll(IMAGE_ROUTE)) {
         images.set(
           imageKey(url, width, quality),
@@ -79,9 +72,7 @@ function loadBaselineImages(): Promise<Map<string, string>> {
 async function sameBytes(a: string, b: string): Promise<boolean> {
   const [left, right] = await Promise.all(
     [a, b].map(async (url) =>
-      Buffer.from(
-        await (await fetch(url, { headers: bypassHeaders })).arrayBuffer(),
-      ),
+      Buffer.from(await (await fetchWithBypass(url)).arrayBuffer()),
     ),
   );
   return left.equals(right);

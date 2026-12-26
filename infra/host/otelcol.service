@@ -1,0 +1,45 @@
+# OpenTelemetry Collector (infra/collector/collector.yaml): the one process between the services and Grafana Cloud.
+[Unit]
+Description=OpenTelemetry Collector
+After=network-online.target otelcol-secrets.service
+Wants=network-online.target
+Requires=otelcol-secrets.service
+
+[Service]
+ExecStart=/usr/bin/otelcol-contrib --config=/etc/otelcol/config.yaml
+EnvironmentFile=/etc/otelcol/env
+# Credentials, written to tmpfs by otelcol-secrets.service.
+EnvironmentFile=/run/otelcol/env
+# The soft limit sits below the hard one, and memory_limiter below the soft limit.
+Environment=GOMEMLIMIT=256MiB
+MemoryMax=320M
+Restart=on-failure
+RestartSec=30
+DynamicUser=yes
+# It receives traces from the internet; instance metadata would hand it the host role.
+IPAddressDeny=169.254.169.254/32 fd00:ec2::254/128
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+# A call outside the filter fails with EPERM instead of killing the process: otelcol-contrib calls bpf(2)
+# at start and runs fine without it.
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

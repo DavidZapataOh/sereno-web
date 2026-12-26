@@ -1,0 +1,149 @@
+name: canary-drill
+
+# Proves that a faulty API release never stays in service: staging comes up for 2 hours with the latest
+# release, a drill build of the API (fault-injection, answering 5 % of requests with a 500) goes through the
+# canary under 50 requests a second, and the drill passes only if the canary rolls it back within 12 minutes
+# of giving it traffic and users get its 5xx for at most 10 minutes (scripts/deploy/canary-drill.sh). The
+# report is kept as the run's artifact. Staging goes down at the end whatever happened, and the run checks it
+# did. Run by hand: no schedule spends Actions minutes or staging hours unasked.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: canary-drill
+  cancel-in-progress: false
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # A drill build is published as drill-<commit>, which staging's latest-release never picks.
+  release:
+    uses: ./.github/workflows/release.yml
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      service: api
+      features: fault-injection
+      environment: staging
+
+  # The session queues with every other staging run (staging.yml's concurrency group). It starts once the
+  # drill build exists, so a failed build spends no staging hours.
+  up:
+    needs: release
+    uses: ./.github/workflows/staging.yml
+    # staging.yml's sweep report opens issues; it never runs here, but a called workflow's jobs may only ask
+    # for what the caller grants.
+    permissions:
+      contents: read
+      id-token: write
+      issues: write
+    with:
+      action: up
+      hours: 2
+      reason: canary drill
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      TEMPORAL_CLOUD_API_KEY: ${{ secrets.TEMPORAL_CLOUD_API_KEY }}
+      SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+      VERCEL_API_TOKEN: ${{ secrets.VERCEL_API_TOKEN }}
+      GRAFANA_SM_ACCESS_TOKEN: ${{ secrets.GRAFANA_SM_ACCESS_TOKEN }}
+      GRAFANA_OTLP_TOKEN: ${{ secrets.GRAFANA_OTLP_TOKEN }}
+      # The canary's Grafana gate reads the rules with it.
+      GRAFANA_ALERTING_READ_TOKEN: ${{ secrets.GRAFANA_ALERTING_READ_TOKEN }}
+      OTLP_BEARER_TOKEN_STAGING: ${{ secrets.OTLP_BEARER_TOKEN_STAGING }}
+
+  drill:
+    needs: [release, up]
+    # Waits on the canary while oha sends 50 requests a second. The job outlasts the 15 minutes a single-CPU
+    # runner (ubuntu-slim) may run, so it takes the Arm runner.
+    runs-on: ubuntu-24.04-arm
+    # The canary's 45 minutes, its rollback and the reads around it.
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      # Assumes github-deploy, which runs commands on the host, with the job's OIDC token.
+      id-token: write
+    env:
+      VERSION: ${{ needs.release.outputs.version }}
+      SHA256: ${{ needs.release.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/deploy
+            infra/scripts
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID_STAGING }}:role/github-deploy
+          aws-region: us-east-1
+      - name: Install oha
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -sSfL -o "$RUNNER_TEMP/bin/oha" https://github.com/hatoo/oha/releases/download/v1.16.0/oha-linux-arm64
+          echo "99a790eb8c3e0feaca974bd6b32f0f8d4426a0c5b289f39e833e5b2c7529cd39  $RUNNER_TEMP/bin/oha" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/bin/oha"
+          echo "$RUNNER_TEMP/bin" >>"$GITHUB_PATH"
+      - name: Drill
+        run: |
+          code=0
+          scripts/deploy/canary-drill.sh "$VERSION" "$SHA256" "$RUNNER_TEMP/drill" || code=$?
+          jq -r '"Drill: \(if .passed then "passed" else "failed: \(.failures | join("; "))" end). Canary \(.status), rolled back after \(.rollback_seconds) s; 5xx for \(.error_seconds) s."' \
+            "$RUNNER_TEMP/drill/drill.json" >>"$GITHUB_STEP_SUMMARY" || true
+          exit "$code"
+      - name: Keep the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: canary-drill
+          path: ${{ runner.temp }}/drill
+          if-no-files-found: ignore
+          retention-days: 90
+
+  down:
+    needs: [up, drill]
+    if: always() && needs.up.result != 'skipped'
+    uses: ./.github/workflows/staging.yml
+    permissions:
+      contents: read
+      id-token: write
+      issues: write
+    with:
+      action: down
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      TEMPORAL_CLOUD_API_KEY: ${{ secrets.TEMPORAL_CLOUD_API_KEY }}
+      SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+      VERCEL_API_TOKEN: ${{ secrets.VERCEL_API_TOKEN }}
+      GRAFANA_SM_ACCESS_TOKEN: ${{ secrets.GRAFANA_SM_ACCESS_TOKEN }}
+
+  # Staging left up bills by the hour: the run fails unless its state holds nothing.
+  confirm-down:
+    needs: down
+    if: always() && needs.down.result != 'skipped'
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: infra/scripts
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID_STAGING }}:role/github-terraform-plan
+          aws-region: us-east-1
+      - name: Check staging is down
+        env:
+          STATE_BUCKET: sereno-tfstate-${{ vars.AWS_ACCOUNT_ID_STAGING }}
+        run: |
+          status="$(infra/scripts/staging-status.sh "$STATE_BUCKET")"
+          echo "staging: $status"
+          [ "$status" = down ] || { echo "::error::Staging is not down after the drill ($status); run staging with action down."; exit 1; }

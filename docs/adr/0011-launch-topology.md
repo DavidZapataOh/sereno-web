@@ -17,7 +17,7 @@ ADRs 0002 to 0010 choose the pieces: a Nitro Enclaves host, RDS for PostgreSQL, 
 
 ## Decision Outcome
 
-Chosen option: the launch topology, because it keeps every non-negotiable protection and costs USD 127.91 a month with no users, against USD 1,124.20 for the enterprise topology, and its limits are written down with the user counts and dates at which each one is lifted.
+Chosen option: the launch topology, because it keeps every non-negotiable protection and costs USD 141.43 a month with no users, against USD 1,124.20 for the enterprise topology, and its limits are written down with the user counts and dates at which each one is lifted.
 
 Compute and network:
 
@@ -25,12 +25,12 @@ Compute and network:
 - The server sits in a public subnet with an Elastic IP. Its security group admits only TCP 443. There is no SSH: administration goes through AWS Systems Manager Session Manager. The instance requires IMDSv2.
 - Caddy terminates TLS on the server with certificates from Let's Encrypt, obtained through the TLS-ALPN-01 challenge, which validates on port 443 and needs no port 80.
 - There is no NAT gateway, no load balancer and no interface endpoint. The server reaches KMS, Secrets Manager, Temporal Cloud, Grafana, Sentry and Meta over their public endpoints with TLS, and S3 through the free gateway endpoint (ADR 0007). RDS sits in private subnets and admits 5432 only from the server's security group (ADR 0003).
-- GuardDuty is on in the production account.
+- GuardDuty is on in the production account with its basic sources (CloudTrail management events, VPC flow logs and DNS logs) plus S3 protection, RDS protection and EC2 Runtime Monitoring with GuardDuty-managed agent installation through Systems Manager, which the server already uses. EKS audit logs, EBS malware protection and Lambda network logs are switched off explicitly. A multi-region CloudTrail trail of management events delivers to an audit bucket with 365-day retention, and IAM Access Analyzer runs at account scope. None of these exist in staging.
 
 DNS:
 
 - `sereno.finance` is served by Cloudflare DNS (name servers `demi.ns.cloudflare.com` and `javier.ns.cloudflare.com`). API records are DNS-only, not proxied, so Cloudflare does not see or terminate the API's traffic, and clients reach the server's own IP.
-- DNSSEC: Cloudflare signs the zone and the `.finance` registry publishes its `DS` record, so the chain of trust is complete. On 2026-12-26 a validating resolver set the `ad` flag for `sereno.finance`.
+- DNSSEC: Cloudflare signs the zone, and its `DS` record was published at the registrar on 2026-11-17, which completes the chain of trust. On 2026-11-18 the `.finance` registry returned the `DS` record for `sereno.finance` (key tag 2371, algorithm 13, digest type 2) and a validating resolver (1.1.1.1) set the `ad` flag for the zone.
 - CAA records limit issuance to Let's Encrypt and the certificate authorities Vercel uses. On 2026-11-17 the zone had no CAA record yet; they are added with the server's first certificate.
 
 Accounts and environments:
@@ -52,6 +52,8 @@ The smoke tests of ADRs 0002, 0003 and 0005 ran on this shape in the `staging` a
 - Bad, because all services share the server's instance role, so the isolation boundary for secrets and AWS permissions is the host, not the service (ADR 0006).
 - Bad, because there is no load balancer: no WAF in front of the API, and the server holds its own TLS private key.
 - Bad, because the server's outbound traffic to AWS services and third parties crosses the public internet, protected by TLS but not by a private network.
+- Bad, because the GuardDuty bill is not modelled beyond the foundational USD 6.20 a month: EC2 Runtime Monitoring is published at USD 1.50 per monitored vCPU a month for the first 500 vCPUs, about USD 3.00 for the 2 vCPUs of an `m7g.large`, and S3 protection at USD 0.80 per million S3 data events for the first 500 million a month. The published rate for RDS protection login events was not read. These are estimates from published rates, not modelled, and expected to be small at launch volumes.
+- Bad, because the Runtime Monitoring agent's connectivity is not confirmed until the first apply: with automated agent management GuardDuty connects new enablements over a link-local address or a GuardDuty-managed `guardduty-data` endpoint, at no extra charge, and the host's security group admits outbound 443 only. The agent's coverage status must read healthy after the first deploy (accessed 2026-11-17, see More Information).
 
 ### Confirmation
 
@@ -59,30 +61,30 @@ The smoke tests of ADRs 0002, 0003 and 0005 ran on this shape in the `staging` a
 
 ## Cost
 
-Whole infrastructure bill per scenario, USD per month (cost model of 2026-11-17, us-east-1, on-demand list prices). The launch column includes staging on demand, Vercel, Temporal Cloud, Grafana, Sentry and DNS; WhatsApp and AI providers are not included.
+Whole infrastructure bill per scenario, USD per month (us-east-1, on-demand list prices; the launch column comes from the cost model run on 2026-12-26, the enterprise column from the one of 2026-11-17). The launch column includes staging on demand, Vercel, Temporal Cloud, Grafana, Sentry and DNS; WhatsApp and AI providers are not included.
 
 | Users | Launch topology (chosen) | Enterprise topology | ECS on EC2   |
 | ----- | -----------------------: | ------------------: | ------------ |
-| 0     |                   127.91 |            1,124.20 | not modelled |
-| 1,000 |                   170.13 |            1,182.86 | not modelled |
-| 5,000 |                   492.58 |            1,417.56 | not modelled |
+| 0     |                   141.43 |            1,124.20 | not modelled |
+| 1,000 |                   183.65 |            1,182.86 | not modelled |
+| 5,000 |                   494.42 |            1,417.56 | not modelled |
 
 Upgrades priced by the cost model, added to the launch column:
 
 | Upgrade                                                       | 100 users | 1,000 users | 5,000 users |
 | ------------------------------------------------------------- | --------: | ----------: | ----------: |
-| Second zone (Multi-AZ database, second server, load balancer) |    107.13 |      108.03 |      264.97 |
+| Second zone (Multi-AZ database, second server, load balancer) |    119.54 |      120.44 |      264.97 |
 | Private network (NAT gateway, interface endpoints)            |     80.35 |       80.75 |       82.55 |
-| Staging always on, instead of 40 hours a month                |     75.99 |       75.99 |       75.99 |
+| Staging always on, instead of 40 hours a month                |     87.03 |       87.03 |       87.03 |
 
 ## Upgrade Triggers
 
-- Add a second zone at 540 paying users or before 2027-07-01 (start of the income-tax filing season), whichever comes first. At 540 users it costs USD 107.18 a month, 2 % of revenue at USD 10 per user.
-- Add the private network (NAT, interface endpoints, Temporal PrivateLink, a load balancer with WAF) at about 950 paying users, together with the second zone, which brings the load balancer: both together cost USD 188.52 a month at that point.
+- Add a second zone at 600 paying users or before 2027-07-01 (start of the income-tax filing season), whichever comes first. At 600 users it costs USD 119.59 a month, 2 % of revenue at USD 10 per user.
+- Add the private network (NAT, interface endpoints, Temporal PrivateLink, a load balancer with WAF) at about 1,010 paying users, together with the second zone, which brings the load balancer: both together cost USD 201.19 a month at that point.
 - Move the server to `m7g.xlarge` at 4,172 users.
 - Add a second server at 8,343 users.
-- The cost model would afford the private network alone at 410 users (USD 80.48 a month, 2 % of revenue), but private subnets need the load balancer that comes with the second-zone layout, so it is bought with the second zone at about 950 users, not alone.
-- Never keep staging always on: it would add USD 75.99 a month for an environment used 40 hours.
+- The cost model would afford the private network alone at 410 users (USD 80.48 a month, 2 % of revenue), but private subnets need the load balancer that comes with the second-zone layout, so it is bought with the second zone at about 1,010 users, not alone.
+- Never keep staging always on: it would add USD 87.03 a month for an environment used 40 hours.
 
 ## More Information
 
@@ -95,3 +97,6 @@ Upgrades priced by the cost model, added to the launch column:
 - Cloudflare DNSSEC, `DS` record added at the registrar: https://developers.cloudflare.com/dns/dnssec/ (accessed 2026-11-17)
 - Cloudflare CAA records: https://developers.cloudflare.com/ssl/edge-certificates/caa-records/ (accessed 2026-11-17)
 - GuardDuty: https://docs.aws.amazon.com/guardduty/latest/ug/what-is-guardduty.html (accessed 2026-11-17)
+- GuardDuty Runtime Monitoring agent connectivity, link-local or `guardduty-data` endpoint, no extra cost: https://docs.aws.amazon.com/guardduty/latest/ug/runtime-monitoring-agent-connectivity.html (accessed 2026-11-17)
+- GuardDuty automated agent management for EC2, through Systems Manager: https://docs.aws.amazon.com/guardduty/latest/ug/how-runtime-monitoring-works-ec2.html (accessed 2026-11-17)
+- GuardDuty pricing: https://aws.amazon.com/guardduty/pricing/ (accessed 2026-11-17)

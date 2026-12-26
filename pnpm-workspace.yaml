@@ -12,6 +12,8 @@ catalog:
 # posthog-js locks an older one: https://github.com/advisories/GHSA-hrxw-jjj6-2g2j
 overrides:
   "dompurify@<3.5.0": 3.5.1
+  # Vitest and Sentry's optional peer resolve to it: https://github.com/advisories/GHSA-p4f5-76q4-ffq7
+  "vite@>=8.3.0 <8.3.7": 8.3.8
 
 saveExact: true
 # Turbopack inlines Next's own install path into the client bundle; short store folder names keep it small.

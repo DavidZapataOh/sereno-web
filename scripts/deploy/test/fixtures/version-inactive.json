@@ -1,0 +1,18 @@
+{
+  "deploymentName": "sereno-worker",
+  "BuildID": "v1",
+  "status": "inactive",
+  "createTime": "2026-11-19T04:45:58.344461Z",
+  "rampPercentage": 0,
+  "taskQueuesInfos": [
+    {
+      "name": "smoke",
+      "type": "activity"
+    },
+    {
+      "name": "smoke",
+      "type": "workflow"
+    }
+  ],
+  "metadata": null
+}

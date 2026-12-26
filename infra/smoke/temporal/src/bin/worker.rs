@@ -5,16 +5,27 @@ use temporalio_sdk::{Runtime, Worker, runtime::RuntimeOptions};
 
 #[tokio::main]
 async fn main() -> Result<(), BoxError> {
-    let client = connect_from_config(&config::from_env()?).await?;
+    let config = config::from_env()?;
+    let client = connect_from_config(&config).await?;
     let runtime = Runtime::from_current_tokio(RuntimeOptions::default())?;
-    let mut worker = Worker::new(&runtime, client, worker_options()?)?;
+    let mut worker = Worker::new(
+        &runtime,
+        client,
+        worker_options(config.deployment.as_ref())?,
+    )?;
     let shutdown = worker.shutdown_handle();
     tokio::spawn(async move {
         if tokio::signal::ctrl_c().await.is_ok() {
             shutdown();
         }
     });
-    eprintln!("worker polling task queue {TASK_QUEUE}");
+    match &config.deployment {
+        Some(d) => eprintln!(
+            "worker polling task queue {TASK_QUEUE} as {}:{}",
+            d.name, d.build_id
+        ),
+        None => eprintln!("worker polling task queue {TASK_QUEUE}"),
+    }
     worker.run().await?;
     Ok(())
 }

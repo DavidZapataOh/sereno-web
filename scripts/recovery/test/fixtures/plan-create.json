@@ -1,0 +1,28 @@
+{
+  "format_version": "1.2",
+  "resource_changes": [
+    {
+      "address": "module.network.aws_vpc.this",
+      "mode": "managed",
+      "change": { "actions": ["create"] }
+    },
+    {
+      "address": "module.keystore.aws_dynamodb_table.this",
+      "mode": "managed",
+      "change": {
+        "actions": ["update"],
+        "importing": { "id": "sereno-keystore" }
+      }
+    },
+    {
+      "address": "module.host.data.aws_ami.this",
+      "mode": "data",
+      "change": { "actions": ["read"] }
+    },
+    {
+      "address": "module.dns.cloudflare_dns_record.this[\"api\"]",
+      "mode": "managed",
+      "change": { "actions": ["no-op"] }
+    }
+  ]
+}

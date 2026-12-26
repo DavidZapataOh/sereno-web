@@ -1,4 +1,5 @@
-import { expect, test, type Locator } from "@playwright/test";
+import type { Locator } from "@playwright/test";
+import { expect, test } from "./test";
 import { matchBaselineImages } from "./support";
 
 const START = new Date("2026-11-20T15:00:00Z");
@@ -25,6 +26,11 @@ test("rive canvases match production", async ({ page }) => {
   test.setTimeout(240_000);
   // The canvases are transparent, so the hero photo behind them is part of each shot.
   const imageProblems = await matchBaselineImages(page);
+  // The scenes only load on capable devices (src/lib/device-capability.ts), which CI's runners are not.
+  await page.addInitScript(() => {
+    for (const property of ["hardwareConcurrency", "deviceMemory"])
+      Object.defineProperty(navigator, property, { value: 8 });
+  });
   await page.clock.install({ time: START });
   await page.clock.pauseAt(START);
   // The fake performance.now() keeps a few real milliseconds from install, which shifts the
@@ -49,11 +55,21 @@ test("rive canvases match production", async ({ page }) => {
   });
   await page.goto("/");
   await page.clock.runFor(1000);
-  release();
-  // The conversation scene only loads once it is about a screen away; it is checked below.
+  // The scenes' code arrives in real time and React reveals them on a timer: step the clock until
+  // their canvases mount. The conversation scene only loads once it is about a screen away; it is
+  // checked below.
+  const canvases = page.locator("canvas");
   await expect
-    .poll(() => canvasesSized(page.locator("canvas")))
-    .toEqual([true, true, true]);
+    .poll(
+      async () => {
+        await page.clock.runFor(16);
+        return canvases.count();
+      },
+      { intervals: [50], timeout: 30_000 },
+    )
+    .toBe(3);
+  release();
+  await expect.poll(() => canvasesSized(canvases)).toEqual([true, true, true]);
 
   await expect
     .poll(

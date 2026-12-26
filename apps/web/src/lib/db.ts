@@ -8,4 +8,4 @@ export function sql() {
 }
 
 /** Privacy notice version a person accepts when leaving their number. Bump it when the text changes. */
-export const PRIVACY_NOTICE_VERSION = "2026-11-16.4";
+export const PRIVACY_NOTICE_VERSION = "2026-12-26.1";

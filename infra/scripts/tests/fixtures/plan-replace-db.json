@@ -1,0 +1,30 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.17.1",
+  "resource_changes": [
+    {
+      "address": "module.platform.module.database[0].aws_db_instance.this",
+      "module_address": "module.platform.module.database[0]",
+      "mode": "managed",
+      "type": "aws_db_instance",
+      "name": "this",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": ["delete", "create"]
+      },
+      "action_reason": "replace_because_cannot_update"
+    },
+    {
+      "address": "module.platform.aws_ssm_parameter.this[\"database/endpoint\"]",
+      "module_address": "module.platform",
+      "mode": "managed",
+      "type": "aws_ssm_parameter",
+      "name": "this",
+      "index": "database/endpoint",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": ["update"]
+      }
+    }
+  ]
+}

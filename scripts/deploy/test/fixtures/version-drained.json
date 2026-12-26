@@ -1,0 +1,24 @@
+{
+  "deploymentName": "sereno-worker",
+  "BuildID": "v1",
+  "status": "drained",
+  "createTime": "2026-11-19T04:45:58.344461Z",
+  "routingChangedTime": "2026-11-19T04:46:18.479721Z",
+  "rampPercentage": 0,
+  "drainageInfo": {
+    "drainageStatus": "drained",
+    "lastChangedTime": "2026-11-19T04:49:18.520578Z",
+    "lastCheckedTime": "2026-11-19T04:49:18.520578Z"
+  },
+  "taskQueuesInfos": [
+    {
+      "name": "smoke",
+      "type": "workflow"
+    },
+    {
+      "name": "smoke",
+      "type": "activity"
+    }
+  ],
+  "metadata": null
+}
