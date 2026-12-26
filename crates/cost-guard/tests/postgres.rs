@@ -154,6 +154,12 @@ fn today() -> String {
 async fn ten_thousand_concurrent_calls_stop_exactly_at_hard() {
     let t = telemetry::init_for_test(config());
     let (_container, pool) = database(POOL_SIZE).await;
+    // Opening connections counts against the guard's time to answer.
+    let mut open = Vec::new();
+    for _ in 0..POOL_SIZE {
+        open.push(pool.acquire().await.expect("connect"));
+    }
+    drop(open);
     let guard = Arc::new(CostGuard::new(pool.clone(), ai_budget(100, 200)));
 
     let mut tasks = tokio::task::JoinSet::new();

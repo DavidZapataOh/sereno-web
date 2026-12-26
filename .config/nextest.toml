@@ -1,3 +1,8 @@
+# Alone: the guard refuses a call its database does not answer in time, which other tests' containers can cause.
+[[profile.default.overrides]]
+filter = "package(cost-guard) and test(=ten_thousand_concurrent_calls_stop_exactly_at_hard)"
+threads-required = "num-test-threads"
+
 [profile.ci]
 fail-fast = false
 
