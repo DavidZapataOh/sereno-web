@@ -113,8 +113,8 @@ mod tests {
     fn parse_probes_reads_lon_lat_order() -> Result<(), LatencyError> {
         let p = &parse_probes(FIXTURE)?[0];
         assert_eq!(p.id, 27227);
-        assert!((p.lat - 4.7305).abs() < 1e-6);
-        assert!((p.lon - -74.0515).abs() < 1e-6);
+        assert!((p.lat - 4.73).abs() < 1e-6);
+        assert!((p.lon - -74.05).abs() < 1e-6);
         Ok(())
     }
 

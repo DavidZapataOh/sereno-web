@@ -67,7 +67,7 @@ tests/benchmark/lighthouse-reports/
 # smoke tests
 /infra/smoke/target/
 /infra/smoke/enclave-kms/out/
-# Runtime outputs (measurement ids, target IPs) go to the private evidence folder, never here.
+# Runtime outputs (measurement ids, target IPs) are never committed.
 /infra/smoke/**/*.json
 !/infra/smoke/latency/tests/fixtures/*.json
 

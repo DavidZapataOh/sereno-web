@@ -7,7 +7,7 @@ date: 2026-11-17
 
 ## Context and Problem Statement
 
-Users upload financial documents: bank and exchange statements, tax certificates, receipts. They must be stored encrypted, never be public, survive deletion by mistake, and be readable only by the services that process them, with raw documents decrypted only inside the enclave (ADR 0002). The server that reads and writes them runs in us-east-1 (launch region, pending ADR 0001) without a NAT gateway. Where are the documents stored, and how are they encrypted?
+Users upload financial documents: bank and exchange statements, tax certificates, receipts. They must be stored encrypted, never be public, survive deletion by mistake, and be readable only by the services that process them, with raw documents decrypted only inside the enclave (ADR 0002). The server that reads and writes them runs in us-east-1 (ADR 0001) without a NAT gateway. Where are the documents stored, and how are they encrypted?
 
 ## Considered Options
 

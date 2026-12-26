@@ -59,7 +59,7 @@ jobs:
         run: squawk tests/migration-drill/*.up.sql
 
   schema-compat:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       # Next to the checkout so the cache covers it; the previous version's checkout builds into it too.

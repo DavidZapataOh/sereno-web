@@ -7,7 +7,7 @@ date: 2026-11-17
 
 ## Context and Problem Statement
 
-The API and the workers need a few kinds of short-lived shared state: login sessions and passkey ceremonies, rate limits per user and per IP, cost guards that reserve a budget before a paid call (an AI model, a WhatsApp message), and invalidation of in-process caches when a record changes. At launch all of this runs on one server in us-east-1 (launch region, pending ADR 0001), next to a single RDS for PostgreSQL 18 instance (ADR 0003). Does that state need a dedicated cache service, and if not, where does it live?
+The API and the workers need a few kinds of short-lived shared state: login sessions and passkey ceremonies, rate limits per user and per IP, cost guards that reserve a budget before a paid call (an AI model, a WhatsApp message), and invalidation of in-process caches when a record changes. At launch all of this runs on one server in us-east-1 (ADR 0001), next to a single RDS for PostgreSQL 18 instance (ADR 0003). Does that state need a dedicated cache service, and if not, where does it live?
 
 ## Considered Options
 

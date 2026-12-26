@@ -4,6 +4,7 @@ Infrastructure decisions are recorded in [MADR 4](https://adr.github.io/madr/) f
 
 | ADR                                                 | Status   | Decision                                                                                        |
 | --------------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------- |
+| [0001](0001-cloud-provider-and-region.md)           | accepted | AWS in us-east-1, backups in us-east-2; São Paulo exceeds the latency limit                     |
 | [0002](0002-confidential-compute.md)                | accepted | Nitro Enclaves on an m7g.large, data key bound to PCR0 and PCR8                                 |
 | [0003](0003-postgres.md)                            | accepted | RDS for PostgreSQL 18, single-AZ db.t4g.micro, pg_partman through pg_cron                       |
 | [0004](0004-cache-and-rate-limiting.md)             | accepted | No dedicated cache: sessions, rate limits and cost guards in PostgreSQL or process memory       |
