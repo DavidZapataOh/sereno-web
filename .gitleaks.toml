@@ -9,3 +9,12 @@ targetRules = ["generic-api-key"]
 condition = "AND"
 paths = ['''^tests/benchmark/(lhci-gate\.test\.ts|selftest/bench\.spec\.ts)$''']
 regexes = ['''^sentinel-(bench-)?bypass-[0-9a-f]+$''']
+
+# The host and deploy tests use made-up commits and tokens: 0123456789abcdef repeated, and a Grafana token of an
+# organization "1234".
+[[allowlists]]
+description = "Made-up values in the host and deploy tests"
+targetRules = ["generic-api-key", "grafana-cloud-api-token"]
+condition = "AND"
+paths = ['''^(scripts/deploy/test/deploy|infra/host/tests/otelcol-secrets)\.bats$''']
+regexes = ['''^(0123456789abcdef)+(01234567)?$''', '''^glc_eyJvIjoiMTIzNCIs''']
