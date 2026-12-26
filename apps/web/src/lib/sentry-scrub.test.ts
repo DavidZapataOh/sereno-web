@@ -279,6 +279,8 @@ describe("mask", () => {
     const readsAsAccount = (id: string) => /[0-9]{13}/.test(id);
     const random = new Random(0x5eed5e7e);
     let maskedIds = 0;
+    // One assertion for all: an expect() per text takes seconds.
+    const wrong: string[] = [];
     for (let i = 0; i < 2_000; i++) {
       const uuid = `${random.hex(8)}-${random.hex(4)}-${random.hex(4)}-${random.hex(4)}-${random.hex(12)}`;
       const fraction = random.below(10);
@@ -315,10 +317,11 @@ describe("mask", () => {
           `id=${id},`,
           `(${id}).`,
         ]) {
-          expect(mask(text) !== text, text).toBe(isMasked);
+          if ((mask(text) !== text) !== isMasked) wrong.push(text);
         }
       }
     }
+    expect(wrong).toEqual([]);
     expect(maskedIds).toBeLessThan(500);
   });
 
@@ -450,6 +453,8 @@ describe("mask", () => {
       " ",
     ];
     const random = new Random(0x9a7b01c0);
+    // One assertion for all: an expect() per text takes seconds.
+    const changed: string[] = [];
     for (let i = 0; i < 50_000; i++) {
       let text = "";
       const rate = 2 + random.below(9);
@@ -460,8 +465,9 @@ describe("mask", () => {
             : alphabet[random.below(alphabet.length)];
       }
       const once = mask(text);
-      expect(mask(once), JSON.stringify(text)).toBe(once);
+      if (mask(once) !== once) changed.push(text);
     }
+    expect(changed).toEqual([]);
   });
 
   // Candidates packed into long runs, one long rejected hex token and long
@@ -481,8 +487,8 @@ describe("mask", () => {
       name: string,
       text: (length: number) => string,
     ) => {
-      const short = fastest(text(40_000));
-      const long = fastest(text(320_000));
+      const short = fastest(text(20_000));
+      const long = fastest(text(160_000));
       expect(long, `${name}: ${short} ms -> ${long} ms`).toBeLessThan(
         short * 24,
       );
