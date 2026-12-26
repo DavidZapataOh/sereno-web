@@ -1,4 +1,5 @@
-Unmodified RIPE Atlas API v2 responses, captured 2026-11-17 from the public endpoints (no API key).
+RIPE Atlas API v2 responses, captured 2026-11-17 from the public endpoints (no API key). The probes' addresses are
+replaced with 192.0.2.0/24 (RFC 5737), their descriptions removed and their coordinates cut to two decimals.
 
 probes-co.json
   https://atlas.ripe.net/api/v2/probes/?country_code=CO&asn_v4=3816&status=1&tags=system-ipv4-stable-1d

@@ -20,7 +20,7 @@ Sereno's users are in Colombia and AWS has no region there. Which provider and r
 
 Chosen option: AWS in us-east-1, because it is the only measured region within the latency limit and it is also the cheaper of the two. Backups and recovery go to us-east-2.
 
-Round trip measured with RIPE Atlas probes on home networks, every day from 19:00 to 22:00 Colombia time for 7 days (2026-11-17 to 2026-11-23):
+Round trip measured from RIPE Atlas probes connected to consumer operators (not all of them state whether they sit in a home), every day from 19:00 to 22:00 Colombia time for 7 days (2026-11-17 to 2026-11-23):
 
 | City     | Operator | Probes | us-east-1 p50 / p95 (ms) | sa-east-1 p50 / p95 (ms) |
 | -------- | -------- | -----: | -----------------------: | -----------------------: |
@@ -44,15 +44,15 @@ Google Cloud, Azure and smaller providers were not measured or priced. AWS was k
 
 International transfer (Ley 1581 de 2012), internal legal analysis of 2026-11-17, not reviewed by an outside lawyer:
 
-- AWS processes the data on Sereno's behalf, so this is a transmission between controller and processor. It needs a contract with the content of article 2.2.2.25.5.2 of Decreto 1074 de 2015, not the user's consent.
+- AWS processes the data on Sereno's behalf, so this is a transmission between controller and processor. It needs a contract with the content of article 2.2.2.25.5.2 of Decreto 1074 de 2015, not the user's consent. Open condition: the standard agreements of AWS and the other providers do not state the duty to follow Sereno's own processing policy, and Temporal's covers only customers under European law. Both must be covered before real user data is processed, in any region.
 - The United States is on the list of countries with an adequate level of protection of the Superintendencia de Industria y Comercio. Brazil is not listed by name.
-- São Paulo would not keep the data out of the United States: the web, Temporal Cloud and the messaging provider process data there anyway. It would add a second country and, probably, Brazil's own data protection law.
+- São Paulo would not keep the data out of the United States: its backups, the web and the messaging provider would still be there. It would add a second country and, probably, Brazil's own data protection law.
 
 ### Consequences
 
 - Good, because the slowest measured network leaves about 29 ms below the limit.
 - Good, because it costs USD 60.40 a month less than São Paulo with no users and USD 248.91 less at 5,000.
-- Good, because the web functions already run in Virginia (`iad1`, ADR 0008), next to the API.
+- Good, because Vercel's default function region is also Virginia (`iad1`), next to the API; the project does not pin it yet (ADR 0008).
 - Bad, because the evidence covers two cities and 6 probe assignments; Cali and Barranquilla are unknown until real users connect.
 - Bad, because every request leaves the country, so screens must not chain round trips.
 
@@ -69,6 +69,8 @@ Whole stack, lean profile, on-demand (cost model run on 2026-12-26):
 | 0     |                    129.11 |                    189.51 |
 | 1,000 |                    171.33 |                    241.87 |
 | 5,000 |                    493.78 |                    742.69 |
+
+ADR 0011 shows USD 1.20 a month less because its model run, of 2026-11-17, had four secrets instead of seven.
 
 ## Upgrade Triggers
 
