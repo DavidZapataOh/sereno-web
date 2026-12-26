@@ -8,7 +8,7 @@
 #     2. For 10 minutes: pgbench writes 200 transactions a second to drill.drill_load from the host, and oha sends 200
 #        requests a second from here to the API's /readyz (which reads the database), the first minute apart
 #        as the baseline. oha keeps every answer of the rest in <out-dir>/load.db (needs sqlite3).
-#     3. Once the first minute is over, applies the migrations on the host.
+#     3. 15 seconds after the first minute, applies the migrations on the host.
 #     4. Judges it: no 5xx, every request answered, p99 under load and while the migrations ran below twice the
 #        first minute's, no answer while they ran taking a second or more, pgbench without errors and on pace,
 #        and the migrations done before the load ends. Writes <out-dir>/report.json, prints it
@@ -96,6 +96,9 @@ rm -f "$out/load.db"
 load 9m --db-url "$out/load.db" >"$out/load.json" &
 under_load=$!
 pids+=("$under_load")
+# This oha opens its own 50 connections. One whose handshake loses a packet on the way takes 3 to 6 seconds, which
+# the p99 of the load counts but the migrations did not cause.
+sleep 15
 
 migrations_started="$(date +%s)"
 migrations_exit=0

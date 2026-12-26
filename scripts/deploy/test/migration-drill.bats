@@ -400,7 +400,9 @@ case "$*" in
   *) cat "$OHA_LOAD" ;;
 esac
 EOF
-  chmod +x "$FAKE_RUN" "$fakes/oha"
+  # The drill's own wait is logged among the host's commands; ssm-run.sh's polls are not.
+  printf '#!/bin/sh\n[ "$1" != 15 ] || echo "sleep 15" >>"$COMMANDS"\n' >"$fakes/sleep"
+  chmod +x "$FAKE_RUN" "$fakes/oha" "$fakes/sleep"
   export PGBENCH_FIXTURE="$fixtures/pgbench-passed.txt"
 }
 
@@ -419,7 +421,8 @@ EOF
   [[ "$(head -1 "$COMMANDS")" == "rm -rf $d && mkdir -m 700 $d && base64 -d <<'PAYLOAD' | tar -xz --no-same-owner -C $d" ]]
   grep -qx "$d/migration-drill-host.sh prepare" "$COMMANDS"
   grep -qx "$d/migration-drill-host.sh pgbench 600" "$COMMANDS"
-  grep -qx "$d/migration-drill-host.sh migrate" "$COMMANDS"
+  # The load opens its connections before the migrations start.
+  [ "$(grep -A1 -x 'sleep 15' "$COMMANDS" | tail -1)" = "$d/migration-drill-host.sh migrate" ]
   [ "$(tail -1 "$COMMANDS")" = "$d/migration-drill-host.sh cleanup; code=\$?; rm -rf $d; exit \$code" ]
   [ ! -e "$PAYLOAD" ]
   grep -qx 'oha -z 1m -q 200 -w --no-tui --output-format json https://api.staging.sereno.finance/readyz' "$CALLS"
