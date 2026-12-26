@@ -1,1 +1,242 @@
-{"status":"PROMOTED","started_at":"2026-11-19T15:00:00Z","finished_at":"2026-11-19T15:26:21Z","rollback_seconds":null,"verdicts":[{"phase":"canary","minute":1,"at":"2026-11-19T15:02:12Z","alerts_ok":true},{"phase":"canary","minute":2,"at":"2026-11-19T15:03:12Z","alerts_ok":true},{"phase":"canary","minute":3,"at":"2026-11-19T15:04:12Z","alerts_ok":true,"verdict":"PROMOTE","new":{"requests":120,"error_rate":0,"p99_ms":2.8396250000000003},"old":{"requests":120,"error_rate":0,"p99_ms":7.904415999999999},"reason":"120 requests on the new release, 5xx and p99 within limits"},{"phase":"canary","minute":4,"at":"2026-11-19T15:05:12Z","alerts_ok":true,"verdict":"PROMOTE","new":{"requests":160,"error_rate":0,"p99_ms":2.8396250000000003},"old":{"requests":160,"error_rate":0,"p99_ms":7.904415999999999},"reason":"160 requests on the new release, 5xx and p99 within limits"},{"phase":"canary","minute":5,"at":"2026-11-19T15:06:12Z","alerts_ok":true,"verdict":"PROMOTE","new":{"requests":200,"error_rate":0,"p99_ms":2.8396250000000003},"old":{"requests":200,"error_rate":0,"p99_ms":7.904415999999999},"reason":"200 requests on the new release, 5xx and p99 within limits"},{"phase":"canary","minute":6,"at":"2026-11-19T15:07:12Z","alerts_ok":true,"verdict":"PROMOTE","new":{"requests":240,"error_rate":0,"p99_ms":2.8396250000000003},"old":{"requests":240,"error_rate":0,"p99_ms":7.904415999999999},"reason":"240 requests on the new release, 5xx and p99 within limits"},{"phase":"canary","minute":7,"at":"2026-11-19T15:08:12Z","alerts_ok":true,"verdict":"PROMOTE","new":{"requests":280,"error_rate":0,"p99_ms":2.8396250000000003},"old":{"requests":280,"error_rate":0,"p99_ms":7.904415999999999},"reason":"280 requests on the new release, 5xx and p99 within limits"},{"phase":"canary","minute":8,"at":"2026-11-19T15:09:12Z","alerts_ok":true,"verdict":"PROMOTE","new":{"requests":320,"error_rate":0,"p99_ms":2.8396250000000003},"old":{"requests":320,"error_rate":0,"p99_ms":7.904415999999999},"reason":"320 requests on the new release, 5xx and p99 within limits"},{"phase":"canary","minute":9,"at":"2026-11-19T15:10:12Z","alerts_ok":true,"verdict":"PROMOTE","new":{"requests":360,"error_rate":0,"p99_ms":2.8396250000000003},"old":{"requests":360,"error_rate":0,"p99_ms":7.904415999999999},"reason":"360 requests on the new release, 5xx and p99 within limits"},{"phase":"canary","minute":10,"at":"2026-11-19T15:11:12Z","alerts_ok":true,"verdict":"PROMOTE","new":{"requests":400,"error_rate":0,"p99_ms":2.8396250000000003},"old":{"requests":400,"error_rate":0,"p99_ms":7.904415999999999},"reason":"400 requests on the new release, 5xx and p99 within limits"},{"phase":"full","minute":1,"at":"2026-11-19T15:12:12Z","alerts_ok":true},{"phase":"full","minute":2,"at":"2026-11-19T15:13:12Z","alerts_ok":true},{"phase":"full","minute":3,"at":"2026-11-19T15:14:12Z","alerts_ok":true,"verdict":"PROMOTE","new":{"requests":120,"error_rate":0,"p99_ms":2.8396250000000003},"old":{"requests":400,"error_rate":0,"p99_ms":7.904415999999999},"reason":"120 requests on the new release, 5xx and p99 within limits"},{"phase":"full","minute":4,"at":"2026-11-19T15:15:12Z","alerts_ok":true,"verdict":"PROMOTE","new":{"requests":160,"error_rate":0,"p99_ms":2.8396250000000003},"old":{"requests":400,"error_rate":0,"p99_ms":7.904415999999999},"reason":"160 requests on the new release, 5xx and p99 within limits"},{"phase":"full","minute":5,"at":"2026-11-19T15:16:12Z","alerts_ok":true,"verdict":"PROMOTE","new":{"requests":200,"error_rate":0,"p99_ms":2.8396250000000003},"old":{"requests":400,"error_rate":0,"p99_ms":7.904415999999999},"reason":"200 requests on the new release, 5xx and p99 within limits"},{"phase":"full","minute":6,"at":"2026-11-19T15:17:12Z","alerts_ok":true,"verdict":"PROMOTE","new":{"requests":240,"error_rate":0,"p99_ms":2.8396250000000003},"old":{"requests":400,"error_rate":0,"p99_ms":7.904415999999999},"reason":"240 requests on the new release, 5xx and p99 within limits"},{"phase":"full","minute":7,"at":"2026-11-19T15:18:12Z","alerts_ok":true,"verdict":"PROMOTE","new":{"requests":280,"error_rate":0,"p99_ms":2.8396250000000003},"old":{"requests":400,"error_rate":0,"p99_ms":7.904415999999999},"reason":"280 requests on the new release, 5xx and p99 within limits"},{"phase":"full","minute":8,"at":"2026-11-19T15:19:12Z","alerts_ok":true,"verdict":"PROMOTE","new":{"requests":320,"error_rate":0,"p99_ms":2.8396250000000003},"old":{"requests":400,"error_rate":0,"p99_ms":7.904415999999999},"reason":"320 requests on the new release, 5xx and p99 within limits"},{"phase":"full","minute":9,"at":"2026-11-19T15:20:12Z","alerts_ok":true,"verdict":"PROMOTE","new":{"requests":360,"error_rate":0,"p99_ms":2.8396250000000003},"old":{"requests":400,"error_rate":0,"p99_ms":7.904415999999999},"reason":"360 requests on the new release, 5xx and p99 within limits"},{"phase":"full","minute":10,"at":"2026-11-19T15:21:12Z","alerts_ok":true,"verdict":"PROMOTE","new":{"requests":400,"error_rate":0,"p99_ms":2.8396250000000003},"old":{"requests":400,"error_rate":0,"p99_ms":7.904415999999999},"reason":"400 requests on the new release, 5xx and p99 within limits"},{"phase":"full","minute":11,"at":"2026-11-19T15:22:12Z","alerts_ok":true,"verdict":"PROMOTE","new":{"requests":440,"error_rate":0,"p99_ms":2.8396250000000003},"old":{"requests":400,"error_rate":0,"p99_ms":7.904415999999999},"reason":"440 requests on the new release, 5xx and p99 within limits"},{"phase":"full","minute":12,"at":"2026-11-19T15:23:12Z","alerts_ok":true,"verdict":"PROMOTE","new":{"requests":480,"error_rate":0,"p99_ms":2.8396250000000003},"old":{"requests":400,"error_rate":0,"p99_ms":7.904415999999999},"reason":"480 requests on the new release, 5xx and p99 within limits"},{"phase":"full","minute":13,"at":"2026-11-19T15:24:12Z","alerts_ok":true,"verdict":"PROMOTE","new":{"requests":520,"error_rate":0,"p99_ms":2.8396250000000003},"old":{"requests":400,"error_rate":0,"p99_ms":7.904415999999999},"reason":"520 requests on the new release, 5xx and p99 within limits"},{"phase":"full","minute":14,"at":"2026-11-19T15:25:12Z","alerts_ok":true,"verdict":"PROMOTE","new":{"requests":560,"error_rate":0,"p99_ms":2.8396250000000003},"old":{"requests":400,"error_rate":0,"p99_ms":7.904415999999999},"reason":"560 requests on the new release, 5xx and p99 within limits"},{"phase":"full","minute":15,"at":"2026-11-19T15:26:12Z","alerts_ok":true,"verdict":"PROMOTE","new":{"requests":600,"error_rate":0,"p99_ms":2.8396250000000003},"old":{"requests":400,"error_rate":0,"p99_ms":7.904415999999999},"reason":"600 requests on the new release, 5xx and p99 within limits"}]}
+{
+  "status": "PROMOTED",
+  "started_at": "2026-11-19T15:00:00Z",
+  "finished_at": "2026-11-19T15:26:21Z",
+  "rollback_seconds": null,
+  "verdicts": [
+    {
+      "phase": "canary",
+      "minute": 1,
+      "at": "2026-11-19T15:02:12Z",
+      "alerts_ok": true
+    },
+    {
+      "phase": "canary",
+      "minute": 2,
+      "at": "2026-11-19T15:03:12Z",
+      "alerts_ok": true
+    },
+    {
+      "phase": "canary",
+      "minute": 3,
+      "at": "2026-11-19T15:04:12Z",
+      "alerts_ok": true,
+      "verdict": "PROMOTE",
+      "new": { "requests": 120, "error_rate": 0, "p99_ms": 2.8396250000000003 },
+      "old": { "requests": 120, "error_rate": 0, "p99_ms": 7.904415999999999 },
+      "reason": "120 requests on the new release, 5xx and p99 within limits"
+    },
+    {
+      "phase": "canary",
+      "minute": 4,
+      "at": "2026-11-19T15:05:12Z",
+      "alerts_ok": true,
+      "verdict": "PROMOTE",
+      "new": { "requests": 160, "error_rate": 0, "p99_ms": 2.8396250000000003 },
+      "old": { "requests": 160, "error_rate": 0, "p99_ms": 7.904415999999999 },
+      "reason": "160 requests on the new release, 5xx and p99 within limits"
+    },
+    {
+      "phase": "canary",
+      "minute": 5,
+      "at": "2026-11-19T15:06:12Z",
+      "alerts_ok": true,
+      "verdict": "PROMOTE",
+      "new": { "requests": 200, "error_rate": 0, "p99_ms": 2.8396250000000003 },
+      "old": { "requests": 200, "error_rate": 0, "p99_ms": 7.904415999999999 },
+      "reason": "200 requests on the new release, 5xx and p99 within limits"
+    },
+    {
+      "phase": "canary",
+      "minute": 6,
+      "at": "2026-11-19T15:07:12Z",
+      "alerts_ok": true,
+      "verdict": "PROMOTE",
+      "new": { "requests": 240, "error_rate": 0, "p99_ms": 2.8396250000000003 },
+      "old": { "requests": 240, "error_rate": 0, "p99_ms": 7.904415999999999 },
+      "reason": "240 requests on the new release, 5xx and p99 within limits"
+    },
+    {
+      "phase": "canary",
+      "minute": 7,
+      "at": "2026-11-19T15:08:12Z",
+      "alerts_ok": true,
+      "verdict": "PROMOTE",
+      "new": { "requests": 280, "error_rate": 0, "p99_ms": 2.8396250000000003 },
+      "old": { "requests": 280, "error_rate": 0, "p99_ms": 7.904415999999999 },
+      "reason": "280 requests on the new release, 5xx and p99 within limits"
+    },
+    {
+      "phase": "canary",
+      "minute": 8,
+      "at": "2026-11-19T15:09:12Z",
+      "alerts_ok": true,
+      "verdict": "PROMOTE",
+      "new": { "requests": 320, "error_rate": 0, "p99_ms": 2.8396250000000003 },
+      "old": { "requests": 320, "error_rate": 0, "p99_ms": 7.904415999999999 },
+      "reason": "320 requests on the new release, 5xx and p99 within limits"
+    },
+    {
+      "phase": "canary",
+      "minute": 9,
+      "at": "2026-11-19T15:10:12Z",
+      "alerts_ok": true,
+      "verdict": "PROMOTE",
+      "new": { "requests": 360, "error_rate": 0, "p99_ms": 2.8396250000000003 },
+      "old": { "requests": 360, "error_rate": 0, "p99_ms": 7.904415999999999 },
+      "reason": "360 requests on the new release, 5xx and p99 within limits"
+    },
+    {
+      "phase": "canary",
+      "minute": 10,
+      "at": "2026-11-19T15:11:12Z",
+      "alerts_ok": true,
+      "verdict": "PROMOTE",
+      "new": { "requests": 400, "error_rate": 0, "p99_ms": 2.8396250000000003 },
+      "old": { "requests": 400, "error_rate": 0, "p99_ms": 7.904415999999999 },
+      "reason": "400 requests on the new release, 5xx and p99 within limits"
+    },
+    {
+      "phase": "full",
+      "minute": 1,
+      "at": "2026-11-19T15:12:12Z",
+      "alerts_ok": true
+    },
+    {
+      "phase": "full",
+      "minute": 2,
+      "at": "2026-11-19T15:13:12Z",
+      "alerts_ok": true
+    },
+    {
+      "phase": "full",
+      "minute": 3,
+      "at": "2026-11-19T15:14:12Z",
+      "alerts_ok": true,
+      "verdict": "PROMOTE",
+      "new": { "requests": 120, "error_rate": 0, "p99_ms": 2.8396250000000003 },
+      "old": { "requests": 400, "error_rate": 0, "p99_ms": 7.904415999999999 },
+      "reason": "120 requests on the new release, 5xx and p99 within limits"
+    },
+    {
+      "phase": "full",
+      "minute": 4,
+      "at": "2026-11-19T15:15:12Z",
+      "alerts_ok": true,
+      "verdict": "PROMOTE",
+      "new": { "requests": 160, "error_rate": 0, "p99_ms": 2.8396250000000003 },
+      "old": { "requests": 400, "error_rate": 0, "p99_ms": 7.904415999999999 },
+      "reason": "160 requests on the new release, 5xx and p99 within limits"
+    },
+    {
+      "phase": "full",
+      "minute": 5,
+      "at": "2026-11-19T15:16:12Z",
+      "alerts_ok": true,
+      "verdict": "PROMOTE",
+      "new": { "requests": 200, "error_rate": 0, "p99_ms": 2.8396250000000003 },
+      "old": { "requests": 400, "error_rate": 0, "p99_ms": 7.904415999999999 },
+      "reason": "200 requests on the new release, 5xx and p99 within limits"
+    },
+    {
+      "phase": "full",
+      "minute": 6,
+      "at": "2026-11-19T15:17:12Z",
+      "alerts_ok": true,
+      "verdict": "PROMOTE",
+      "new": { "requests": 240, "error_rate": 0, "p99_ms": 2.8396250000000003 },
+      "old": { "requests": 400, "error_rate": 0, "p99_ms": 7.904415999999999 },
+      "reason": "240 requests on the new release, 5xx and p99 within limits"
+    },
+    {
+      "phase": "full",
+      "minute": 7,
+      "at": "2026-11-19T15:18:12Z",
+      "alerts_ok": true,
+      "verdict": "PROMOTE",
+      "new": { "requests": 280, "error_rate": 0, "p99_ms": 2.8396250000000003 },
+      "old": { "requests": 400, "error_rate": 0, "p99_ms": 7.904415999999999 },
+      "reason": "280 requests on the new release, 5xx and p99 within limits"
+    },
+    {
+      "phase": "full",
+      "minute": 8,
+      "at": "2026-11-19T15:19:12Z",
+      "alerts_ok": true,
+      "verdict": "PROMOTE",
+      "new": { "requests": 320, "error_rate": 0, "p99_ms": 2.8396250000000003 },
+      "old": { "requests": 400, "error_rate": 0, "p99_ms": 7.904415999999999 },
+      "reason": "320 requests on the new release, 5xx and p99 within limits"
+    },
+    {
+      "phase": "full",
+      "minute": 9,
+      "at": "2026-11-19T15:20:12Z",
+      "alerts_ok": true,
+      "verdict": "PROMOTE",
+      "new": { "requests": 360, "error_rate": 0, "p99_ms": 2.8396250000000003 },
+      "old": { "requests": 400, "error_rate": 0, "p99_ms": 7.904415999999999 },
+      "reason": "360 requests on the new release, 5xx and p99 within limits"
+    },
+    {
+      "phase": "full",
+      "minute": 10,
+      "at": "2026-11-19T15:21:12Z",
+      "alerts_ok": true,
+      "verdict": "PROMOTE",
+      "new": { "requests": 400, "error_rate": 0, "p99_ms": 2.8396250000000003 },
+      "old": { "requests": 400, "error_rate": 0, "p99_ms": 7.904415999999999 },
+      "reason": "400 requests on the new release, 5xx and p99 within limits"
+    },
+    {
+      "phase": "full",
+      "minute": 11,
+      "at": "2026-11-19T15:22:12Z",
+      "alerts_ok": true,
+      "verdict": "PROMOTE",
+      "new": { "requests": 440, "error_rate": 0, "p99_ms": 2.8396250000000003 },
+      "old": { "requests": 400, "error_rate": 0, "p99_ms": 7.904415999999999 },
+      "reason": "440 requests on the new release, 5xx and p99 within limits"
+    },
+    {
+      "phase": "full",
+      "minute": 12,
+      "at": "2026-11-19T15:23:12Z",
+      "alerts_ok": true,
+      "verdict": "PROMOTE",
+      "new": { "requests": 480, "error_rate": 0, "p99_ms": 2.8396250000000003 },
+      "old": { "requests": 400, "error_rate": 0, "p99_ms": 7.904415999999999 },
+      "reason": "480 requests on the new release, 5xx and p99 within limits"
+    },
+    {
+      "phase": "full",
+      "minute": 13,
+      "at": "2026-11-19T15:24:12Z",
+      "alerts_ok": true,
+      "verdict": "PROMOTE",
+      "new": { "requests": 520, "error_rate": 0, "p99_ms": 2.8396250000000003 },
+      "old": { "requests": 400, "error_rate": 0, "p99_ms": 7.904415999999999 },
+      "reason": "520 requests on the new release, 5xx and p99 within limits"
+    },
+    {
+      "phase": "full",
+      "minute": 14,
+      "at": "2026-11-19T15:25:12Z",
+      "alerts_ok": true,
+      "verdict": "PROMOTE",
+      "new": { "requests": 560, "error_rate": 0, "p99_ms": 2.8396250000000003 },
+      "old": { "requests": 400, "error_rate": 0, "p99_ms": 7.904415999999999 },
+      "reason": "560 requests on the new release, 5xx and p99 within limits"
+    },
+    {
+      "phase": "full",
+      "minute": 15,
+      "at": "2026-11-19T15:26:12Z",
+      "alerts_ok": true,
+      "verdict": "PROMOTE",
+      "new": { "requests": 600, "error_rate": 0, "p99_ms": 2.8396250000000003 },
+      "old": { "requests": 400, "error_rate": 0, "p99_ms": 7.904415999999999 },
+      "reason": "600 requests on the new release, 5xx and p99 within limits"
+    }
+  ]
+}

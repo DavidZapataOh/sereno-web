@@ -129,7 +129,7 @@ run "six_slos_with_launch_objectives" {
       for r in grafana_rule_group.this["slo-extra"].rule : r.name => [r.labels, r.for, r.is_paused, r.no_data_state]
       } == {
       "unverified-figures"           = [tomap({ severity = "page", sereno_env = "prod" }), "0s", false, "OK"]
-      "api-down"                     = [tomap({ severity = "page", sereno_env = "prod" }), "4m", false, "OK"]
+      "api-down"                     = [tomap({ severity = "page", sereno_env = "prod" }), "2m", false, "OK"]
       "worker-activity-failure-rate" = [tomap({ severity = "notify", sereno_env = "prod" }), "0s", false, "OK"]
       "first-number-p50"             = [tomap({ severity = "notify", sereno_env = "prod" }), "15m", false, "OK"]
     }
@@ -411,9 +411,9 @@ run "cost_alerts" {
       "cost-guard-hard-block"  = "sum by (kind) (increase(cost_guard_blocked_total{deployment_environment_name=\"prod\",limit=\"hard\"}[15m]))"
       "cost-guard-unavailable" = "sum by (kind) (increase(cost_guard_blocked_total{deployment_environment_name=\"prod\",limit=\"unavailable\"}[5m]))"
       "ai-spend-daily"         = "sum(increase(ai_cost_usd_total{deployment_environment_name=\"prod\"}[24h]))"
-      "free-quota-80"          = "label_replace(max(grafanacloud_org_logs_usage) / 50, \"quota\", \"logs-gb\", \"\", \"\") or label_replace(absent(grafanacloud_org_logs_usage), \"quota\", \"logs-gb-missing\", \"\", \"\") or label_replace(sum(grafanacloud_instance_active_series) / 10000, \"quota\", \"metrics-series\", \"\", \"\") or label_replace(absent(grafanacloud_instance_active_series), \"quota\", \"metrics-series-missing\", \"\", \"\") or label_replace(max(grafanacloud_org_sm_billable_check_executions) / 100000, \"quota\", \"synthetic-executions\", \"\", \"\") or label_replace(absent(grafanacloud_org_sm_billable_check_executions), \"quota\", \"synthetic-executions-missing\", \"\", \"\") or label_replace(max(grafanacloud_org_traces_usage) / 50, \"quota\", \"traces-gb\", \"\", \"\") or label_replace(absent(grafanacloud_org_traces_usage), \"quota\", \"traces-gb-missing\", \"\", \"\")"
+      "free-quota-80"          = "label_replace((sum(avg_over_time(grafanacloud_logs_instance_billable_bytes_received_per_second[1d])) * 2592000 / 1e9) / 50, \"quota\", \"logs-gb\", \"\", \"\") or label_replace(absent(grafanacloud_logs_instance_billable_bytes_received_per_second), \"quota\", \"logs-gb-missing\", \"\", \"\") or label_replace((sum(grafanacloud_instance_active_series)) / 10000, \"quota\", \"metrics-series\", \"\", \"\") or label_replace(absent(grafanacloud_instance_active_series), \"quota\", \"metrics-series-missing\", \"\", \"\") or label_replace((sum(avg_over_time(grafanacloud_traces_instance_bytes_received_per_second[1d])) * 2592000 / 1e9) / 50, \"quota\", \"traces-gb\", \"\", \"\") or label_replace(absent(grafanacloud_traces_instance_bytes_received_per_second), \"quota\", \"traces-gb-missing\", \"\", \"\")"
     }
-    error_message = "Each cost rule reads its own signal; the quota compares month-to-date usage with Grafana Cloud Free's 10k series, 50 GB of logs and traces and 100k synthetic executions, and a usage metric that goes missing alerts as <quota>-missing."
+    error_message = "Each cost rule reads its own signal; the quota compares live active series with Grafana Cloud Free's 10k and a month of logs and traces at the last day's pace with its 50 GB each, and a usage metric that goes missing alerts as <quota>-missing."
   }
 
   assert {

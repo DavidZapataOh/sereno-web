@@ -4,15 +4,15 @@ Secrets Manager entries for one stack, `sereno/<stack>/<key>`, encrypted with th
 
 No value ever passes through Terraform: the module creates empty secrets, and the rotation function or an operator writes their values. The custom checkov check `CKV_SERENO_1` (`infra/policies`) rejects any resource that would store a secret in the state.
 
-| Key | Written by | Read by |
-| --- | --- | --- |
-| `temporal/api-key` | rotation function, on creation and every 30 days | host |
-| `temporal/codec-key` | operator | host |
-| `whatsapp/system-user-token` | operator | host |
-| `whatsapp/app-secret` | operator | host |
-| `grafana/tokens` | operator (a staging session: `up`) | host: the Collector, the API canary |
-| `telemetry/keys` | operator (a staging session: `up`) | host: the Collector |
-| `telemetry/user-hash-key` | operator (a staging session: `up`) | host: the API and the worker |
+| Key                          | Written by                                       | Read by                             |
+| ---------------------------- | ------------------------------------------------ | ----------------------------------- |
+| `temporal/api-key`           | rotation function, on creation and every 30 days | host                                |
+| `temporal/codec-key`         | operator                                         | host                                |
+| `whatsapp/system-user-token` | operator                                         | host                                |
+| `whatsapp/app-secret`        | operator                                         | host                                |
+| `grafana/tokens`             | operator (a staging session: `up`)               | host: the Collector, the API canary |
+| `telemetry/keys`             | operator (a staging session: `up`)               | host: the Collector                 |
+| `telemetry/user-hash-key`    | operator (a staging session: `up`)               | host: the API and the worker        |
 
 The rotation function authenticates to Temporal Cloud with the Namespace Admin key stored in bootstrap (`temporal_rotator_secret_arn`). That key is not part of `secret_arns`, so the host is never granted it.
 

@@ -1,10 +1,7 @@
 {
   "title": "Operations",
   "description": "Rate, errors and duration per service, the host's memory, CPU and disk, and Temporal.",
-  "tags": [
-    "sereno",
-    "operations"
-  ],
+  "tags": ["sereno", "operations"],
   "editable": true,
   "graphTooltip": 1,
   "timezone": "browser",

@@ -1,0 +1,159 @@
+name: observability-staging
+
+# Checks staging's telemetry while a session runs: no personal data in Grafana (pii-audit.sh), each SLO
+# and alert rule firing when broken on purpose (slo-drill.sh), the free quotas at 1,000 users
+# (free-tier-fit.sh) and, for each entry that has its route, one trace across every hop (trace-chain.sh).
+# Pull requests that touch the telemetry run the read-only checks when staging is up and leave a note when
+# it is down. The drills stop the API and send bad events through the host, which takes the apply role: it
+# trusts main only, so they run from a manual dispatch on main.
+on:
+  workflow_dispatch:
+    inputs:
+      users:
+        description: "Active users the session's traffic stands for (free-tier-fit.sh)"
+        type: number
+        default: 0
+  pull_request:
+    paths:
+      - crates/telemetry/**
+      - infra/collector/**
+      - infra/modules/observability/**
+      - apps/web/src/instrumentation*
+      - apps/web/src/lib/otel-config.ts
+      - apps/web/src/lib/sentry-*
+      - apps/web/src/sentry.*.config.ts
+      - infra/host/otelcol*
+      - infra/modules/host/**
+      - scripts/observability/**
+
+concurrency:
+  group: observability-staging
+  cancel-in-progress: false
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  STATE_BUCKET: sereno-tfstate-${{ vars.AWS_ACCOUNT_ID_STAGING }}
+  GRAFANA_URL: ${{ vars.GRAFANA_URL }}
+  SENTRY_ORG: sereno-kx
+
+jobs:
+  status:
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    outputs:
+      up: ${{ steps.status.outputs.up }}
+      since: ${{ steps.status.outputs.since }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: infra/scripts
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID_STAGING }}:role/github-terraform-plan
+          aws-region: us-east-1
+      - name: Is staging up?
+        id: status
+        run: |
+          status="$(infra/scripts/staging-status.sh "$STATE_BUCKET")"
+          echo "staging: $status"
+          if [[ "$status" == up* ]]; then
+            echo up=true >>"$GITHUB_OUTPUT"
+            since="$(infra/scripts/staging-ledger.sh show "$STATE_BUCKET" | jq -rs 'map(select(.down == null)) | last | .up | fromdateiso8601')"
+            echo "since=$since" >>"$GITHUB_OUTPUT"
+          else
+            echo up=false >>"$GITHUB_OUTPUT"
+          fi
+      - name: Note that the checks did not run
+        if: steps.status.outputs.up == 'false' && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "Staging is down, so the observability checks (personal data, SLO alerts, free quotas, traces) did not run for this change. Bring staging up (workflow \`staging\`) and run \`observability-staging\` from main before merging."
+      - name: Fail a manual run on a staging that is down
+        if: steps.status.outputs.up == 'false' && github.event_name == 'workflow_dispatch'
+        run: |
+          echo "::error::Staging is down. Bring it up (workflow staging) and run this again."
+          exit 1
+
+  verify:
+    needs: status
+    if: needs.status.outputs.up == 'true'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      GRAFANA_READ_TOKEN: ${{ secrets.GRAFANA_READ_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: No personal data in staging's traces and logs
+        env:
+          OTEL_URL: https://otel.staging.sereno.finance
+          OTLP_BEARER_TOKEN: ${{ secrets.OTLP_BEARER_TOKEN_STAGING }}
+        run: scripts/observability/pii-audit.sh --seed
+      # Exit 2: the entry has no route yet; the trace is checked once it does.
+      - name: One trace across every hop
+        run: |
+          for entry in web whatsapp; do
+            code=0
+            scripts/observability/trace-chain.sh "$entry" || code=$?
+            case "$code" in
+              0) ;;
+              2) echo "::warning::trace-chain $entry: the entry has no route yet, so its trace is not checked." ;;
+              *) exit "$code" ;;
+            esac
+          done
+      - if: github.event_name == 'workflow_dispatch'
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID_STAGING }}:role/github-terraform-apply
+          aws-region: us-east-1
+      # slo-drill.sh waits 420 s for an SLO (Grafana SLO's fixed 2-minute wait plus the span metrics' 60 s
+      # flush) and 360 s for an alert rule. Each metric drill has its own unit on the host, so they run side
+      # by side. api-down also fires during the api-availability outage; its own drill then waits for that
+      # alert to resolve before stopping the API again.
+      - name: Each SLO alert fires within 7 minutes and api-down within 6
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          # The apply role trusts this workflow on main only.
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::The drills run from main only."; exit 1; }
+          export STAGING_HOST_ID
+          STAGING_HOST_ID="$(aws s3 cp "s3://$STATE_BUCKET/staging.tfstate" - | jq -r '.outputs.host_instance_id.value')"
+          logs="$(mktemp -d)"
+          drill() { scripts/observability/slo-drill.sh "$1" >"$logs/$1.log" 2>&1 || echo "$1" >>"$logs/failed"; }
+          { drill api-availability; drill api-down; } &
+          for name in unverified-figures web-availability first-number-latency whatsapp-reply-latency \
+            statements-reconciled deadline-alert-delivery; do
+            drill "$name" &
+          done
+          wait
+          for log in "$logs"/*.log; do
+            echo "::group::$(basename "$log" .log)"
+            cat "$log"
+            echo "::endgroup::"
+          done
+          if [ -s "$logs/failed" ]; then
+            echo "::error::Drills that failed: $(paste -sd' ' "$logs/failed")"
+            exit 1
+          fi
+      - name: Free quotas at 1,000 users
+        env:
+          SINCE: ${{ needs.status.outputs.since }}
+          USERS: ${{ inputs.users }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        # A pull request has no inputs: the session's traffic counts as the fixed floor, as with 0 users.
+        run: scripts/observability/free-tier-fit.sh --since "$SINCE" --users "${USERS:-0}"

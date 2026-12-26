@@ -1,20 +1,22 @@
 # The cost rule group. Infrastructure cost per component comes from Cost Explorer and the AWS budgets, never
 # from CloudWatch metrics here, which bill per query.
 locals {
-  # Grafana Cloud Free's monthly allowances (https://grafana.com/pricing/), against the month-to-date usage
-  # Grafana reports in the usage data source; active series are read live, since the bill takes their p95.
+  # Grafana Cloud Free's monthly allowances (https://grafana.com/pricing/). The usage data source has live
+  # active series, which the bill takes the p95 of, and the per-second ingest rates of logs and traces, which
+  # become a month at the last day's pace. Synthetic executions have no usage metric there; they are fixed by
+  # the checks (two probes every 2 minutes: prod all month and staging within its 40 hours, about 46 % of the
+  # 100k), which the synthetic module bounds.
   free_quotas = {
-    "metrics-series"       = { aggregate = "sum", metric = "grafanacloud_instance_active_series", included = 10000 }
-    "logs-gb"              = { aggregate = "max", metric = "grafanacloud_org_logs_usage", included = 50 }
-    "traces-gb"            = { aggregate = "max", metric = "grafanacloud_org_traces_usage", included = 50 }
-    "synthetic-executions" = { aggregate = "max", metric = "grafanacloud_org_sm_billable_check_executions", included = 100000 }
+    "metrics-series" = { usage = "sum(grafanacloud_instance_active_series)", metric = "grafanacloud_instance_active_series", included = 10000 }
+    "logs-gb"        = { usage = "sum(avg_over_time(grafanacloud_logs_instance_billable_bytes_received_per_second[1d])) * 2592000 / 1e9", metric = "grafanacloud_logs_instance_billable_bytes_received_per_second", included = 50 }
+    "traces-gb"      = { usage = "sum(avg_over_time(grafanacloud_traces_instance_bytes_received_per_second[1d])) * 2592000 / 1e9", metric = "grafanacloud_traces_instance_bytes_received_per_second", included = 50 }
   }
 
   # One series per quota, labeled quota, with the share used. A usage metric that goes missing would silently
   # drop its quota, so its absence is a series of its own, <quota>-missing, at 1: above the threshold.
   free_quota_usage = join(" or ", flatten([
     for name, q in local.free_quotas : [
-      "label_replace(${q.aggregate}(${q.metric}) / ${q.included}, \"quota\", \"${name}\", \"\", \"\")",
+      "label_replace((${q.usage}) / ${q.included}, \"quota\", \"${name}\", \"\", \"\")",
       "label_replace(absent(${q.metric}), \"quota\", \"${name}-missing\", \"\", \"\")",
     ]
   ]))

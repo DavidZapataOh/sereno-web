@@ -8,7 +8,7 @@
 # the Go soft limit and the soft limit stays below the cgroup's hard limit.
 #
 # Nothing personal leaves this process: transform/scrub deletes forbidden
-# attribute keys and masks personal data in span names, log bodies and
+# attribute keys and masks personal data in span names and status messages, log bodies and
 # exception messages. It backs up the services' own scrubbers and follows the
 # same contract, crates/telemetry/tests/fixtures/pii-canaries.json, which
 # crates/telemetry/tests/collector_scrub.rs checks against this file. Out of
@@ -135,8 +135,8 @@ processors:
           - delete_matching_keys(span.attributes, "^(?i:user\\.(?:email|full[_-]?name|name)|enduser\\.id|client\\.address|url\\.query|url\\.full|http\\.user_agent|user_agent\\.original|http\\.referer|http\\.request\\.header\\..*|db\\.query\\.parameter\\..*)$$")
           # Query strings, fragments and user:password@ carry personal data
           # (?phone=…): cut them from the older URL keys (url.full and
-          # url.query are deleted above) and from span names, where the query
-          # only counts after a URL path.
+          # url.query are deleted above), from span names and, below, from
+          # status messages, where the query only counts after a URL path.
           - replace_pattern(span.attributes["http.url"], "(?s)[?#].*$$", "")
           - replace_pattern(span.attributes["http.url"], "([A-Za-z][A-Za-z0-9+.-]*://)[^\\s/?#]*@", "$${1}")
           - replace_pattern(span.attributes["http.target"], "(?s)[?#].*$$", "")
@@ -159,6 +159,26 @@ processors:
           - replace_pattern(span.name, "⦃(?:(?:[^0-9⦄]*[0-9]){6}[^⦄]*|(?:[^⦄]*[^0-9.,⦄])?[0-9]{1,3}(?:[.,][0-9]{3})+(?:[^0-9⦄][^⦄]*)?)⦄", "<number>")
           - replace_pattern(span.name, "⦃([^⦄]*)⦄", "$${1}")
           - replace_pattern(span.name, "⟦([^⟧]*)⟧", "$${1}")
+          # A span's status message is free text too (an error's description): the same masks as its name.
+          - replace_pattern(span.status.message, "(?s)(/[^\\s?#]*)[?#].*$$", "$${1}")
+          - replace_pattern(span.status.message, "([A-Za-z][A-Za-z0-9+.-]*://)[^\\s/?#]*@", "$${1}")
+          - replace_pattern(span.status.message, "[⟦⟧⦃⦄]", "")
+          - replace_pattern(span.status.message, "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}", "<email>")
+          - replace_pattern(span.status.message, "wamid\\.[A-Za-z0-9+/=_-]+", "<wamid>")
+          - replace_pattern(span.status.message, "(^|[^0-9A-Za-z:>]|[^:]:)((?:(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}|(?:[0-9A-Fa-f]{1,4}:){1,6}(?::[0-9A-Fa-f]{1,4}){1,6}|::(?:[0-9A-Fa-f]{1,4}:){0,5}[0-9A-Fa-f]{1,4})(?:(?:\\.[0-9]{1,3}){3})?|(?:[0-9A-Fa-f]{1,4}:){1,7}:)($$|[^0-9A-Za-z:<]|:$$|:[^:])", "$${1}⦃$${2}⦄$${3}")
+          - replace_pattern(span.status.message, "⦃(?:[^⦄]*[0-9][^⦄]*|[^⦄]*:[^⦄]*:[^⦄]*:[^⦄]*)⦄", "<ip>")
+          - replace_pattern(span.status.message, "⦃([^⦄]*)⦄", "$${1}")
+          - replace_pattern(span.status.message, "(^|[^0-9])[0-9]{1,3}\\.(?:[0-9]{1,2}\\.[0-9]{1,3}\\.[0-9]{1,3}|[0-9]{3}\\.[0-9]{1,2}\\.[0-9]{1,3}|[0-9]{3}\\.[0-9]{3}\\.[0-9]{1,2})([^0-9]|$$)", "$${1}<ip>$${2}")
+          - replace_pattern(span.status.message, "(^|[^0-9])[0-9]{1,3}\\.(?:[0-9]{1,2}\\.[0-9]{1,3}\\.[0-9]{1,3}|[0-9]{3}\\.[0-9]{1,2}\\.[0-9]{1,3}|[0-9]{3}\\.[0-9]{3}\\.[0-9]{1,2})([^0-9]|$$)", "$${1}<ip>$${2}")
+          - replace_pattern(span.status.message, "(⟦[^⟧]*⟧)|(^|[^A-Za-z0-9])([0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])(?:[Tt ][0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:[Zz]|[+-][0-9]{2}:[0-9]{2})?)?|[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}|[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}|[0-9A-Fa-f]{16,})([^A-Za-z0-9]|$$)", "$${1}$${2}⟦$${3}⟧$${4}")
+          - replace_pattern(span.status.message, "(⟦[^⟧]*⟧)|(^|[^A-Za-z0-9])([0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])(?:[Tt ][0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:[Zz]|[+-][0-9]{2}:[0-9]{2})?)?|[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}|[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}|[0-9A-Fa-f]{16,})([^A-Za-z0-9]|$$)", "$${1}$${2}⟦$${3}⟧$${4}")
+          - replace_pattern(span.status.message, "⟦([0-9A-Fa-f]*[0-9]{13}[0-9A-Fa-f]*)⟧", "$${1}")
+          - replace_pattern(span.status.message, "(\\$$|(^|[^A-Za-z0-9>])COP) ?[+-]?(?:[0-9]|\\([0-9]+\\))(?:[ \\t\\x{a0}.,/_+'\\x{b4}\\x{2019}()-]{0,3}(?:[0-9]|\\([0-9]+\\)))*(?:[ ]?COP)?", "$${2}<amount>")
+          - replace_pattern(span.status.message, "[+-]?(?:[0-9]|\\([0-9]+\\))(?:[ \\t\\x{a0}.,/_+'\\x{b4}\\x{2019}()-]{0,3}(?:[0-9]|\\([0-9]+\\)))* ?COP([^A-Za-z0-9<]|$$)", "<amount>$${1}")
+          - replace_pattern(span.status.message, "(⟦[^⟧]*⟧)|([A-Za-z][+-])?([+-]?(?:[0-9]|\\([0-9]+\\))(?:[ \\t\\x{a0}.,/_+'\\x{b4}\\x{2019}()-]{0,3}(?:[0-9]|\\([0-9]+\\)))*)", "$${1}$${2}⦃$${3}⦄")
+          - replace_pattern(span.status.message, "⦃(?:(?:[^0-9⦄]*[0-9]){6}[^⦄]*|(?:[^⦄]*[^0-9.,⦄])?[0-9]{1,3}(?:[.,][0-9]{3})+(?:[^0-9⦄][^⦄]*)?)⦄", "<number>")
+          - replace_pattern(span.status.message, "⦃([^⦄]*)⦄", "$${1}")
+          - replace_pattern(span.status.message, "⟦([^⟧]*)⟧", "$${1}")
       - statements:
           - delete_matching_keys(spanevent.attributes, "(?:(?:^|[._-])(?i:phone|e[_-]?mail|document[_-]?number|amount|message[_-]?text|account[_-]?n(?:umber|o)|ip[_-]?address|celular|telefono|correo|cedula|documento|nit|saldo|monto|msisdn|mobile|iban|card[_-]?number|wa[_-]?id)|[A-Za-z0-9](?:P(?i:hone)|E(?i:[_-]?mail)|D(?i:ocument[_-]?number|ocumento)|A(?i:mount|ccount[_-]?n(?:umber|o))|M(?i:essage[_-]?text|onto|sisdn|obile)|I(?i:p[_-]?address|ban)|C(?i:elular|orreo|edula|ard[_-]?number)|T(?i:elefono)|N(?i:it)|S(?i:aldo)|W(?i:a[_-]?id)))(?i:(?:e?s)?(?:[_-]?[0-9]+)?(?:[_-]?(?:number|address|addr|cop|ciudadania))?)$$")
           - delete_matching_keys(spanevent.attributes, "^(?i:user\\.(?:email|full[_-]?name|name)|enduser\\.id|client\\.address|url\\.query|url\\.full|http\\.user_agent|user_agent\\.original|http\\.referer|http\\.request\\.header\\..*|db\\.query\\.parameter\\..*)$$")

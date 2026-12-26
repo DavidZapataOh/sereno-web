@@ -1,5 +1,20 @@
-{"format_version": "1.2", "resource_changes": [
-  {"address": "module.network.aws_vpc.this", "mode": "managed", "change": {"actions": ["delete"]}},
-  {"address": "module.dns.cloudflare_dns_record.this[\"api\"]", "mode": "managed", "change": {"actions": ["delete"]}},
-  {"address": "module.keystore.aws_dynamodb_table.this", "mode": "managed", "change": {"actions": ["delete"]}}
-]}
+{
+  "format_version": "1.2",
+  "resource_changes": [
+    {
+      "address": "module.network.aws_vpc.this",
+      "mode": "managed",
+      "change": { "actions": ["delete"] }
+    },
+    {
+      "address": "module.dns.cloudflare_dns_record.this[\"api\"]",
+      "mode": "managed",
+      "change": { "actions": ["delete"] }
+    },
+    {
+      "address": "module.keystore.aws_dynamodb_table.this",
+      "mode": "managed",
+      "change": { "actions": ["delete"] }
+    }
+  ]
+}

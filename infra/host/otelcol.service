@@ -37,6 +37,9 @@ MemoryDenyWriteExecute=yes
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
+# A call outside the filter fails with EPERM instead of killing the process: otelcol-contrib calls bpf(2)
+# at start and runs fine without it.
+SystemCallErrorNumber=EPERM
 
 [Install]
 WantedBy=multi-user.target

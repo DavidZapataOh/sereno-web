@@ -5,9 +5,7 @@
   "logging": {
     "logs": {
       "default": {
-        "exclude": [
-          "http.log.access.log0"
-        ]
+        "exclude": ["http.log.access.log0"]
       },
       "log0": {
         "writer": {
@@ -17,9 +15,7 @@
         "encoder": {
           "format": "json"
         },
-        "include": [
-          "http.log.access.log0"
-        ]
+        "include": ["http.log.access.log0"]
       }
     }
   },
@@ -27,16 +23,12 @@
     "http": {
       "servers": {
         "srv0": {
-          "listen": [
-            "127.0.0.1:2019"
-          ],
+          "listen": ["127.0.0.1:2019"],
           "routes": [
             {
               "match": [
                 {
-                  "host": [
-                    "127.0.0.1"
-                  ]
+                  "host": ["127.0.0.1"]
                 }
               ],
               "handle": [
@@ -58,15 +50,11 @@
           ],
           "automatic_https": {
             "disable_redirects": true,
-            "skip": [
-              "127.0.0.1"
-            ]
+            "skip": ["127.0.0.1"]
           }
         },
         "srv1": {
-          "listen": [
-            ":443"
-          ],
+          "listen": [":443"],
           "routes": [
             {
               "match": [
@@ -110,10 +98,7 @@
                           "load_balancing": {
                             "selection_policy": {
                               "policy": "weighted_round_robin",
-                              "weights": [
-                                100,
-                                0
-                              ]
+                              "weights": [100, 0]
                             }
                           },
                           "upstreams": [
@@ -135,9 +120,7 @@
             {
               "match": [
                 {
-                  "host": [
-                    "otel.staging.sereno.finance"
-                  ]
+                  "host": ["otel.staging.sereno.finance"]
                 }
               ],
               "handle": [
@@ -185,12 +168,8 @@
                       ],
                       "match": [
                         {
-                          "method": [
-                            "POST"
-                          ],
-                          "path": [
-                            "/v1/traces"
-                          ]
+                          "method": ["POST"],
+                          "path": ["/v1/traces"]
                         }
                       ]
                     },
@@ -223,19 +202,11 @@
           },
           "logs": {
             "logger_names": {
-              "api.staging.sereno.finance": [
-                "log0"
-              ],
-              "auth.staging.sereno.finance": [
-                "log0"
-              ],
-              "mcp.staging.sereno.finance": [
-                "log0"
-              ]
+              "api.staging.sereno.finance": ["log0"],
+              "auth.staging.sereno.finance": ["log0"],
+              "mcp.staging.sereno.finance": ["log0"]
             },
-            "skip_hosts": [
-              "otel.staging.sereno.finance"
-            ]
+            "skip_hosts": ["otel.staging.sereno.finance"]
           }
         }
       },

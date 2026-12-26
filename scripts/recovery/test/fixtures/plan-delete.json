@@ -1,3 +1,10 @@
-{"format_version": "1.2", "resource_changes": [
-  {"address": "module.host.aws_eip.this", "mode": "managed", "change": {"actions": ["delete"]}}
-]}
+{
+  "format_version": "1.2",
+  "resource_changes": [
+    {
+      "address": "module.host.aws_eip.this",
+      "mode": "managed",
+      "change": { "actions": ["delete"] }
+    }
+  ]
+}
