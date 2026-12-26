@@ -339,7 +339,7 @@ zip_inputs=(rust-toolchain.toml Cargo.toml Cargo.lock crates services infra/buil
 [ -z "$(git -C "$root" status --porcelain -- "${zip_inputs[@]}")" ] ||
   die "the rotation function's sources have uncommitted changes" 2
 changed="$(git -C "$root" log -1 --format=%ct -- "${zip_inputs[@]}")"
-built="$(stat -f %m "$zip" 2>/dev/null || stat -c %Y "$zip" 2>/dev/null || echo 0)"
+built="$(stat -c %Y "$zip" 2>/dev/null || stat -f %m "$zip" 2>/dev/null || echo 0)"
 [ "$built" -ge "$changed" ] || "$scripts/build-lambda.sh" secret-rotation
 log "rotation function zip sha256 $(shasum -a 256 "$zip" | cut -d' ' -f1)"
 

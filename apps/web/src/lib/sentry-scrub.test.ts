@@ -473,47 +473,53 @@ describe("mask", () => {
   // Candidates packed into long runs, one long rejected hex token and long
   // runs of address characters: eight times the text must not take anywhere
   // near 64 times as long.
-  it("takes time linear in the text length", () => {
-    const fastest = (text: string) => {
-      let best = Infinity;
-      for (let run = 0; run < 3; run++) {
-        const started = performance.now();
-        mask(text);
-        best = Math.min(best, performance.now() - started);
+  // CI builds the site beside the tests, which can slow one measurement down;
+  // text masked in quadratic time takes 64 times as long in every attempt.
+  it(
+    "takes time linear in the text length",
+    { retry: 3, timeout: 30_000 },
+    () => {
+      const fastest = (text: string) => {
+        let best = Infinity;
+        for (let run = 0; run < 3; run++) {
+          const started = performance.now();
+          mask(text);
+          best = Math.min(best, performance.now() - started);
+        }
+        return best;
+      };
+      const growsWithLength = (
+        name: string,
+        text: (length: number) => string,
+      ) => {
+        const short = fastest(text(40_000));
+        const long = fastest(text(320_000));
+        expect(long, `${name}: ${short} ms -> ${long} ms`).toBeLessThan(
+          short * 24,
+        );
+      };
+      for (const unit of [
+        "1.2.3.4-",
+        "wamid.",
+        "a@b-",
+        "a::1b ",
+        "1:",
+        "0123456789abcdefg ",
+        "2026-11-18x",
+        "1-",
+        "::b1.0.0.1::a",
+        "5COPCOP",
+        "a.b_c",
+        "(1(",
+      ]) {
+        growsWithLength(unit, (length) =>
+          unit.repeat(Math.floor(length / unit.length)),
+        );
       }
-      return best;
-    };
-    const growsWithLength = (
-      name: string,
-      text: (length: number) => string,
-    ) => {
-      const short = fastest(text(20_000));
-      const long = fastest(text(160_000));
-      expect(long, `${name}: ${short} ms -> ${long} ms`).toBeLessThan(
-        short * 24,
+      growsWithLength(
+        "rejected hex token",
+        (length) => `${"0123456789abcdef".repeat(length / 16)}g`,
       );
-    };
-    for (const unit of [
-      "1.2.3.4-",
-      "wamid.",
-      "a@b-",
-      "a::1b ",
-      "1:",
-      "0123456789abcdefg ",
-      "2026-11-18x",
-      "1-",
-      "::b1.0.0.1::a",
-      "5COPCOP",
-      "a.b_c",
-      "(1(",
-    ]) {
-      growsWithLength(unit, (length) =>
-        unit.repeat(Math.floor(length / unit.length)),
-      );
-    }
-    growsWithLength(
-      "rejected hex token",
-      (length) => `${"0123456789abcdef".repeat(length / 16)}g`,
-    );
-  });
+    },
+  );
 });

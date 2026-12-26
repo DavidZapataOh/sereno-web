@@ -177,7 +177,7 @@ untouched() {
   [ "$status" -eq 0 ]
   [ "$(readlink "$SERENO_ROOT/worker/b")" = v2 ]
   [ "$(cat "$SERENO_ROOT/worker/b/build.env")" = TEMPORAL_BUILD_ID=v2 ]
-  [ "$(stat -f %Lp "$SERENO_ROOT/worker/v2/build.env" 2>/dev/null || stat -c %a "$SERENO_ROOT/worker/v2/build.env")" = 644 ]
+  [ "$(stat -c %a "$SERENO_ROOT/worker/v2/build.env" 2>/dev/null || stat -f %Lp "$SERENO_ROOT/worker/v2/build.env")" = 644 ]
   grep -qx 'systemctl enable sereno-worker@b.service' "$CALLS"
   grep -qx 'systemctl restart sereno-worker@b.service' "$CALLS"
   # The other slot keeps its version and its worker.

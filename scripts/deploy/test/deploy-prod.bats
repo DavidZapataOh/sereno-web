@@ -419,8 +419,10 @@ yaml() { ruby -ryaml -e "w = YAML.load_file(ARGV[0]); puts($1)" "${2:-$workflow}
   # https://docs.github.com/en/actions/reference/runners/github-hosted-runners: a job on a single-CPU runner
   # (ubuntu-slim) is ended at 15 minutes; one without timeout-minutes may run for GitHub's default 360.
   run ruby -ryaml -e '
+    # Some workflows use aliases, which load_file refuses since Psych 4.
+    load = YAML.respond_to?(:unsafe_load_file) ? :unsafe_load_file : :load_file
     Dir[File.join(ARGV[0], ".github/workflows/*.yml")].sort.each do |file|
-      (YAML.load_file(file)["jobs"] || {}).each do |name, job|
+      (YAML.public_send(load, file)["jobs"] || {}).each do |name, job|
         next unless job["runs-on"] == "ubuntu-slim"
         minutes = job["timeout-minutes"] || 360
         puts "#{File.basename(file)} #{name}: #{minutes} minutes" if !minutes.is_a?(Integer) || minutes > 15
