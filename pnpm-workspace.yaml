@@ -9,6 +9,10 @@ catalog:
   "@types/node": 24.19.2
   "@playwright/test": 1.64.1
 
+# posthog-js locks an older one: https://github.com/advisories/GHSA-hrxw-jjj6-2g2j
+overrides:
+  "dompurify@<3.5.0": 3.5.1
+
 saveExact: true
 # Turbopack inlines Next's own install path into the client bundle; short store folder names keep it small.
 virtualStoreDirMaxLength: 40

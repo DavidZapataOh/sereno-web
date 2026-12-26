@@ -1,0 +1,32 @@
+# Same policy as the root deny.toml, plus the exceptions only these smoke tools need.
+[graph]
+all-features = true
+
+[advisories]
+yanked = "deny"
+ignore = [
+  { id = "RUSTSEC-2021-0127", reason = "serde_cbor is unmaintained, not vulnerable; only through aws-nitro-enclaves-nsm-api, whose latest release still uses it" },
+  { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained, not vulnerable; only through prost-wkt in temporalio-sdk 1.1.1" },
+]
+
+[licenses]
+allow = ["MIT", "Apache-2.0", "Unicode-3.0", "BSD-3-Clause", "ISC", "Zlib"]
+confidence-threshold = 0.93
+private = { ignore = true }
+# Mozilla root certificate data: rustls-platform-verifier (reqwest) and the enclave TLS roots.
+exceptions = [
+  { crate = "webpki-root-certs", allow = ["CDLA-Permissive-2.0"] },
+  { crate = "webpki-roots", allow = ["CDLA-Permissive-2.0"] },
+  # Public-domain-equivalent; only through temporalio-sdk-core.
+  { crate = "enum-iterator", allow = ["0BSD"] },
+  { crate = "enum-iterator-derive", allow = ["0BSD"] },
+]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

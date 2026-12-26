@@ -1,0 +1,97 @@
+---
+status: accepted
+date: 2026-11-17
+---
+
+# Launch topology: one server in one zone, public subnet with only 443 open
+
+## Context and Problem Statement
+
+ADRs 0002 to 0010 choose the pieces: a Nitro Enclaves host, RDS for PostgreSQL, Temporal Cloud, S3, KMS, Vercel, Grafana and Sentry, the WhatsApp Cloud API. This decision fixes how they are laid out in AWS at launch: how many servers and zones, what the network exposes, how TLS, DNS and administrative access work, and which environments exist. The launch has few or no paying users, so the topology must keep the non-negotiable protections (per-user encryption, key release bound to the enclave measurement, row-level security, encryption at rest, PITR, TLS everywhere) at the lowest fixed cost, and say exactly when each saving stops being acceptable. The region is us-east-1 (ADR 0001).
+
+## Considered Options
+
+- Launch topology: one server in one zone, public subnet, no NAT or load balancer
+- Enterprise topology: ECS on Fargate across 3 zones, a NAT gateway per zone, an Application Load Balancer, interface endpoints and Temporal PrivateLink
+- ECS on EC2 instances with the Nitro Enclaves host as a container instance
+
+## Decision Outcome
+
+Chosen option: the launch topology, because it keeps every non-negotiable protection and costs USD 127.91 a month with no users, against USD 1,124.20 for the enterprise topology, and its limits are written down with the user counts and dates at which each one is lifted.
+
+Compute and network:
+
+- One availability zone and one `m7g.large` server (the smallest Graviton size with Nitro Enclaves, ADR 0002). The API, the Temporal worker, the OpenTelemetry Collector and the enclave's parent process run on it as `systemd` services.
+- The server sits in a public subnet with an Elastic IP. Its security group admits only TCP 443. There is no SSH: administration goes through AWS Systems Manager Session Manager. The instance requires IMDSv2.
+- Caddy terminates TLS on the server with certificates from Let's Encrypt, obtained through the TLS-ALPN-01 challenge, which validates on port 443 and needs no port 80.
+- There is no NAT gateway, no load balancer and no interface endpoint. The server reaches KMS, Secrets Manager, Temporal Cloud, Grafana, Sentry and Meta over their public endpoints with TLS, and S3 through the free gateway endpoint (ADR 0007). RDS sits in private subnets and admits 5432 only from the server's security group (ADR 0003).
+- GuardDuty is on in the production account.
+
+DNS:
+
+- `sereno.finance` is served by Cloudflare DNS (name servers `demi.ns.cloudflare.com` and `javier.ns.cloudflare.com`). API records are DNS-only, not proxied, so Cloudflare does not see or terminate the API's traffic, and clients reach the server's own IP.
+- DNSSEC: Cloudflare signs the zone and the `.finance` registry publishes its `DS` record, so the chain of trust is complete. On 2026-12-26 a validating resolver set the `ad` flag for `sereno.finance`.
+- CAA records limit issuance to Let's Encrypt and the certificate authorities Vercel uses. On 2026-11-17 the zone had no CAA record yet; they are added with the server's first certificate.
+
+Accounts and environments:
+
+- AWS Organizations with three accounts: `management` (billing and the organization only), `prod` and `staging`.
+- Staging is created on demand by Terraform for a test session and destroyed after it, within a budget of 40 hours a month. Development runs locally. Vercel preview deployments have no backend of their own.
+
+A single zone cannot promise 99.9 % availability. AWS commits to 99.5 % for a single EC2 instance; its 99.99 % region-level commitment needs instances in two or more zones. The internal SLO for the API is 99.5 % until a second zone exists, and no public text promises more.
+
+The smoke tests of ADRs 0002, 0003 and 0005 ran on this shape in the `staging` account: an `m7g.large` in a public subnet with no ingress at all, IMDSv2 required, SSM access, the S3 gateway endpoint as the only VPC endpoint and no NAT. Caddy, port 443, DNS records and GuardDuty were not part of those tests.
+
+### Consequences
+
+- Good, because the fixed bill is about a ninth of the enterprise topology's, and every protection that guards user data is kept.
+- Good, because there is one machine to patch and observe, and its exposure is one TCP port behind TLS.
+- Good, because each limit has a trigger with a user count or a date, so the upgrades are planned, not discovered.
+- Bad, because the zone and the server are single points of failure: if either fails, Sereno is down. RDS recovers by PITR with up to 5 minutes of data lost and an hour or more to restore, and recovery in another region takes hours.
+- Bad, because the API, the worker and the enclave share one server, and the enclave's parent has about 1 vCPU and 3 GiB left for everything else (ADR 0002).
+- Bad, because all services share the server's instance role, so the isolation boundary for secrets and AWS permissions is the host, not the service (ADR 0006).
+- Bad, because there is no load balancer: no WAF in front of the API, and the server holds its own TLS private key.
+- Bad, because the server's outbound traffic to AWS services and third parties crosses the public internet, protected by TLS but not by a private network.
+
+### Confirmation
+
+`infra/smoke/terraform/tests/network.tftest.hcl` asserts that the only VPC endpoint is the S3 gateway endpoint, that no route goes through a NAT gateway, that the database subnets have no internet route, that the host's security group has no ingress, that IMDSv2 is required with a hop limit of 1, and that no SSH key pair exists. The production module adds port 443, the Elastic IP and Caddy, with tests of its own. DNSSEC is confirmed when `dig +short DS sereno.finance` returns the record Cloudflare shows and a validating resolver sets the `ad` flag for the zone.
+
+## Cost
+
+Whole infrastructure bill per scenario, USD per month (cost model of 2026-11-17, us-east-1, on-demand list prices). The launch column includes staging on demand, Vercel, Temporal Cloud, Grafana, Sentry and DNS; WhatsApp and AI providers are not included.
+
+| Users | Launch topology (chosen) | Enterprise topology | ECS on EC2   |
+| ----- | -----------------------: | ------------------: | ------------ |
+| 0     |                   127.91 |            1,124.20 | not modelled |
+| 1,000 |                   170.13 |            1,182.86 | not modelled |
+| 5,000 |                   492.58 |            1,417.56 | not modelled |
+
+Upgrades priced by the cost model, added to the launch column:
+
+| Upgrade                                                       | 100 users | 1,000 users | 5,000 users |
+| ------------------------------------------------------------- | --------: | ----------: | ----------: |
+| Second zone (Multi-AZ database, second server, load balancer) |    107.13 |      108.03 |      264.97 |
+| Private network (NAT gateway, interface endpoints)            |     80.35 |       80.75 |       82.55 |
+| Staging always on, instead of 40 hours a month                |     75.99 |       75.99 |       75.99 |
+
+## Upgrade Triggers
+
+- Add a second zone at 540 paying users or before 2027-07-01 (start of the income-tax filing season), whichever comes first. At 540 users it costs USD 107.18 a month, 2 % of revenue at USD 10 per user.
+- Add the private network (NAT, interface endpoints, Temporal PrivateLink, a load balancer with WAF) at about 950 paying users, together with the second zone, which brings the load balancer: both together cost USD 188.52 a month at that point.
+- Move the server to `m7g.xlarge` at 4,172 users.
+- Add a second server at 8,343 users.
+- The cost model would afford the private network alone at 410 users (USD 80.48 a month, 2 % of revenue), but private subnets need the load balancer that comes with the second-zone layout, so it is bought with the second zone at about 950 users, not alone.
+- Never keep staging always on: it would add USD 75.99 a month for an environment used 40 hours.
+
+## More Information
+
+- EC2 SLA: 99.5 % per instance, 99.99 % per region with instances in two or more zones: https://aws.amazon.com/compute/sla/ (accessed 2026-11-17)
+- Let's Encrypt challenge types, TLS-ALPN-01 on port 443: https://letsencrypt.org/docs/challenge-types/ (accessed 2026-11-17)
+- Caddy automatic HTTPS and its ACME challenges: https://caddyserver.com/docs/automatic-https (accessed 2026-11-17)
+- Session Manager: https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager.html (accessed 2026-11-17)
+- IMDSv2: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/configuring-instance-metadata-service.html (accessed 2026-11-17)
+- Cloudflare DNS-only records: https://developers.cloudflare.com/dns/proxy-status/ (accessed 2026-11-17)
+- Cloudflare DNSSEC, `DS` record added at the registrar: https://developers.cloudflare.com/dns/dnssec/ (accessed 2026-11-17)
+- Cloudflare CAA records: https://developers.cloudflare.com/ssl/edge-certificates/caa-records/ (accessed 2026-11-17)
+- GuardDuty: https://docs.aws.amazon.com/guardduty/latest/ug/what-is-guardduty.html (accessed 2026-11-17)

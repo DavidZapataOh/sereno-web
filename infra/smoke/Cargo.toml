@@ -1,0 +1,15 @@
+[workspace]
+resolver = "3"
+members = ["enclave-kms", "latency", "temporal"]
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.99"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "deny"

@@ -8,7 +8,7 @@ permissions:
 jobs:
   lighthouse:
     if: github.event.deployment_status.state == 'success'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     concurrency:
       group: lighthouse-${{ github.event.deployment.ref }}
