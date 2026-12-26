@@ -88,3 +88,7 @@ EOF
   [ "$status" -eq 0 ]
   [ "$(cut -d' ' -f5 "$CALLS" | sort | tr '\n' ' ')" = "$GRAFANA_TOKENS_SECRET_ID $TELEMETRY_KEYS_SECRET_ID " ]
 }
+
+@test "the unit gives the AWS CLI a home: its dynamic user has no passwd entry to look one up in" {
+  grep -Fxq 'Environment=HOME=%t/otelcol' "$BATS_TEST_DIRNAME/../otelcol-secrets.service"
+}

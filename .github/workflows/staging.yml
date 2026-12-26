@@ -236,7 +236,7 @@ jobs:
           read -r version sha256 <<<"$release"
           echo "version=$version" >>"$GITHUB_OUTPUT"
           # cloud-init installs sereno-deploy and Caddy; its exit status is left to the deploy and health check.
-          infra/scripts/ssm-run.sh "$HOST" 1200 "cloud-init status --wait >/dev/null || true; sereno-deploy api $version $sha256"
+          infra/scripts/ssm-run.sh "$HOST" 1200 "cloud-init status --wait >/dev/null || true; sereno-deploy install api $version $sha256 && sereno-deploy migrate api $version && sereno-deploy api $version $sha256"
       - name: Check the API
         run: curl -fsS --retry 20 --retry-all-errors --retry-delay 15 https://api.staging.sereno.finance/healthz
       # staging's API check exists disabled (infra/envs/observability) and probes only during sessions, so
