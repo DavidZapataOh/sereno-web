@@ -66,7 +66,7 @@ case "$step" in
   pgbench)
     token
     code=0
-    pgbench -n -c 8 -R 200 -T "$2" -f "$here/drill_write.sql" 2>&1 || code=$?
+    pgbench -n -c 8 -R 200 -L 1000 -T "$2" -f "$here/drill_write.sql" 2>&1 || code=$?
     echo "pgbench exited $code"
     exit "$code"
     ;;

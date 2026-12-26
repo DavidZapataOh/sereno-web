@@ -44,7 +44,7 @@ report() {
   jq -e '.slowest_ms == {baseline: 28.387, load: 28.387, migrations: 29.9}' <<<"$output"
   jq -e '.limits == {p99_factor: 2, slowest_ms_max: 1000}' <<<"$output"
   jq -e '.responses == {total: 1002, by_status: {"200": 1002}, errors_5xx: 0, no_answer: 0, during_migrations: 200}' <<<"$output"
-  jq -e '.pgbench == {exit: 0, processed: 890944, failed: 0, aborted: 0, tps: 14854.626010}' <<<"$output"
+  jq -e '.pgbench == {exit: 0, processed: 890944, failed: 0, late: 0, aborted: 0, tps: 14854.626010}' <<<"$output"
   jq -e '.migrations == {exit: 0, started: 1795100060, finished: 1795100250, seconds: 190}' <<<"$output"
 }
 
@@ -140,14 +140,14 @@ report() {
 @test "verdict: pgbench clients aborted fail the drill, though pgbench counts no failed transaction" {
   run report ".pgbench = $(jq -Rs . "$fixtures/pgbench-aborted.txt")"
 
-  jq -e '.passed == false and .pgbench == {exit: 2, processed: 47095, failed: 0, aborted: 8, tps: 15707.281248}' <<<"$output"
+  jq -e '.passed == false and .pgbench == {exit: 2, processed: 47095, failed: 0, late: null, aborted: 8, tps: 15707.281248}' <<<"$output"
   jq -e '.failures == ["pgbench exited 2 with 8 clients aborted"]' <<<"$output"
 }
 
 @test "verdict: pgbench that could not start fails the drill" {
   run report '.pgbench = "pgbench: error: connection to server at \"10.0.1.20\", port 5432 failed: FATAL:  PAM authentication failed for user \"migrator\"\npgbench exited 1\n"'
 
-  jq -e '.passed == false and .pgbench == {exit: 1, processed: null, failed: null, aborted: 0, tps: null}' <<<"$output"
+  jq -e '.passed == false and .pgbench == {exit: 1, processed: null, failed: null, late: null, aborted: 0, tps: null}' <<<"$output"
   jq -e '.failures == ["pgbench exited 1 with 0 clients aborted"]' <<<"$output"
 }
 
@@ -156,6 +156,18 @@ report() {
 
   jq -e '.passed == false and .pgbench.failed == 3' <<<"$output"
   jq -e '.failures == ["pgbench had 3 failed transactions"]' <<<"$output"
+}
+
+@test "verdict: writes held up for a second fail the drill, whether pgbench sent them late or not at all" {
+  run report '.pgbench |= sub("latency limit: 0/"; "latency limit: 8/")'
+  jq -e '.passed == false and .failures == ["8 of pgbench'"'"'s transactions took over a second or were skipped for it"]' <<<"$output"
+  run report '.pgbench |= sub("skipped: 0 \\(0.000%\\)"; "skipped: 3800 (3.167%)") | .pgbench |= sub("latency limit: 0/"; "latency limit: 8/")'
+  jq -e '.passed == false and .pgbench.late == 3808' <<<"$output"
+}
+
+@test "verdict: pgbench without its latency limit fails the drill" {
+  run report '.pgbench |= sub("number of transactions above[^\n]*\n"; "")'
+  jq -e '.passed == false and .failures == ["pgbench did not count its late transactions"]' <<<"$output"
 }
 
 @test "verdict: a writer that fell behind its 200 transactions a second fails the drill" {
@@ -256,7 +268,7 @@ EOF
   run --separate-stderr "$work/migration-drill-host.sh" pgbench 600
 
   [ "$status" -eq 0 ]
-  [[ "$(grep '^pgbench ' "$HOST_LOG")" == "pgbench -n -c 8 -R 200 -T 600 -f $work/drill_write.sql | sereno-staging.abc.us-east-1.rds.amazonaws.com 5432 sereno migrator verify-full rds-ca.pem  | "* ]]
+  [[ "$(grep '^pgbench ' "$HOST_LOG")" == "pgbench -n -c 8 -R 200 -L 1000 -T 600 -f $work/drill_write.sql | sereno-staging.abc.us-east-1.rds.amazonaws.com 5432 sereno migrator verify-full rds-ca.pem  | "* ]]
   [ "$(tail -1 <<<"$output")" = "pgbench exited 0" ]
   grep -q '^number of failed transactions: 0' <<<"$output"
 }

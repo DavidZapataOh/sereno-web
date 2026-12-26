@@ -10,14 +10,14 @@
 #        as the baseline. oha keeps every answer of the rest in <out-dir>/load.db (needs sqlite3).
 #     3. 15 seconds after the first minute, applies the migrations on the host.
 #     4. Judges it: no 5xx, every request answered, p99 under load and while the migrations ran below twice the
-#        first minute's, no answer while they ran taking a second or more, pgbench without errors and on pace,
-#        and the migrations done before the load ends. Writes <out-dir>/report.json, prints it
+#        first minute's, no answer while they ran taking a second or more, pgbench without errors, on pace and
+#        with no write held up for a second, and the migrations done before the load ends. Writes <out-dir>/report.json, prints it
 #        on one line and exits 0 only when the drill passes.
 #     The drill's schema and the host's directory are removed at the end, whatever happened.
 #   migration-drill.sh credits <out-dir>
 #     Adds to <out-dir>/report.json how low the database's CPU credits went during the drill (CloudWatch,
-#     needs cloudwatch:GetMetricStatistics). A db.t4g.micro that runs out of them is data for moving to a
-#     db.t4g.small, not a failed drill; when they cannot be read the report says null.
+#     needs cloudwatch:GetMetricStatistics). Running out of them is data for moving to a larger class, not a
+#     failed drill; when they cannot be read the report says null.
 # Exits 1 when the drill fails or the host cannot be prepared, and 2 on bad arguments.
 # Usage: migration-drill.sh run|credits <out-dir>
 set -euo pipefail

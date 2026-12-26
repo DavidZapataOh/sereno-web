@@ -31,7 +31,7 @@ locals {
     OTEL_EXPORTER_OTLP_ENDPOINT       = "http://127.0.0.1:4317"
   } : {}
 
-  # The contract other plans read from /sereno/<stack>/<key>.
+  # The contract other roots read from /sereno/<stack>/<key>.
   string_lists = ["network/db_subnet_ids"]
   contract = var.enabled ? {
     "network/vpc_id"                 = module.network[0].vpc_id

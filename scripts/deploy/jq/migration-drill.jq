@@ -8,10 +8,11 @@
 # Optional arguments (--argjson): p99_factor (2), slowest_ms_max (1000), writes_per_second_min (190, of the 200 pgbench paces itself to).
 # The drill passes only when no response was a 5xx and every request got an answer, the p99 under load and the
 # p99 while the migrations ran stay under p99_factor times the first minute's, no answer while they ran took
-# slowest_ms_max or more (an absolute bound: a lone retransmission stays under it, a request blocked on a lock
-# for a second does not; the first minute's slowest is recorded, not judged), pgbench exited 0 with
-# transactions processed at writes_per_second_min or more, none failed and no client aborted (pgbench counts an aborted client's transaction as
-# neither), and the migrations succeeded before the load and pgbench ended, so they ran under both.
+# slowest_ms_max or more (an absolute bound that a lone retransmission stays under; the first minute's slowest is
+# recorded, not judged), pgbench exited 0 with transactions processed at writes_per_second_min or more, none
+# failed, none over its one-second latency limit or skipped for it (what a lock on the table causes: /readyz never
+# touches it) and no client aborted (pgbench counts an aborted client's transaction as neither), and the
+# migrations succeeded before the load and pgbench ended, so they ran under both.
 # Outputs {passed, failures, p99_ms, slowest_ms, p99_ratio, limits, responses, pgbench, migrations, times}.
 
 def ms: if type == "number" then (. * 1000000 | round) / 1000 else null end;
@@ -44,6 +45,9 @@ def times_word($factor): if $factor == 2 then "twice" else "\($factor) times" en
     exit: ($text | number("pgbench exited (?<n>[0-9]+)\n?$")),
     processed: ($text | number("number of transactions actually processed: (?<n>[0-9]+)")),
     failed: ($text | number("number of failed transactions: (?<n>[0-9]+)")),
+    late: (($text | number("number of transactions skipped: (?<n>[0-9]+)")) as $skipped
+      | ($text | number("ms latency limit: (?<n>[0-9]+)/")) as $over
+      | if $skipped == null or $over == null then null else $skipped + $over end),
     aborted: (if $text == "" then null else [$text | scan("client [0-9]+ script [0-9]+ aborted")] | length end),
     tps: ($text | number("tps = (?<n>[0-9.]+)"))
   } as $pgbench
@@ -73,6 +77,8 @@ def times_word($factor): if $factor == 2 then "twice" else "\($factor) times" en
     then "pgbench exited \($pgbench.exit) with \($pgbench.aborted // 0) clients aborted"
     elif $pgbench.failed != 0 then "pgbench had \($pgbench.failed // "an unknown number of") failed transactions"
     elif ($pgbench.processed // 0) == 0 then "pgbench processed no transaction"
+    elif $pgbench.late == null then "pgbench did not count its late transactions"
+    elif $pgbench.late > 0 then "\($pgbench.late) of pgbench's transactions took over a second or were skipped for it"
     elif ($pgbench.tps // 0) < $writes_per_second_min
     then "pgbench wrote \($pgbench.tps // 0) transactions a second, not at least \($writes_per_second_min)"
     else empty end,
