@@ -24,11 +24,11 @@ Chosen option: RDS for PostgreSQL 18, single-AZ, `db.t4g.small` with 20 GB of gp
 
 The class was `db.t4g.micro` until 2026-12-26. That day a drill applied an additive migration, a concurrent index and a backfill of a million rows while the API took 200 requests a second and a writer made 200 small updates a second, both signed in with IAM:
 
-| Drill of 2026-12-26                    | `db.t4g.micro` (1 GiB) | `db.t4g.small` (2 GiB) |
-| -------------------------------------- | ---------------------- | ---------------------- |
-| Requests answered with an error        | 257 of 120,000         | 0 of 120,002           |
-| Swap used                              | about 375 MB           | 0 MB                   |
-| Free memory under load                 | about 80 MB            | about 560 MB           |
+| Drill of 2026-12-26             | `db.t4g.micro` (1 GiB) | `db.t4g.small` (2 GiB) |
+| ------------------------------- | ---------------------- | ---------------------- |
+| Requests answered with an error | 257 of 119,514         | 0 of 120,002           |
+| Swap used                       | about 375 MB           | 0 MB                   |
+| Free memory under load          | about 80 MB            | about 560 MB           |
 
 Performance Insights was off in both runs, and production turns it on, so the memory it takes on `db.t4g.small` is still to be measured. Between the two runs the drill also changed to open its connections before the migrations; that explains the client timeouts of the first run, not its errors.
 
