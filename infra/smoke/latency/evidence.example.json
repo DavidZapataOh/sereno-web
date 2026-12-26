@@ -1,0 +1,70 @@
+[
+  {
+    "region": "us-east-1",
+    "rows": [
+      {
+        "region": "sa-east-1",
+        "combination": {
+          "city": "Medellín",
+          "operator": "Claro"
+        },
+        "probes": 1,
+        "samples": 1260,
+        "loss_pct": 0.0,
+        "p50_ms": 138.753583,
+        "p95_ms": 142.93969,
+        "sufficient": true
+      },
+      {
+        "region": "us-east-1",
+        "combination": {
+          "city": "Medellín",
+          "operator": "Claro"
+        },
+        "probes": 1,
+        "samples": 1260,
+        "loss_pct": 0.0,
+        "p50_ms": 60.738743,
+        "p95_ms": 61.609316,
+        "sufficient": true
+      }
+    ],
+    "services_ok": true,
+    "legal_ok": true,
+    "monthly_cost_usd_cents_1k": 17133
+  },
+  {
+    "region": "sa-east-1",
+    "rows": [
+      {
+        "region": "sa-east-1",
+        "combination": {
+          "city": "Medellín",
+          "operator": "Claro"
+        },
+        "probes": 1,
+        "samples": 1260,
+        "loss_pct": 0.0,
+        "p50_ms": 138.753583,
+        "p95_ms": 142.93969,
+        "sufficient": true
+      },
+      {
+        "region": "us-east-1",
+        "combination": {
+          "city": "Medellín",
+          "operator": "Claro"
+        },
+        "probes": 1,
+        "samples": 1260,
+        "loss_pct": 0.0,
+        "p50_ms": 60.738743,
+        "p95_ms": 61.609316,
+        "sufficient": true
+      }
+    ],
+    "services_ok": true,
+    "legal_ok": true,
+    "monthly_cost_usd_cents_1k": 24187
+  }
+]

@@ -7,7 +7,7 @@ date: 2026-11-17
 
 ## Context and Problem Statement
 
-`sereno.finance` is a Next.js application: the public site, the waitlist and, later, the product's web front end. It needs preview deployments for every branch, a global CDN, and server functions close to the API, which runs in us-east-1 (launch region, pending ADR 0001). Sereno is a business, so the plan must allow commercial use. Where is the web hosted, on which plan, and what may it reach?
+`sereno.finance` is a Next.js application: the public site, the waitlist and, later, the product's web front end. It needs preview deployments for every branch, a global CDN, and server functions close to the API, which runs in us-east-1 (ADR 0001). Sereno is a business, so the plan must allow commercial use. Where is the web hosted, on which plan, and what may it reach?
 
 ## Considered Options
 

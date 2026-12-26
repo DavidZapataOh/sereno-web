@@ -7,7 +7,7 @@ date: 2026-11-17
 
 ## Context and Problem Statement
 
-Users talk to Sereno on WhatsApp: they send statements and questions, and receive reminders and answers. Sereno needs a WhatsApp Business number it controls, an API that its own workers call from us-east-1 (launch region, pending ADR 0001), a credential that does not expire every few hours, and as few parties as possible handling message content under Ley 1581. Does Sereno integrate with Meta directly or through a Business Solution Provider (BSP), and with which number, credential and storage settings?
+Users talk to Sereno on WhatsApp: they send statements and questions, and receive reminders and answers. Sereno needs a WhatsApp Business number it controls, an API that its own workers call from us-east-1 (ADR 0001), a credential that does not expire every few hours, and as few parties as possible handling message content under Ley 1581. Does Sereno integrate with Meta directly or through a Business Solution Provider (BSP), and with which number, credential and storage settings?
 
 ## Considered Options
 

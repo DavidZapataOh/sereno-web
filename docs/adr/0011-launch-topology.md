@@ -7,7 +7,7 @@ date: 2026-11-17
 
 ## Context and Problem Statement
 
-ADRs 0002 to 0010 choose the pieces: a Nitro Enclaves host, RDS for PostgreSQL, Temporal Cloud, S3, KMS, Vercel, Grafana and Sentry, the WhatsApp Cloud API. This decision fixes how they are laid out in AWS at launch: how many servers and zones, what the network exposes, how TLS, DNS and administrative access work, and which environments exist. The launch has few or no paying users, so the topology must keep the non-negotiable protections (per-user encryption, key release bound to the enclave measurement, row-level security, encryption at rest, PITR, TLS everywhere) at the lowest fixed cost, and say exactly when each saving stops being acceptable. The region is us-east-1 (launch region, pending ADR 0001).
+ADRs 0002 to 0010 choose the pieces: a Nitro Enclaves host, RDS for PostgreSQL, Temporal Cloud, S3, KMS, Vercel, Grafana and Sentry, the WhatsApp Cloud API. This decision fixes how they are laid out in AWS at launch: how many servers and zones, what the network exposes, how TLS, DNS and administrative access work, and which environments exist. The launch has few or no paying users, so the topology must keep the non-negotiable protections (per-user encryption, key release bound to the enclave measurement, row-level security, encryption at rest, PITR, TLS everywhere) at the lowest fixed cost, and say exactly when each saving stops being acceptable. The region is us-east-1 (ADR 0001).
 
 ## Considered Options
 
@@ -30,7 +30,7 @@ Compute and network:
 DNS:
 
 - `sereno.finance` is served by Cloudflare DNS (name servers `demi.ns.cloudflare.com` and `javier.ns.cloudflare.com`). API records are DNS-only, not proxied, so Cloudflare does not see or terminate the API's traffic, and clients reach the server's own IP.
-- DNSSEC: Cloudflare signs the zone. On 2026-11-17 at 23:37 UTC the zone served `DNSKEY` records and `RRSIG` signatures, but the `.finance` registry returned no `DS` record for `sereno.finance`, so the chain of trust is not complete yet. Publishing the `DS` record at the registrar is pending.
+- DNSSEC: Cloudflare signs the zone and the `.finance` registry publishes its `DS` record, so the chain of trust is complete. On 2026-12-26 a validating resolver set the `ad` flag for `sereno.finance`.
 - CAA records limit issuance to Let's Encrypt and the certificate authorities Vercel uses. On 2026-11-17 the zone had no CAA record yet; they are added with the server's first certificate.
 
 Accounts and environments:
@@ -52,7 +52,6 @@ The smoke tests of ADRs 0002, 0003 and 0005 ran on this shape in the `staging` a
 - Bad, because all services share the server's instance role, so the isolation boundary for secrets and AWS permissions is the host, not the service (ADR 0006).
 - Bad, because there is no load balancer: no WAF in front of the API, and the server holds its own TLS private key.
 - Bad, because the server's outbound traffic to AWS services and third parties crosses the public internet, protected by TLS but not by a private network.
-- Bad, because until the `DS` record is published, resolvers cannot validate `sereno.finance` with DNSSEC.
 
 ### Confirmation
 
