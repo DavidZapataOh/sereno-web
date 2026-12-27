@@ -7,7 +7,7 @@ use aws_esdk::key_store::{
 use aws_sdk_dynamodb::{
     config::{
         ConfigBag, Intercept, RuntimeComponents,
-        interceptors::BeforeSerializationInterceptorContextMut,
+        interceptors::BeforeSerializationInterceptorContextMut, timeout::TimeoutConfig,
     },
     operation::get_item::GetItemInput,
     types::AttributeValue,
@@ -22,6 +22,7 @@ use crate::{
 
 const KEY_ID: &str = "branch-key-id";
 const KIND: &str = "type";
+const KMS_KEY: &str = "kms-arn";
 const ACTIVE: &str = "branch:ACTIVE";
 
 #[derive(Debug, Clone)]
@@ -70,17 +71,25 @@ struct Store {
     keys: KeyStore,
     dynamodb: aws_sdk_dynamodb::Client,
     table: Arc<str>,
+    kms_key_arn: Arc<str>,
 }
 
 impl Store {
     fn new(
-        kms: aws_sdk_kms::Client,
+        kms: &aws_sdk_kms::Client,
         dynamodb: &aws_sdk_dynamodb::Client,
         config: &KeyStoreConfig,
     ) -> Result<Self, BoxError> {
+        let patience = TimeoutConfig::builder()
+            .operation_attempt_timeout(Duration::from_secs(3))
+            .operation_timeout(Duration::from_secs(8))
+            .build();
+        let kms = kms.config().to_builder().timeout_config(patience.clone());
+        let kms = aws_sdk_kms::Client::from_conf(kms.build());
         let dynamodb = dynamodb
             .config()
             .to_builder()
+            .timeout_config(patience)
             .interceptor(NewestRow)
             .build();
         let dynamodb = aws_sdk_dynamodb::Client::from_conf(dynamodb);
@@ -95,6 +104,7 @@ impl Store {
             keys: KeyStore::from_conf(library)?,
             dynamodb,
             table: config.table.as_str().into(),
+            kms_key_arn: config.kms_key_arn.as_str().into(),
         })
     }
 
@@ -108,8 +118,25 @@ impl Store {
             .send()
             .await
             .map_err(VaultError::unavailable)?;
-        Ok(found.item.is_some())
+        let Some(row) = found.item else {
+            return Ok(false);
+        };
+        // The library refuses the row then, as it does when there is none.
+        let made_with = row.get(KMS_KEY).and_then(|arn| arn.as_s().ok());
+        if !made_with.is_some_and(|arn| is_same_key(arn, &self.kms_key_arn)) {
+            return Err(VaultError::unavailable("made with another KMS key"));
+        }
+        Ok(true)
     }
+}
+
+/// Whether both name one key, maybe in two of its regions.
+fn is_same_key(one: &str, other: &str) -> bool {
+    let but_region = |arn: &str| {
+        let parts = arn.split(':').enumerate().filter(|(part, _)| *part != 3);
+        parts.map(|(_, text)| text.to_owned()).collect::<Vec<_>>()
+    };
+    but_region(one) == but_region(other)
 }
 
 /// Seals and opens values. It only reads keys, never makes nor destroys them.
@@ -125,7 +152,7 @@ impl Vault {
     /// Returns an error when the configuration is not valid. It does not call
     /// AWS.
     pub async fn new(
-        kms: aws_sdk_kms::Client,
+        kms: &aws_sdk_kms::Client,
         dynamodb: &aws_sdk_dynamodb::Client,
         config: &KeyStoreConfig,
     ) -> Result<Self, BoxError> {
@@ -186,7 +213,7 @@ impl KeyAdmin {
     /// Returns an error when the configuration is not valid. It does not call
     /// AWS.
     pub fn new(
-        kms: aws_sdk_kms::Client,
+        kms: &aws_sdk_kms::Client,
         dynamodb: &aws_sdk_dynamodb::Client,
         config: &KeyStoreConfig,
     ) -> Result<Self, BoxError> {

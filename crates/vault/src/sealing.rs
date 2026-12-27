@@ -1,4 +1,4 @@
-use std::{collections::HashMap, time::Duration};
+use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use aws_esdk::{
     client::Client,
@@ -17,7 +17,7 @@ use aws_esdk::{
     types::{aws_encryption_sdk_config::AwsEncryptionSdkConfig, error::Error},
 };
 use common::UserId;
-use tokio::{runtime::Handle, task::spawn_blocking};
+use tokio::{runtime::Handle, sync::Semaphore, task::spawn_blocking};
 use uuid::Uuid;
 
 use crate::BoxError;
@@ -25,6 +25,10 @@ use crate::BoxError;
 pub(crate) const USER: &str = "user";
 const ENTITY: &str = "entity";
 const ROW: &str = "row";
+
+/// How many calls run at once. Each holds a blocking thread, and the clients of
+/// AWS need some of those too, to look up names.
+const AT_ONCE: usize = 64;
 
 /// What kind of row a sealed value belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -104,6 +108,7 @@ pub(crate) struct Sealer {
     keys: KeyStore,
     cache: CryptographicMaterialsCacheRef,
     kept_for: i64,
+    turns: Arc<Semaphore>,
 }
 
 impl Sealer {
@@ -132,6 +137,7 @@ impl Sealer {
             keys,
             cache,
             kept_for: i64::try_from(kept_for.as_secs())?,
+            turns: Arc::new(Semaphore::new(AT_ONCE)),
         })
     }
 
@@ -172,7 +178,7 @@ impl Sealer {
 
     pub(crate) async fn seal(&self, place: Place, plaintext: Vec<u8>) -> Result<Vec<u8>, Failure> {
         let vault = self.clone();
-        apart(async move {
+        self.apart(async move {
             let sealed = vault
                 .client
                 .encrypt()
@@ -190,7 +196,7 @@ impl Sealer {
 
     pub(crate) async fn open(&self, place: Place, sealed: Vec<u8>) -> Result<Vec<u8>, Failure> {
         let vault = self.clone();
-        apart(async move {
+        self.apart(async move {
             let opened = vault
                 .client
                 .decrypt()
@@ -203,21 +209,28 @@ impl Sealer {
         })
         .await
     }
-}
 
-/// Runs `call` in a thread of its own: the library blocks the one it is in while
-/// it waits for AWS, and nothing else there could go on, not even a timeout.
-async fn apart(
-    call: impl Future<Output = Result<Vec<u8>, Failure>> + Send + 'static,
-) -> Result<Vec<u8>, Failure> {
-    let runtime = Handle::current();
-    let done = spawn_blocking(move || runtime.block_on(call)).await;
-    done.unwrap_or_else(|error| {
-        Err(Failure {
-            outage: true,
-            error: error.into(),
+    /// Runs `call` in a thread of its own: the library blocks the one it is in
+    /// while it waits for AWS, and nothing else there could go on, not even a
+    /// timeout.
+    async fn apart(
+        &self,
+        call: impl Future<Output = Result<Vec<u8>, Failure>> + Send + 'static,
+    ) -> Result<Vec<u8>, Failure> {
+        let turn = Arc::clone(&self.turns).acquire_owned().await;
+        let runtime = Handle::current();
+        let done = spawn_blocking(move || {
+            // Kept until the call ends, even when nobody waits for it anymore.
+            let _turn = turn;
+            runtime.block_on(call)
+        });
+        done.await.unwrap_or_else(|error| {
+            Err(Failure {
+                outage: true,
+                error: error.into(),
+            })
         })
-    })
+    }
 }
 
 /// Why the library failed.

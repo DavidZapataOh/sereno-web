@@ -154,7 +154,7 @@ fn dynamodb(port: u16) -> aws_sdk_dynamodb::Client {
             .behavior_version(BehaviorVersion::latest())
             .region(Region::from_static("us-east-1"))
             .credentials_provider(Credentials::for_tests())
-            .endpoint_url(format!("http://127.0.0.1:{port}"))
+            .endpoint_url(format!("http://localhost:{port}"))
             .interceptor(NoOldRows)
             .build(),
     )
@@ -222,13 +222,13 @@ impl World {
 
     /// A process that has no key in memory yet.
     async fn vault(&self) -> Vault {
-        Vault::new(self.kms.client(), &self.dynamodb, &self.config)
+        Vault::new(&self.kms.client(), &self.dynamodb, &self.config)
             .await
             .expect("a vault")
     }
 
     fn admin(&self) -> KeyAdmin {
-        KeyAdmin::new(self.kms.client(), &self.dynamodb, &self.config).expect("an admin")
+        KeyAdmin::new(&self.kms.client(), &self.dynamodb, &self.config).expect("an admin")
     }
 
     async fn rows(&self) -> i32 {
@@ -489,7 +489,8 @@ async fn values_of_any_size_come_back() {
     }
 }
 
-/// Opens everything at once in a process with two threads, as the server has,
+/// Opens everything at once in a process with two threads, as the server has, and
+/// 80 for blocking calls,
 /// and gives up after ten seconds.
 fn opened_at_once(world: &World, sealed: Vec<(Place, Vec<u8>)>) -> usize {
     let (kms, port, config) = (world.kms.clone(), world.port, world.config.clone());
@@ -498,11 +499,12 @@ fn opened_at_once(world: &World, sealed: Vec<(Place, Vec<u8>)>) -> usize {
     thread::spawn(move || {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
+            .max_blocking_threads(80)
             .enable_all()
             .build()
             .expect("a runtime");
         runtime.block_on(async move {
-            let vault = Vault::new(kms.client(), &dynamodb(port), &config)
+            let vault = Vault::new(&kms.client(), &dynamodb(port), &config)
                 .await
                 .expect("a vault");
             for (place, sealed) in sealed {
@@ -534,9 +536,10 @@ async fn many_keys_are_fetched_at_once() {
         admin.create(place.user).await.expect("a key");
         sealed.push((place, vault.seal(&place, &"x").await.expect("sealed")));
     }
-    let same = vec![sealed[0].clone(); 60];
+    // Many more than the threads there are for blocking calls.
+    let same = vec![sealed[0].clone(); 600];
     assert_eq!(opened_at_once(&world, sealed), 60);
-    assert_eq!(opened_at_once(&world, same), 60);
+    assert_eq!(opened_at_once(&world, same), 600);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -612,8 +615,49 @@ async fn a_key_is_kept_for_a_second_at_least() {
     let mut world = World::start().await;
     world.config.kept_for = Duration::from_millis(999);
     assert!(
-        Vault::new(world.kms.client(), &world.dynamodb, &world.config)
+        Vault::new(&world.kms.client(), &world.dynamodb, &world.config)
             .await
             .is_err()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_wrong_kms_key_is_not_told_as_tampering() {
+    let mut world = World::start().await;
+    let ana = somebody();
+    world.admin().create(ana.user).await.expect("a key");
+    let sealed = world.vault().await.seal(&ana, &"x").await.expect("sealed");
+    world.config.kms_key_arn = KEY_ARN.replace("mrk-0f", "mrk-1f");
+    let opened = world.vault().await.open::<String>(&ana, &sealed).await;
+    assert!(
+        matches!(opened, Err(VaultError::Unavailable(_))),
+        "{opened:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_kms_that_never_answers_is_given_up() {
+    let world = World::start().await;
+    let ana = somebody();
+    world.admin().create(ana.user).await.expect("a key");
+    let silent = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+    let kms = aws_sdk_kms::Client::from_conf(
+        aws_sdk_kms::Config::builder()
+            .behavior_version(BehaviorVersion::latest())
+            .region(Region::from_static("us-east-1"))
+            .credentials_provider(Credentials::for_tests())
+            .endpoint_url(format!(
+                "http://{}",
+                silent.local_addr().expect("its address")
+            ))
+            .build(),
+    );
+    let vault = Vault::new(&kms, &world.dynamodb, &world.config)
+        .await
+        .expect("a vault");
+    let sealed = tokio::time::timeout(Duration::from_secs(12), vault.seal(&ana, &"x")).await;
+    assert!(
+        matches!(sealed, Ok(Err(VaultError::Unavailable(_)))),
+        "{sealed:?}"
     );
 }
