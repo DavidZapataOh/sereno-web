@@ -27,4 +27,6 @@ cp -R "$root/$migrations" "$work/base/$migrations"
 
 cd "$work/base"
 rustup toolchain install --profile minimal >/dev/null
-SQLX_OFFLINE=true cargo nextest run -p api -p store --locked --profile ci
+# The skipped test asks the base's own seed to cover every table, which a table added here never meets.
+SQLX_OFFLINE=true cargo nextest run -p api -p store --locked --profile ci \
+  -E 'not test(=the_seed_covers_every_table)'
