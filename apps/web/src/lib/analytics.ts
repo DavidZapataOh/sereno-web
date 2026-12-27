@@ -1,6 +1,6 @@
 "use client";
 
-import type { PostHog } from "posthog-js";
+import type { CaptureResult, PostHog } from "posthog-js";
 
 /**
  * Landing analytics with PostHog, served through our own /ingest proxy (next.config.ts).
@@ -8,6 +8,15 @@ import type { PostHog } from "posthog-js";
  * The phone number and the exact income are never sent: income goes as a band.
  */
 const KEY = process.env.NEXT_PUBLIC_POSTHOG_KEY;
+
+/**
+ * Keeps PostHog from deriving a location from the visitor's IP address, which the privacy notice does
+ * not name (https://posthog.com/docs/privacy/data-collection#location-data-when-ips-are-discarded).
+ */
+export function withoutLocation(event: CaptureResult | null) {
+  if (event) event.properties.$geoip_disable = true;
+  return event;
+}
 
 let ph: PostHog | null = null;
 let loading: Promise<PostHog | null> | null = null;
@@ -24,6 +33,7 @@ export function initAnalytics(): Promise<PostHog | null> {
       defaults: "2026-05-30",
       // No cookies: only the minimum in localStorage so recordings and sessions work.
       persistence: "localStorage",
+      before_send: withoutLocation,
       person_profiles: "identified_only",
       capture_pageview: "history_change",
       capture_dead_clicks: true,
