@@ -103,7 +103,7 @@ The third-party budget of 3 counts hosts in the harness and requests in the Ligh
 
 - Each currency sums zero, and memo accounts (money set aside) apart from the rest.
 - A person's transactions are numbered without gaps. A figure someone may dispute is kept with the number it was computed at (`UnitOfWork::last_sequence`), and `UnitOfWork::balances(day, number)` gives it again. An instant is less exact: a transaction is stamped when it is posted and seen when its unit of work commits.
-- Each row carries the hash of the one before. `UnitOfWork::broken_link` finds the first altered or missing row; the encoding it depends on (`BalancedTransaction::link`) never changes, so a new kind of data needs a new encoding version.
+- Each row carries the hash of the one before. The database keeps the last number and hash in `person`, so `UnitOfWork::broken_link` finds the first altered or missing row, the last ones included (of a run rewritten with valid hashes, its last row); the encoding it depends on (`BalancedTransaction::link`) never changes, so a new kind of data needs a new encoding version.
 - Posting locks the person until the unit of work ends. Keep units short and post for one person at a time.
 
 Measured on 2026-12-27 against a local container without `fsync`: a transaction of four postings commits in 1.6 ms at the median and 2.6 ms at p99 with 8 clients; a balance over 50,000 postings takes 7.7 ms and 9.2 ms.

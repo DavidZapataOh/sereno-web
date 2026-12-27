@@ -5,11 +5,16 @@ use std::{
     time::{Duration, Instant},
 };
 
+use common::{Currency, UserId};
+use ledger::{AccountSubtype, Posting, TransactionDraft, TransactionId, TransactionKind};
 use sqlx::{PgPool, migrate::Migrator, postgres::PgConnectOptions};
 use store::{
+    NewAccount, Store, UnitOfWork,
     migrate::{self, MigrateError},
-    testing::{Container, database, server},
+    testing::{Container, database, pool_as, server},
 };
+use time::macros::date;
+use uuid::Uuid;
 
 const BOOTSTRAP: &str = include_str!("../../../infra/scripts/db-bootstrap.sql");
 const ROLES: [&str; 5] = [
@@ -377,6 +382,59 @@ async fn bootstrap_lets_a_non_superuser_migrator_apply_every_migration() {
     migrate::run_migrations(migrator)
         .await
         .expect("and applies them again");
+}
+
+#[tokio::test]
+async fn transactions_posted_before_the_ledger_end_was_kept_have_one() {
+    let (_container, admin, migrator) = bootstrapped().await;
+    migrate::run_migrations(migrator.clone())
+        .await
+        .expect("migrate");
+    let as_migrator = PgPool::connect_with(migrator.clone())
+        .await
+        .expect("connect as migrator");
+    store::MIGRATOR.undo(&as_migrator, 4).await.expect("undo");
+    as_migrator.close().await;
+
+    let store = Store::new(pool_as(&admin, "app_api", 1).await);
+    let user = UserId::new(Uuid::now_v7());
+    let day = date!(2026 - 03 - 15);
+    let mut work = store.unit_of_work(user).await.expect("begin");
+    work.create_person().await.expect("person");
+    let cash = work
+        .open_account(NewAccount {
+            subtype: AccountSubtype::Cash,
+            currency: Currency::COP,
+            business_id: None,
+            institution: None,
+            opened_on: day,
+        })
+        .await
+        .expect("account");
+    let post = async |work: &mut UnitOfWork| {
+        let draft = TransactionDraft {
+            id: TransactionId::generate(),
+            kind: TransactionKind::Standard,
+            value_date: day,
+            sealed: None,
+            postings: vec![Posting::new(&cash, 1), Posting::new(&cash, -1)],
+        };
+        work.post(draft.balance().expect("balances"))
+            .await
+            .expect("post")
+            .sequence
+    };
+    post(&mut work).await;
+    post(&mut work).await;
+    work.commit().await.expect("commit");
+
+    migrate::run_migrations(migrator)
+        .await
+        .expect("migrate again");
+    let mut work = store.unit_of_work(user).await.expect("begin");
+    assert_eq!(work.broken_link().await.expect("verify"), None);
+    assert_eq!(post(&mut work).await, 3);
+    assert_eq!(work.broken_link().await.expect("verify"), None);
 }
 
 #[tokio::test]

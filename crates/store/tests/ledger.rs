@@ -389,6 +389,75 @@ async fn nobody_edits_what_was_posted_and_tampering_shows() {
     }
 }
 
+/// The last transactions are the ones a chain alone cannot miss.
+#[tokio::test]
+async fn losing_or_rewriting_the_end_shows() {
+    let (_container, admin, store) = ledger().await;
+    let books = books(&store).await;
+    let mut work = store.unit_of_work(books.user).await.expect("begin");
+    for amount in 1..=3 {
+        let draft = transfer(&books.card, &books.bank, amount, DAY);
+        work.post(draft.balance().expect("balances"))
+            .await
+            .expect("post");
+    }
+    work.commit().await.expect("commit");
+
+    let api = pool_as(&admin, "app_api", 1).await;
+    let mut tx = api.begin().await.expect("begin");
+    act_as(&mut tx, books.user).await;
+    sqlx::query("CREATE TEMP TABLE bait (user_id uuid, sequence bigint, hash bytea)")
+        .execute(&mut *tx)
+        .await
+        .expect("a table of its own");
+    for attempt in [
+        "UPDATE person SET ledger_sequence = 0",
+        "INSERT INTO person (user_id, ledger_sequence) VALUES (current_setting('app.user_id')::uuid, 9)",
+        "CREATE TRIGGER bait AFTER INSERT ON bait FOR EACH ROW EXECUTE FUNCTION advance_ledger()",
+    ] {
+        sqlx::query("SAVEPOINT attempt")
+            .execute(&mut *tx)
+            .await
+            .expect("savepoint");
+        let error = sqlx::query(attempt)
+            .execute(&mut *tx)
+            .await
+            .expect_err(attempt);
+        assert_eq!(sqlstate(&error), "42501", "{attempt}: {error}");
+        sqlx::query("ROLLBACK TO attempt")
+            .execute(&mut *tx)
+            .await
+            .expect("roll back");
+    }
+    tx.rollback().await.expect("rollback");
+
+    for (tamper, broken) in [
+        // Rewritten with links of its own: only the end can tell.
+        ("UPDATE person SET ledger_hash = sha256('another')", 3),
+        // The end is older than the ledger.
+        (
+            "UPDATE person SET ledger_sequence = 0, ledger_hash = NULL",
+            1,
+        ),
+        ("UPDATE person SET ledger_sequence = 3", 3),
+        (
+            "DELETE FROM posting WHERE sequence = 3; DELETE FROM ledger_transaction WHERE sequence = 3",
+            3,
+        ),
+        ("DELETE FROM posting; DELETE FROM ledger_transaction", 1),
+    ] {
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+            "BEGIN; SET LOCAL session_replication_role = replica; {tamper}; COMMIT"
+        )))
+        .execute(&admin)
+        .await
+        .expect("tamper");
+        let mut work = store.unit_of_work(books.user).await.expect("begin");
+        let found = work.broken_link().await.expect("verify");
+        assert_eq!(found, Some(broken), "{tamper}");
+    }
+}
+
 #[tokio::test]
 async fn everything_posted_is_read_back() {
     let (_container, admin, store) = ledger().await;
@@ -584,9 +653,8 @@ enum Operation {
 fn operation() -> impl Strategy<Value = Operation> {
     let amount = 1..=9_000_000_000_000_i64;
     prop_oneof![
-        4 => (0..3_usize, 0..3_usize, amount.clone(), 0..60_u8)
-            .prop_filter("two accounts", |(from, to, ..)| from != to)
-            .prop_map(|(from, to, amount, day)| Operation::Post { from, to, amount, day }),
+        4 => (0..3_usize, 1..3_usize, amount.clone(), 0..60_u8)
+            .prop_map(|(from, step, amount, day)| Operation::Post { from, to: (from + step) % 3, amount, day }),
         1 => (amount, 0..60_u8).prop_map(|(amount, day)| Operation::SetAside { amount, day }),
         2 => (any::<prop::sample::Index>(), 0..60_u8)
             .prop_map(|(which, day)| Operation::Reverse { which: which.index(64), day }),
@@ -594,14 +662,14 @@ fn operation() -> impl Strategy<Value = Operation> {
 }
 
 /// Whatever is posted and reversed, in any order, every past state reads the
-/// same as a list kept in memory: 256 sequences of up to 80 operations.
+/// same as a list kept in memory: 256 sequences of up to 80 operations, or as
+/// many as `PROPTEST_CASES` says.
 #[test]
 fn every_past_state_is_reproduced() {
     let runtime = tokio::runtime::Runtime::new().expect("runtime");
     let _entered = runtime.enter(); // The container is removed on drop.
     let (_container, _admin, store) = runtime.block_on(ledger());
     let mut runner = TestRunner::new(Config {
-        cases: 256,
         failure_persistence: None,
         ..Config::default()
     });
