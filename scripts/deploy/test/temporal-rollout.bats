@@ -107,7 +107,7 @@ EOF
 echo "aws $*" >>"$CALLS"
 case "$*" in
   "secretsmanager get-secret-value --secret-id sereno/prod/temporal/api-key --query SecretString --output text")
-    echo '{"key_id":"k1","token":"head.payload.signature","expires_at":"2027-01-26T00:00:00Z"}' ;;
+    echo "${API_KEY_SECRET:-{\"key_id\":\"k1\",\"token\":\"head.payload.signature\",\"expires_at\":\"2027-01-26T00:00:00Z\"\}}" ;;
   "secretsmanager get-secret-value --secret-id sereno/prod/grafana/tokens --query SecretString --output text")
     echo '{"alerting_read_token": "glsa_readtoken0123456789abcdef"}' ;;
   *) exit 1 ;;
@@ -222,8 +222,19 @@ minutes() { grep -c '^sleep 60$' "$CALLS"; }
 
   [ "$status" -eq 0 ]
   [ -z "$(grep '^temporal' "$CALLS" | grep -v '\[address=us-east-1.aws.api.temporal.io:7233 key=set\]$')" ]
-  run ! grep -q tmprl_apikey "$CALLS"
+  run ! grep -q head.payload.signature "$CALLS"
   run ! grep -q glsa_readtoken "$CALLS"
+}
+
+@test "rollout: a secret without the key's token stops before anything ramps" {
+  for secret in '{"token":""}' '{"key_id":"k1"}' 'head.payload.signature'; do
+    API_KEY_SECRET="$secret" run --separate-stderr "$script" v2 b
+
+    [ "$status" -eq 1 ]
+    [[ "$stderr" == *"the Temporal API key secret holds no token"* ]]
+    [[ "$stderr" != *payload* ]]
+  done
+  run ! grep -q '^temporal' "$CALLS"
 }
 
 @test "rollout: an alert for the new build stops its ramp and its slot" {

@@ -7,7 +7,7 @@ No value ever passes through Terraform: the module creates empty secrets, and th
 | Key                          | Written by                                       | Read by                             |
 | ---------------------------- | ------------------------------------------------ | ----------------------------------- |
 | `temporal/api-key`           | rotation function, on creation and every 30 days | host                                |
-| `temporal/codec-key`         | operator                                         | host                                |
+| `temporal/codec-key`         | operator (a staging session: `up`)               | host                                |
 | `whatsapp/system-user-token` | operator                                         | host                                |
 | `whatsapp/app-secret`        | operator                                         | host                                |
 | `grafana/tokens`             | operator (a staging session: `up`)               | host: the Collector, the API canary |
