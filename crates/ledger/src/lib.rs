@@ -7,6 +7,7 @@ mod account;
 mod business;
 mod contract;
 mod conversion;
+mod debt;
 mod holding;
 mod id;
 mod origin;
@@ -20,6 +21,7 @@ pub use account::{Account, AccountKind, AccountSubtype};
 pub use business::{Business, BusinessKind};
 pub use contract::{ArlRiskClass, Contract, ContractStatus, ContractTerm, WithholdingProfile};
 pub use conversion::{Conversion, ConversionSide};
+pub use debt::{CostUnknown, DebtCost, Standing, effective_annual_cost};
 pub use holding::{Disposal, Holding, Lot, LotMethod, Movement};
 pub use id::{AccountId, BusinessId, ContractId, DocumentId, PurposeId, TransactionId};
 pub use origin::{

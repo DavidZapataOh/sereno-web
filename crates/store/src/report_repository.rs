@@ -5,8 +5,9 @@ use std::collections::BTreeMap;
 
 use common::{Currency, Money, MoneyError};
 use ledger::{
-    AccountKind, AccountSubtype, BusinessId, Crossing, LineKind, Part, Position, Rate, RateValue,
-    Reported, ResultLine, Results, Share, share_out,
+    AccountId, AccountKind, AccountSubtype, BusinessId, CostUnknown, Crossing, DebtCost, LineKind,
+    Part, Position, Rate, RateValue, Reported, ResultLine, Results, Share, Standing,
+    effective_annual_cost, share_out,
 };
 use sqlx::{query, query_scalar};
 use time::Date;
@@ -276,10 +277,11 @@ impl UnitOfWork {
         let rows = query!(
             r#"SELECT p.sequence, p.value_date, p.category, p.currency, p.amount_minor, r.value_e8 AS "value_e8?",
                       a.subtype, CASE WHEN a.subtype = 'unclassified' THEN
-                        (SELECT oa.subtype FROM posting o JOIN account oa ON oa.user_id = o.user_id AND oa.id = o.account_id
-                         WHERE o.user_id = p.user_id AND o.sequence = half.other_side AND oa.subtype = ANY($6)
-                           AND sign(o.amount_minor) = sign(p.amount_minor)
-                         ORDER BY abs(o.amount_minor) DESC, o.position LIMIT 1) END AS settled_with
+                        (SELECT oa.subtype FROM posting u
+                         JOIN account ua ON ua.user_id = u.user_id AND ua.id = u.account_id AND ua.subtype = 'unclassified'
+                         JOIN posting o ON o.user_id = u.user_id AND o.sequence = u.sequence AND o.currency = u.currency
+                         JOIN account oa ON oa.user_id = o.user_id AND oa.id = o.account_id AND oa.subtype = ANY($6)
+                         WHERE u.user_id = p.user_id AND u.sequence = half.other_side) END AS settled_with
                FROM ledger_transaction t
                JOIN posting p ON p.user_id = t.user_id AND p.sequence = t.sequence
                JOIN account a ON a.user_id = p.user_id AND a.id = p.account_id AND a.kind <> 'memo'
@@ -330,5 +332,95 @@ impl UnitOfWork {
             })?;
         }
         Ok(reported)
+    }
+
+    /// What the debt in `account` cost until `day`, that day included. What is in one of the
+    /// categories of `costs` is the price of the debt, such as interest, or
+    /// part of it forgiven; anything else is something it paid for. Only what
+    /// was recorded in one movement with the debt counts.
+    pub async fn debt_cost(
+        &mut self,
+        account: AccountId,
+        costs: &[String],
+        day: Date,
+        known: i64,
+    ) -> Result<DebtCost, StoreError> {
+        let moved = query!(
+            r#"SELECT t.value_date, d.amount AS "debt!", da.subtype, bool_or(a.subtype = 'opening_balance') AS "opened!",
+                      count(DISTINCT p.account_id) FILTER (WHERE a.kind = 'liability') > 1 AS "with_another!",
+                      coalesce(bool_or(p.currency <> da.currency) FILTER (WHERE c.is), false) AS "elsewhere!",
+                      coalesce(sum(p.amount_minor) FILTER (WHERE c.is), 0)::bigint AS "cost!"
+               FROM account da
+               JOIN LATERAL (SELECT sequence, sum(amount_minor)::bigint AS amount FROM posting
+                             WHERE user_id = da.user_id AND account_id = da.id AND currency = da.currency
+                               AND value_date <= $4 AND sequence <= $5
+                             GROUP BY sequence) d ON true
+               JOIN ledger_transaction t ON t.user_id = da.user_id AND t.sequence = d.sequence AND t.kind <> 'reversal'
+               JOIN posting p ON p.user_id = t.user_id AND p.sequence = t.sequence
+               JOIN account a ON a.user_id = p.user_id AND a.id = p.account_id
+               CROSS JOIN LATERAL (SELECT a.kind IN ('income', 'expense') AND p.category = ANY($3) AS is) c
+               WHERE da.user_id = $1 AND da.id = $2 AND da.kind = 'liability'
+                 AND NOT EXISTS (SELECT FROM ledger_transaction undo
+                                 WHERE undo.user_id = t.user_id AND undo.reverses = t.sequence AND undo.sequence <= $5)
+               GROUP BY t.sequence, t.value_date, d.amount, da.subtype
+               ORDER BY t.value_date, t.sequence"#,
+            self.user.as_uuid(),
+            account.as_uuid(),
+            costs,
+            day,
+            known,
+        )
+        .fetch_all(&mut *self.tx)
+        .await?;
+        // Too much paid to a card is still theirs, and is no part of the debt.
+        // To a lender, it is a cost nobody recorded.
+        let is_card = moved
+            .first()
+            .is_some_and(|row| row.subtype == AccountSubtype::CreditCard.as_str());
+        let mut balance = 0_i64;
+        let mut debt = 0_i64;
+        let mut flows = Vec::with_capacity(moved.len() + 1);
+        for row in &moved {
+            balance = balance.checked_add(row.debt).ok_or(MoneyError::Overflow)?;
+            let now = if is_card { balance.min(0) } else { balance };
+            // What they received or paid is all that is not the debt growing.
+            let grown = now
+                .checked_sub(debt)
+                .and_then(|grown| grown.checked_add(row.cost));
+            let received = grown
+                .and_then(i64::checked_neg)
+                .ok_or(MoneyError::Overflow)?;
+            flows.push((row.value_date, received));
+            debt = now;
+        }
+        let unknown = if flows.iter().all(|(_, amount)| *amount == 0) {
+            CostUnknown::NothingMoved
+        } else if moved.iter().any(|row| row.elsewhere) {
+            CostUnknown::OtherCurrency
+        } else if moved.iter().any(|row| row.with_another && row.cost != 0) {
+            CostUnknown::SharedCost
+        } else if moved.iter().all(|row| row.cost == 0) && debt <= 0 {
+            CostUnknown::NoCostRecorded
+        } else {
+            let standing = match debt.signum() {
+                -1 => Standing::Owed,
+                0 => Standing::PaidOff,
+                _ => Standing::PaidBeyondRecorded,
+            };
+            if standing == Standing::Owed {
+                flows.push((day, debt));
+            }
+            match effective_annual_cost(&flows) {
+                Some(annual_e8) => {
+                    return Ok(DebtCost::Rate {
+                        annual_e8,
+                        standing,
+                        from_start: !moved.iter().any(|row| row.opened),
+                    });
+                }
+                None => CostUnknown::OutOfReach,
+            }
+        };
+        Ok(DebtCost::Unknown(unknown))
     }
 }
