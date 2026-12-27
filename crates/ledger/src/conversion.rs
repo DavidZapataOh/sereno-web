@@ -35,11 +35,11 @@ impl Conversion {
     }
 
     /// How much less the person got than at the official rate, in its quote
-    /// currency: what converting cost them. Negative when they got more.
+    /// currency. Negative when they got more. A fee posted apart is not in it.
     ///
     /// # Errors
     /// Returns [`MoneyError`] when an amount does not fit.
-    pub fn cost(&self) -> Result<Option<Money>, MoneyError> {
+    pub fn spread(&self) -> Result<Option<Money>, MoneyError> {
         self.official
             .map(|official| {
                 if self.sold.currency() == official.base {
@@ -121,9 +121,12 @@ mod tests {
                 conversion.rate(Currency::USD).map(|rate| rate.to_string()),
                 Ok("3300".into())
             );
-            assert_eq!(conversion.cost(), Ok(Some(Money::new(cost, Currency::COP))));
+            assert_eq!(
+                conversion.spread(),
+                Ok(Some(Money::new(cost, Currency::COP)))
+            );
         }
-        assert_eq!(conversion(dollars, pesos, None).cost(), Ok(None));
+        assert_eq!(conversion(dollars, pesos, None).spread(), Ok(None));
     }
 
     #[test]

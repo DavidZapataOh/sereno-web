@@ -24,7 +24,8 @@ pub struct Movement {
     pub amount: Money,
     /// The official rate of the day it happened.
     pub rate: Rate,
-    /// Money held since before that day, so what it cost is an estimate.
+    /// Money held, or overdrawn, since before that day. What it cost is an
+    /// estimate.
     pub opening: bool,
 }
 
@@ -71,7 +72,8 @@ impl Disposal {
 pub struct Holding {
     /// What is left, oldest first.
     pub lots: Vec<Lot>,
-    /// What left without being known to be held and has not come in since.
+    /// What left without being known to be held, or was overdrawn from the
+    /// start, and has not come in since.
     pub uncovered: Money,
     pub disposals: Vec<Disposal>,
 }
@@ -98,7 +100,10 @@ impl Holding {
         let mut disposals = Vec::new();
         for movement in movements {
             let Movement { amount, rate, .. } = movement;
-            if amount.amount_minor() < 0 {
+            if amount.amount_minor() < 0 && movement.opening {
+                // Owed since before that day: nothing leaves on it.
+                uncovered = uncovered.checked_add(amount.checked_neg()?)?;
+            } else if amount.amount_minor() < 0 {
                 let mut left = amount.checked_neg()?;
                 let mut disposal = Disposal {
                     sequence: movement.sequence,
@@ -263,6 +268,30 @@ mod tests {
             assert_eq!(holding.lots[0].amount.amount_minor(), 1_000);
             assert_eq!(holding.lots[0].cost.amount_minor(), 3_000_000);
             assert_eq!(holding.uncovered.amount_minor(), 0);
+        }
+    }
+
+    #[test]
+    fn an_account_overdrawn_from_the_start_disposes_of_nothing() {
+        let overdrawn = Movement {
+            opening: true,
+            ..movement(2, date!(2026 - 03 - 10), -5_000, "3800")
+        };
+        let mut movements = vec![
+            movement(1, date!(2026 - 01 - 10), 10_000, "4000"),
+            overdrawn,
+        ];
+        for method in METHODS {
+            let holding = follow(&movements, method);
+            assert_eq!(holding.disposals, []);
+            assert_eq!(holding.lots[0].amount, Money::new(10_000, Currency::USD));
+            assert_eq!(holding.uncovered, Money::new(5_000, Currency::USD));
+        }
+        movements.push(movement(3, date!(2026 - 04 - 10), 5_000, "3900"));
+        for method in METHODS {
+            let holding = follow(&movements, method);
+            assert_eq!(holding.uncovered, Money::new(0, Currency::USD));
+            assert_eq!(holding.lots.len(), 1);
         }
     }
 

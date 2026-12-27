@@ -69,7 +69,7 @@ fn every_case_matches_to_the_cent() {
                 bought: Money::new(cents(row[5]), COP),
                 official: Some(movement.rate),
             };
-            let cost = conversion.cost().expect("fits").expect("a rate");
+            let cost = conversion.spread().expect("fits").expect("a rate");
             assert_eq!(cost.amount_minor(), cents(row[9]), "{case}");
         }
     }

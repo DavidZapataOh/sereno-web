@@ -129,7 +129,7 @@ impl Books {
     }
 
     async fn differences(&mut self, until: Date, known: i64) -> Vec<(i64, i64)> {
-        let holding = self.work.holding(USD, until, known, FIFO).await;
+        let holding = self.work.holding(until, known, FIFO).await;
         let disposals = holding.expect("rates").disposals;
         let difference = |disposal: &Disposal| disposal.difference().expect("fits").amount_minor();
         disposals
@@ -205,7 +205,7 @@ async fn moving_dollars_between_their_own_accounts_makes_no_difference() {
 
     let holding = books
         .work
-        .holding(USD, YEAR_END, last, FIFO)
+        .holding(YEAR_END, last, FIFO)
         .await
         .expect("rates");
     assert_eq!(holding.disposals, []);
@@ -215,7 +215,7 @@ async fn moving_dollars_between_their_own_accounts_makes_no_difference() {
 }
 
 #[tokio::test]
-async fn a_reversed_movement_counts_only_until_it_was_reversed() {
+async fn a_reversed_movement_never_counted() {
     let (_container, _admin, store) = start().await;
     let mut books = Books::open(&store).await;
     let wrong = books.income(JANUARY, 10_000).await;
@@ -235,10 +235,16 @@ async fn a_reversed_movement_counts_only_until_it_was_reversed() {
     );
     let february = books
         .work
-        .holding(USD, FEBRUARY, reversed, FIFO)
+        .holding(FEBRUARY, reversed, FIFO)
         .await
         .expect("rates");
-    assert_eq!(february.lots.len(), 2);
+    assert_eq!(february.lots.len(), 1);
+    let before = books
+        .work
+        .holding(FEBRUARY, sale.sequence, FIFO)
+        .await
+        .expect("rates");
+    assert_eq!(before.lots.len(), 2);
 
     books.work.reverse(sale.id, MARCH).await.expect("reverse");
     let last = books.work.last_sequence().await.expect("read");
@@ -247,6 +253,62 @@ async fn a_reversed_movement_counts_only_until_it_was_reversed() {
         let conversions = books.work.conversions(JANUARY, YEAR_END, known).await;
         assert_eq!(conversions.expect("read").len(), count);
     }
+}
+
+#[tokio::test]
+async fn a_sale_corrected_later_counts_once_on_its_own_day() {
+    let (_container, _admin, store) = start().await;
+    let mut books = Books::open(&store).await;
+    books.income(JANUARY, 20_000).await;
+    let wrong = books.sell(FEBRUARY, 10_000, 35_000_000).await;
+    books.work.reverse(wrong.id, MARCH).await.expect("reverse");
+    let right = books.sell(FEBRUARY, 10_000, 35_500_000).await.sequence;
+    for until in [FEBRUARY, YEAR_END] {
+        // 360,000 − 400,000.
+        assert_eq!(books.differences(until, right).await, [(right, -4_000_000)]);
+        let holding = books.work.holding(until, right, FIFO).await.expect("rates");
+        assert_eq!(holding.lots[0].amount, Money::new(10_000, USD));
+        let conversions = books
+            .work
+            .conversions(JANUARY, until, right)
+            .await
+            .expect("read");
+        assert_eq!(
+            conversions
+                .iter()
+                .map(|each| each.sequence)
+                .collect::<Vec<_>>(),
+            [right]
+        );
+    }
+    assert_eq!(
+        books.differences(YEAR_END, wrong.sequence).await,
+        [(wrong.sequence, -4_000_000)]
+    );
+}
+
+#[tokio::test]
+async fn money_held_from_the_start_is_an_estimate() {
+    let (_container, _admin, store) = start().await;
+    let mut books = Books::open(&store).await;
+    let equity = open_account(&mut books.work, AccountSubtype::OpeningBalance, USD).await;
+    let mut opening = transfer(&equity, &books.wallet, 10_000, JANUARY);
+    opening.kind = TransactionKind::OpeningBalance;
+    books.post(opening).await;
+    let last = books.income(FEBRUARY, 10_000).await.sequence;
+    let holding = books
+        .work
+        .holding(YEAR_END, last, FIFO)
+        .await
+        .expect("rates");
+    assert_eq!(
+        holding
+            .lots
+            .iter()
+            .map(|lot| lot.estimated)
+            .collect::<Vec<_>>(),
+        [true, false]
+    );
 }
 
 #[tokio::test]
@@ -259,7 +321,7 @@ async fn a_day_without_a_rate_is_told_and_not_made_up() {
 
     let error = books
         .work
-        .holding(USD, YEAR_END, last, FIFO)
+        .holding(YEAR_END, last, FIFO)
         .await
         .expect_err("no rate");
     assert!(
@@ -272,11 +334,11 @@ async fn a_day_without_a_rate_is_told_and_not_made_up() {
         .conversions(JANUARY, YEAR_END, last)
         .await
         .expect("read");
-    assert_eq!(conversions[0].cost(), Ok(None));
+    assert_eq!(conversions[0].spread(), Ok(None));
 }
 
 #[tokio::test]
-async fn a_conversion_keeps_its_rate_the_official_one_and_its_cost() {
+async fn a_conversion_keeps_its_rate_the_official_one_and_its_spread() {
     let (_container, _admin, store) = start().await;
     let mut books = Books::open(&store).await;
     books.income(JANUARY, 20_000).await;
@@ -305,7 +367,7 @@ async fn a_conversion_keeps_its_rate_the_official_one_and_its_cost() {
         .iter()
         .map(|conversion| {
             let rate = conversion.rate(USD).expect("dollars").to_string();
-            let cost = conversion.cost().expect("fits").expect("a rate");
+            let cost = conversion.spread().expect("fits").expect("a rate");
             (
                 rate,
                 conversion.official.expect("a rate").value.to_string(),
@@ -342,7 +404,7 @@ async fn a_person_sees_only_their_own() {
     let mut other = Books::open(&store).await;
     let holding = other
         .work
-        .holding(USD, YEAR_END, i64::MAX, FIFO)
+        .holding(YEAR_END, i64::MAX, FIFO)
         .await
         .expect("read");
     assert_eq!((holding.lots, holding.disposals), (vec![], vec![]));

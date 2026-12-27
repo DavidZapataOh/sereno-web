@@ -120,7 +120,10 @@ The ledger keeps dollars as dollars. What they are worth in pesos is worked out 
 
 - `UnitOfWork::holding` gives what is left and, for each time dollars left, the exchange difference: their value at the official rate of that day minus their cost at the rates of the days they came in ([art. 288 ET](https://normograma.dian.gov.co/dian/compilacion/docs/estatuto_tributario.htm)). The law fixes no method, so `LotMethod` offers first in first out and weighted average ([Oficio DIAN 8230 de 2018](https://normograma.dian.gov.co/dian/compilacion/docs/oficio_dian_8230_2018.htm)).
 - Moving dollars among the person's own money accounts is not a disposal. That is our reading of the law, not a ruling. Receivables, investments and debts are not covered.
-- `UnitOfWork::conversions` gives the rate the person got and what converting cost them against the official rate. That cost is not part of the exchange difference.
+- `UnitOfWork::conversions` gives the rate the person got and how far it was from the official one (`Conversion::spread`). That is not part of the exchange difference, and a fee posted apart is in neither.
+- A transfer between their own accounts recorded as two unclassified movements still counts as dollars that left and others that came in, until it is recorded as a transfer.
+- A reversed transaction never happened, whatever the day of its reversal. `balances` differs: there a reversal is one more entry, on its own day.
+- A rate given by one source so far counts like a confirmed one.
 - Dollars that leave without having been seen coming in are `uncovered`, and a lot from an opening balance is `estimated`. Say so next to the figure.
 - A day without an official rate is `RateMissing`: show it as pending.
 

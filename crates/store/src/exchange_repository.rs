@@ -1,4 +1,4 @@
-//! A person's money in other currencies, worked out from their ledger and the
+//! A person's dollars, worked out from their ledger and the
 //! official rates each time it is asked for: a movement recorded late changes
 //! every lot after it.
 
@@ -11,22 +11,21 @@ use crate::repository::{StoreError, UnitOfWork, decode};
 
 #[allow(clippy::missing_errors_doc)] // The same for all: see `UnitOfWork`.
 impl UnitOfWork {
-    /// The person's money in `currency` at the end of `until`, what of it had
-    /// left and the exchange difference each time, in pesos. Counts only
-    /// transactions numbered up to `known`; a reversed one, only until the
-    /// day it was reversed.
+    /// The person's dollars at the end of `until`, what had left and the
+    /// exchange difference each time, in pesos. Counts only transactions
+    /// numbered up to `known`. A reversed one never happened, whatever the
+    /// day of its reversal.
     ///
     /// # Errors
     /// [`StoreError::RateMissing`] with the first day that has a movement and
     /// no official rate yet.
     pub async fn holding(
         &mut self,
-        currency: Currency,
         until: Date,
         known: i64,
         method: LotMethod,
     ) -> Result<Holding, StoreError> {
-        let quote = Currency::COP;
+        let (currency, quote) = (Currency::USD, Currency::COP);
         let movements = query!(
             r#"SELECT t.sequence, t.value_date, t.kind = 'opening_balance' AS "opening!",
                       sum(p.amount_minor)::bigint AS "amount!", r.value_e8 AS "value_e8?"
@@ -37,11 +36,10 @@ impl UnitOfWork {
                WHERE p.user_id = $1 AND p.currency = $2 AND p.value_date <= $4 AND p.sequence <= $5
                  AND a.subtype = ANY($6) AND t.kind <> 'reversal'
                  AND NOT EXISTS (SELECT FROM ledger_transaction undo
-                                 WHERE undo.user_id = t.user_id AND undo.reverses = t.sequence
-                                   AND undo.value_date <= $4 AND undo.sequence <= $5)
+                                 WHERE undo.user_id = t.user_id AND undo.reverses = t.sequence AND undo.sequence <= $5)
                GROUP BY t.sequence, t.value_date, t.kind, r.value_e8
                HAVING sum(p.amount_minor) <> 0
-               ORDER BY t.value_date, t.sequence"#,
+               ORDER BY t.value_date"#,
             self.user.as_uuid(),
             currency.to_string(),
             quote.to_string(),
@@ -96,7 +94,8 @@ impl UnitOfWork {
                        AND a.subtype = 'fx_trading' AND t.kind = 'fx_conversion'
                        AND NOT EXISTS (SELECT FROM ledger_transaction undo
                                        WHERE undo.user_id = t.user_id AND undo.reverses = t.sequence AND undo.sequence <= $4)
-                     GROUP BY t.sequence, t.value_date) AS conversion
+                     GROUP BY t.sequence, t.value_date
+                     HAVING count(DISTINCT p.currency) = 2) AS conversion
                LEFT JOIN exchange_rate r ON r.day = value_date AND r.quote = 'COP'
                  AND r.base = CASE sold_currency WHEN 'COP' THEN bought_currency ELSE sold_currency END
                ORDER BY value_date, sequence"#,

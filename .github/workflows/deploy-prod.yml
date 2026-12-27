@@ -275,11 +275,11 @@ jobs:
       service: worker
       environment: prod
 
-  # After the API's job, whatever its outcome, so the two never overlap on the host; not while the API may have
-  # traffic on a release nobody vouches for (two instances of it may still run).
+  # After the API's job, so the two never overlap on the host, and only once its migrations ran (none when no API
+  # ships). Not while the API may have traffic on a release nobody vouches for (two instances of it may still run).
+  # A worker held back ships with the next run.
   worker:
     needs: [changes, release-worker, api]
-    # Never before the migrations it was built with: without an api release there are none.
     if: ${{ !cancelled() && needs.changes.outputs.worker == 'true' && needs.api.outputs.needs_person != 'true' && (needs.api.result == 'skipped' || needs.api.outputs.migrated == 'true') }}
     # The rollout outlasts the 15 minutes a single-CPU runner (ubuntu-slim) may run a job; like the api job it
     # needs only bash, the AWS CLI, jq, curl and gh.
