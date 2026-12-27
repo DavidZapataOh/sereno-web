@@ -85,6 +85,9 @@ payload="$(tar -czf - -C "$work/payload" . | base64 | tr -d '\n' | fold -w 76)"
 $payload
 PAYLOAD
 $helper prepare" >"$out/prepare.log" 2>&1 || { echo "the host could not be prepared (see prepare.log); no load ran" >&2; exit 1; }
+# Every two minutes a task of RDS's own takes the instance's CPU, for a second at a steady pace and for up to six
+# after a million rows are written at once. Seeding is no part of a release: two of its rounds pass first.
+sleep 240
 
 started="$(date +%s)"
 "$ssm_run" "$host" $((seconds + 300)) "$helper pgbench $seconds" >"$out/pgbench.log" 2>"$out/pgbench.err" &

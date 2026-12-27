@@ -283,13 +283,16 @@ A workflow whose side effects on the bad build must not run twice needs a person
 - Grafana does not see Sentry's quota, so Sentry itself notifies: by default it emails the organization's owners and billing members when 80 % of a category's monthly volume (errors, spans, attachments) is used, and again when it runs out (https://docs.sentry.io/product/notifications/#spend-notifications). Check it once, as the founder:
   1. Sentry → **Settings → Subscription → Manage Spend Notifications** (`https://sentry.io/orgredirect/organizations/sereno-kx/settings/billing/notifications/`): under **Subscription Consumption**, keep a threshold at **80 %** and save. The docs do not say whether the free Developer plan shows this page; without it the default 80 % notification still applies.
   2. **User Settings → Notifications**, the **Spend** row, cog wheel (`https://sentry.io/settings/account/notifications/quota/`): turn on every spend notification type with delivery by **email**.
-- Sentry must not store IP addresses, as the privacy notice says (`apps/web/src/app/datos/page.tsx`). The Terraform provider has no argument for it, so set it by hand whenever a project is created, **Project Settings → Security & Privacy → Prevent Storing of IP Addresses**, or:
+- Sentry must store neither IP addresses nor the location it derives from them, which it does even with IP storage off (https://docs.sentry.io/security-legal-pii/scrubbing/server-side-scrubbing/#geographic-information): the privacy notice (`apps/web/src/app/datos/page.tsx`) names neither. The Terraform provider has no argument for them, so run this whenever a project is created; it replaces the project's advanced scrubbing rules:
 
   ```sh
   for project in sereno-web sereno-api sereno-worker; do
-    printf 'header = "Authorization: Bearer %s"\n' "$(cat ~/.config/sereno/sentry-auth-token)" |
-      curl -fsSK - -X PUT -H 'Content-Type: application/json' -d '{"scrubIPAddresses": true}' \
-        "https://us.sentry.io/api/0/projects/sereno-kx/$project/" | jq '{slug, scrubIPAddresses}'
+    jq -n '{scrubIPAddresses: true, relayPiiConfig: ({
+        rules: {"0": {type: "anything", redaction: {method: "remove"}}},
+        applications: {"$user.geo.**": ["0"]}
+      } | tojson)}' |
+      curl -fsS -X PUT -K <(printf 'header = "Authorization: Bearer %s"\n' "$(cat ~/.config/sereno/sentry-auth-token)") \
+        -H 'Content-Type: application/json' -d @- "https://us.sentry.io/api/0/projects/sereno-kx/$project/" | jq '{slug, scrubIPAddresses, relayPiiConfig}'
   done
   ```
 
