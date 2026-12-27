@@ -164,12 +164,14 @@ cargo sqlx prepare --workspace
 
 Every figure is worked out from the ledger when it is asked for and stored nowhere, so it cannot differ from it. Each takes the number the ledger had reached, and gives the same answer again for it.
 
-- `UnitOfWork::position` is what they have and owe on a day: money, on its way, set aside, receivable and debts. What is available is the money that is not set aside.
+- `UnitOfWork::position` is what they have and owe on a day: money, on its way, set aside, receivable and debts. What is available is the money that is not set aside nor about to leave.
 - `UnitOfWork::results` is what each business, and the person apart from them, earned and spent. What is still unclassified is told beside it: it is neither yet.
-- `UnitOfWork::crossings` is what went from a business to the person or to another business, and back: moved between their accounts, or paid by one for the other.
+- `UnitOfWork::crossings` is what went from a business to the person or to another business, and back. In each movement, whoever has less without having spent it gave it, and whoever has more without having earned it received it: money moved between their accounts, a purchase one paid for the other, or a sale of the shop charged in the person's wallet. So what a business holds changes by its profit, its unclassified money and its crossings.
+- What an exchange cost is in no result: `conversions` and `holding` tell it.
+- An account belongs to one business, or to the person, for good. If it changes hands, open another: past figures read the business from the account.
 - In `results` and `crossings` a reversed transaction never happened, whatever the day of its reversal; in `position` a reversal is one more entry, as in `balances`.
 - All are in pesos. Dollars count at the official rate of their day, one transaction at a time, and a day without a rate is `RateMissing`.
-- For someone with 22,000 transactions in two years, a month takes 9 ms (`results`) and 21 ms (`crossings`), a whole year 27 ms and 73 ms, and `position` 9 ms (2026-12-27, local container, unoptimized build, tables analyzed). In tables just filled and not analyzed yet, `crossings` takes seconds.
+- For someone with 22,000 transactions in two years, a month takes 14 ms (`results`) and 40 ms (`crossings`), a whole year about 140 ms each, and `position` 9 ms (2026-12-27, local container, unoptimized build, tables analyzed). In tables just filled and not analyzed yet, a year of `crossings` takes about a second.
 
 ## Database migrations
 

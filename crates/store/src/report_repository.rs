@@ -5,7 +5,8 @@ use std::collections::BTreeMap;
 
 use common::{Currency, Money, MoneyError};
 use ledger::{
-    AccountSubtype, BusinessId, Crossing, LineKind, Position, Rate, RateValue, ResultLine, Results,
+    AccountKind, AccountSubtype, BusinessId, Crossing, LineKind, Position, Rate, RateValue,
+    ResultLine, Results, Share,
 };
 use sqlx::{query, query_scalar};
 use time::Date;
@@ -59,7 +60,11 @@ impl UnitOfWork {
         let mut balances = Vec::new();
         for (account, balance) in self.balances(day, known).await? {
             let subtype = subtypes[&account];
-            if balance.amount_minor() != 0 {
+            let counts = matches!(
+                subtype.kind(),
+                AccountKind::Asset | AccountKind::Liability | AccountKind::Memo
+            );
+            if counts && balance.amount_minor() != 0 {
                 balances.push((subtype, in_pesos(balance, day, rate)?));
             }
         }
@@ -67,7 +72,8 @@ impl UnitOfWork {
     }
 
     /// What each business, and the person apart from them, earned and spent
-    /// from `from` to `until`, both included.
+    /// from `from` to `until`, both included. What is unclassified is of whoever
+    /// has the account that moved, unless it says another.
     pub async fn results(
         &mut self,
         from: Date,
@@ -75,7 +81,10 @@ impl UnitOfWork {
         known: i64,
     ) -> Result<Results, StoreError> {
         let rows = query!(
-            r#"SELECT p.business_id, a.kind AS "kind!", p.category, p.currency, p.amount_minor > 0 AS "debit!",
+            r#"SELECT CASE WHEN a.subtype = 'unclassified' THEN coalesce(p.business_id, (SELECT qa.business_id FROM posting q JOIN account qa ON qa.user_id = q.user_id AND qa.id = q.account_id
+                                 WHERE q.user_id = p.user_id AND q.sequence = p.sequence AND qa.kind IN ('asset', 'liability')
+                                 ORDER BY abs(q.amount_minor) DESC, q.position LIMIT 1))
+                           ELSE p.business_id END AS business_id, a.kind AS "kind!", p.category, p.currency, p.amount_minor > 0 AS "debit!",
                       CASE WHEN p.currency <> $5 THEN p.sequence END AS sequence,
                       min(p.value_date) AS "day!", min(r.value_e8) AS value_e8, sum(p.amount_minor)::bigint AS "amount!"
                FROM account a
@@ -86,7 +95,8 @@ impl UnitOfWork {
                  AND NOT EXISTS (SELECT FROM ledger_transaction undo
                                  WHERE undo.user_id = t.user_id AND undo.reverses = t.sequence AND undo.sequence <= $4)
                  AND (a.kind IN ('income', 'expense')
-                      OR a.subtype = 'unclassified' AND t.kind = 'standard'
+                      OR a.subtype = 'unclassified'
+                         AND NOT EXISTS (SELECT FROM classification c WHERE c.user_id = t.user_id AND c.sequence = t.sequence)
                          AND NOT EXISTS (SELECT FROM classification c
                                          WHERE c.user_id = t.user_id AND c.about = t.sequence AND c.sequence <= $4
                                            AND NOT EXISTS (SELECT FROM ledger_transaction undo
@@ -130,48 +140,56 @@ impl UnitOfWork {
     }
 
     /// What went from a business to the person or to another business, and
-    /// back, from `from` to `until`, both included: moved between their
-    /// accounts, on the day it left, or paid by one for the other. An expense
-    /// that both paid is left out: whose part is whose is not known.
+    /// back, from `from` to `until`, both included. In each movement it is
+    /// what one had less of without having spent it, or more without having
+    /// earned it: moved between their accounts, on the day it left, or paid
+    /// or charged by one for the other.
     pub async fn crossings(
         &mut self,
         from: Date,
         until: Date,
         known: i64,
     ) -> Result<Vec<Crossing>, StoreError> {
+        // A transfer is one movement of two transactions, and what was
+        // unclassified in them no longer counts.
         let rows = query!(
-            r#"SELECT crossed."from", crossed."to", crossed.value_date AS "day!", crossed.currency AS "currency!",
-                      crossed.amount AS "amount!", r.value_e8 AS "value_e8?"
-               FROM (
-                 SELECT ga.business_id AS "from", ca.business_id AS "to", gone.sequence, gone.value_date, gone.currency,
-                        -gone.amount_minor AS amount
-                 FROM account ga
-                 JOIN posting gone ON gone.user_id = ga.user_id AND gone.account_id = ga.id AND gone.currency = ga.currency
-                   AND gone.value_date BETWEEN $2 AND $3 AND gone.amount_minor < 0
-                 JOIN ledger_transaction t ON t.user_id = gone.user_id AND t.sequence = gone.sequence
-                 LEFT JOIN classification c ON c.user_id = gone.user_id AND c.about = gone.sequence AND c.sequence <= $4
+            r#"WITH standing AS (
+                 SELECT t.sequence, t.value_date FROM ledger_transaction t
+                 WHERE t.user_id = $1 AND t.sequence <= $4 AND t.kind <> 'reversal'
                    AND NOT EXISTS (SELECT FROM ledger_transaction undo
-                                   WHERE undo.user_id = c.user_id AND undo.reverses = c.sequence AND undo.sequence <= $4)
-                 JOIN posting came ON came.user_id = gone.user_id AND came.amount_minor > 0
-                   AND came.sequence = CASE WHEN t.kind IN ('internal_transfer', 'fx_conversion') THEN t.sequence ELSE c.other_side END
-                 JOIN account ca ON ca.user_id = came.user_id AND ca.id = came.account_id AND ca.subtype = ANY($6)
-                 WHERE ga.user_id = $1 AND ga.subtype = ANY($6)
+                                   WHERE undo.user_id = t.user_id AND undo.reverses = t.sequence AND undo.sequence <= $4)
+               ), half AS (
+                 SELECT c.about, c.other_side FROM classification c JOIN standing USING (sequence) WHERE c.user_id = $1
+               ), movement AS (
+                 SELECT s.sequence, s.sequence AS first, s.value_date AS day, false AS settled FROM standing s
+                 WHERE s.value_date BETWEEN $2 AND $3
+                   AND NOT EXISTS (SELECT FROM half WHERE half.about = s.sequence)
                  UNION ALL
-                 SELECT payer.business_id, e.business_id, e.sequence, e.value_date, e.currency, e.amount_minor
-                 FROM account ea
-                 JOIN posting e ON e.user_id = ea.user_id AND e.account_id = ea.id AND e.currency = ea.currency
-                   AND e.value_date BETWEEN $2 AND $3
-                 JOIN LATERAL (SELECT (array_agg(a.business_id))[1] AS business_id
-                               FROM posting p JOIN account a ON a.user_id = p.user_id AND a.id = p.account_id
-                               WHERE p.user_id = e.user_id AND p.sequence = e.sequence AND a.subtype = ANY($6)
-                               HAVING count(*) > 0 AND count(DISTINCT coalesce(a.business_id::text, '')) = 1) payer ON true
-                 WHERE ea.user_id = $1 AND ea.kind = 'expense'
-               ) crossed
-               JOIN ledger_transaction t ON t.user_id = $1 AND t.sequence = crossed.sequence AND t.kind <> 'reversal'
-               LEFT JOIN exchange_rate r ON r.base = crossed.currency AND r.quote = $5 AND r.day = crossed.value_date
-               WHERE crossed."from" IS DISTINCT FROM crossed."to" AND crossed.sequence <= $4
-                 AND NOT EXISTS (SELECT FROM ledger_transaction undo
-                                 WHERE undo.user_id = $1 AND undo.reverses = t.sequence AND undo.sequence <= $4)"#,
+                 SELECT side.sequence, half.about, s.value_date, true FROM half
+                 JOIN standing s ON s.sequence = half.about AND s.value_date BETWEEN $2 AND $3
+                 CROSS JOIN LATERAL (VALUES (half.about), (half.other_side)) side (sequence)
+                 WHERE EXISTS (SELECT FROM posting p JOIN account a ON a.user_id = p.user_id AND a.id = p.account_id
+                               WHERE p.user_id = $1 AND p.sequence = half.about AND a.subtype = ANY($6) AND p.amount_minor < 0)
+               )
+               SELECT share.first AS "first!", share.day AS "day!", share.of, share.currency AS "currency!",
+                      share.amount AS "amount!", r.value_e8 AS "value_e8?"
+               FROM (
+                 SELECT m.first, m.day, p.currency, sum(p.amount_minor)::bigint AS amount,
+                        CASE WHEN a.kind IN ('asset', 'liability') THEN a.business_id
+                             WHEN a.kind = 'equity' THEN coalesce(p.business_id, (SELECT qa.business_id FROM posting q JOIN account qa ON qa.user_id = q.user_id AND qa.id = q.account_id
+                                 WHERE q.user_id = p.user_id AND q.sequence = p.sequence AND qa.kind IN ('asset', 'liability')
+                                 ORDER BY abs(q.amount_minor) DESC, q.position LIMIT 1))
+                             ELSE p.business_id END AS of
+                 FROM movement m
+                 JOIN posting p ON p.user_id = $1 AND p.sequence = m.sequence
+                 JOIN account a ON a.user_id = p.user_id AND a.id = p.account_id
+                 WHERE a.kind <> 'memo' AND a.subtype NOT IN ('fx_trading', 'internal_transfer_clearing')
+                   AND NOT (m.settled AND a.subtype = 'unclassified')
+                 GROUP BY m.first, m.day, p.currency, of
+                 HAVING sum(p.amount_minor) <> 0
+               ) share
+               LEFT JOIN exchange_rate r ON r.base = share.currency AND r.quote = $5 AND r.day = share.day
+               ORDER BY share.first, share.of"#,
             self.user.as_uuid(),
             from,
             until,
@@ -182,11 +200,39 @@ impl UnitOfWork {
         .fetch_all(&mut *self.tx)
         .await?;
         let mut totals: BTreeMap<_, i64> = BTreeMap::new();
-        for row in rows {
-            let currency = row.currency.parse().map_err(decode)?;
-            let amount = in_pesos(Money::new(row.amount, currency), row.day, row.value_e8)?;
-            let [from, to] = [row.from, row.to].map(|id| id.map(BusinessId::from_uuid));
-            add(totals.entry((from, to)).or_default(), amount)?;
+        for movement in rows.chunk_by(|one, other| one.first == other.first) {
+            if movement.iter().all(|row| row.of == movement[0].of) {
+                continue;
+            }
+            let (in_cop, foreign): (Vec<_>, Vec<_>) = movement
+                .iter()
+                .partition(|row| row.currency == PESOS.to_string());
+            let mut pesos = 0;
+            for row in &in_cop {
+                add(&mut pesos, Money::new(row.amount, PESOS))?;
+            }
+            let mut shares: BTreeMap<_, i64> = BTreeMap::new();
+            for row in movement {
+                let currency = row.currency.parse().map_err(decode)?;
+                // Dollars exchanged are worth what was given for them.
+                let amount = if currency != PESOS && foreign.len() == 1 && pesos != 0 {
+                    Money::new(-pesos, PESOS)
+                } else {
+                    in_pesos(Money::new(row.amount, currency), row.day, row.value_e8)?
+                };
+                add(shares.entry(row.of).or_default(), amount)?;
+            }
+            let shares: Vec<_> = shares
+                .into_iter()
+                .map(|(of, amount)| Share {
+                    of: of.map(BusinessId::from_uuid),
+                    amount: Money::new(amount, PESOS),
+                })
+                .collect();
+            for crossing in Crossing::between(&shares)? {
+                let total = totals.entry((crossing.from, crossing.to)).or_default();
+                add(total, crossing.amount)?;
+            }
         }
         Ok(totals
             .into_iter()

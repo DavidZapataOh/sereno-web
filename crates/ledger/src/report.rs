@@ -58,12 +58,17 @@ impl Position {
         Ok(position)
     }
 
-    /// What they can spend. Negative when they set aside more than there is.
+    /// What they can spend: not what is set aside, nor what is about to leave
+    /// because it already arrived elsewhere. Negative when they set aside more
+    /// than there is.
     ///
     /// # Errors
     /// Returns [`MoneyError`] when it does not fit.
     pub fn available(&self) -> Result<Money, MoneyError> {
-        self.money.checked_add(self.set_aside.checked_neg()?)
+        let leaving = self.in_transit.amount_minor().min(0);
+        self.money
+            .checked_add(Money::new(leaving, self.in_transit.currency()))?
+            .checked_add(self.set_aside.checked_neg()?)
     }
 
     /// What they would have after paying what they owe.
@@ -133,6 +138,52 @@ pub struct Crossing {
     pub amount: Money,
 }
 
+/// What one movement added to a business or, when `None`, to the person, less
+/// what of it they spent or earned: what they were given or gave.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Share {
+    pub of: Option<BusinessId>,
+    /// In pesos.
+    pub amount: Money,
+}
+
+impl Crossing {
+    /// Who gave to whom in a movement whose `shares` sum zero.
+    ///
+    /// # Errors
+    /// Returns [`MoneyError`] when an amount does not fit.
+    pub fn between(shares: &[Share]) -> Result<Vec<Self>, MoneyError> {
+        let (mut received, mut gave): (Vec<_>, Vec<_>) = shares
+            .iter()
+            .filter(|share| share.amount.amount_minor() != 0)
+            .copied()
+            .partition(|share| share.amount.amount_minor() > 0);
+        let mut crossings = Vec::new();
+        while let (Some(to), Some(from)) = (received.last_mut(), gave.last_mut()) {
+            let given = from.amount.checked_neg()?;
+            let amount = if given.amount_minor() < to.amount.amount_minor() {
+                given
+            } else {
+                to.amount
+            };
+            crossings.push(Self {
+                from: from.of,
+                to: to.of,
+                amount,
+            });
+            to.amount = to.amount.checked_add(amount.checked_neg()?)?;
+            from.amount = from.amount.checked_add(amount)?;
+            if to.amount.amount_minor() == 0 {
+                received.pop();
+            }
+            if from.amount.amount_minor() == 0 {
+                gave.pop();
+            }
+        }
+        Ok(crossings)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -171,7 +222,34 @@ mod tests {
         );
         assert_eq!(position.available(), Ok(pesos(-100)));
         assert_eq!(position.net_worth(), Ok(pesos(-208_889)));
+        // It arrived in one account and has not left the other yet.
+        let early = Position {
+            in_transit: pesos(-50),
+            ..position
+        };
+        assert_eq!(early.available(), Ok(pesos(-150)));
         let dollars = [(AccountSubtype::Cash, Money::new(1, Currency::USD))];
         assert!(Position::of(dollars).is_err());
+    }
+
+    #[test]
+    fn what_some_gave_is_what_others_received() {
+        let business = [1, 2].map(|id| Some(BusinessId::from_uuid(uuid::Uuid::from_u128(id))));
+        let share = |of, amount| Share {
+            of,
+            amount: Money::new(amount, Currency::COP),
+        };
+        let shares = [
+            share(None, 70),
+            share(business[0], -50),
+            share(business[1], -20),
+        ];
+        let told: Vec<_> = Crossing::between(&shares)
+            .expect("fits")
+            .iter()
+            .map(|each| (each.from, each.to, each.amount.amount_minor()))
+            .collect();
+        assert_eq!(told, [(business[1], None, 20), (business[0], None, 50)]);
+        assert_eq!(Crossing::between(&[share(None, 0)]), Ok(vec![]));
     }
 }
