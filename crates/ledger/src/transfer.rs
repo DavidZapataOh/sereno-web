@@ -54,10 +54,12 @@ pub struct Rejected {
 }
 
 impl Rejected {
-    /// The same movements, though a source read again numbered them anew.
+    /// Perhaps the same movements: a source read again numbers them anew and
+    /// may correct their days.
     fn looks_like(&self, left: &Leg, arrived: &Leg) -> bool {
         let same = |one: &Leg, other: &Leg| {
-            (one.account, one.day, one.amount) == (other.account, other.day, other.amount)
+            (one.account, one.amount) == (other.account, other.amount)
+                && (one.day - other.day).whole_days().abs() <= ARRIVES_WITHIN
         };
         same(&self.left, left) && same(&self.arrived, arrived)
     }
@@ -119,26 +121,19 @@ pub fn find_transfers(legs: &[Leg], rejected: &[Rejected]) -> Vec<Transfer> {
         let (arrivals, departures): (Vec<&Leg>, Vec<&Leg>) = legs
             .into_iter()
             .partition(|leg| leg.amount.amount_minor() > 0);
-        let mut links: Vec<_> = Vec::new();
+        let mut links: Vec<Linked> = Vec::new();
         for (at, arrived) in arrivals.iter().enumerate() {
             for (from, left) in departures.iter().enumerate() {
                 links.extend(link(left, arrived, rejected).map(|link| (from, at, link)));
             }
         }
-        while let Some(&(from, ..)) = links.first() {
-            let group = take_group(&mut links, from);
-            let mut pairs = pair_up(&group, Link::Given);
-            let of = |side: fn(&(usize, usize, Link)) -> usize| {
-                group.iter().map(side).collect::<BTreeSet<_>>().len()
-            };
-            let certain = group.iter().all(|(.., link)| *link == Link::Given)
-                && pairs.len() == of(|(from, ..)| *from)
-                && pairs.len() == of(|(_, at, _)| *at);
-            let left: Vec<_> = group
-                .into_iter()
-                .filter(|(from, at, _)| !pairs.iter().any(|pair| pair.0 == *from || pair.1 == *at))
-                .collect();
-            pairs.extend(pair_up(&left, Link::Possible));
+        for group in groups(links, departures.len()) {
+            let (mut left, mut arrived) = (BTreeSet::new(), BTreeSet::new());
+            let mut pairs = pair_up(&group, Link::Given, &mut left, &mut arrived);
+            let certain = group.iter().all(|(from, at, link)| {
+                *link == Link::Given && left.contains(from) && arrived.contains(at)
+            });
+            pairs.extend(pair_up(&group, Link::Possible, &mut left, &mut arrived));
             transfers.extend(pairs.into_iter().map(|(from, at)| Transfer {
                 left: departures[from].sequence,
                 arrived: arrivals[at].sequence,
@@ -150,33 +145,49 @@ pub fn find_transfers(legs: &[Leg], rejected: &[Rejected]) -> Vec<Transfer> {
     transfers
 }
 
-/// Takes out of `links` all that `from` is linked to, directly or through
-/// others.
-fn take_group(links: &mut Vec<(usize, usize, Link)>, from: usize) -> Vec<(usize, usize, Link)> {
-    let (mut left, mut arrived) = (BTreeSet::from([from]), BTreeSet::new());
-    let mut group = Vec::new();
-    loop {
-        let found: Vec<_> = links
-            .extract_if(.., |(from, at, _)| {
-                left.contains(from) || arrived.contains(at)
-            })
-            .collect();
-        if found.is_empty() {
-            group.sort_unstable_by_key(|(from, at, _)| (*at, *from));
-            return group;
+/// A departure, an arrival and how well they go together.
+type Linked = (usize, usize, Link);
+
+/// Splits `links` into those that share legs, directly or through others.
+/// Each group keeps their order.
+fn groups(links: Vec<Linked>, departures: usize) -> Vec<Vec<Linked>> {
+    fn first(joined: &[usize], mut from: usize) -> usize {
+        while joined[from] != from {
+            from = joined[from];
         }
-        left.extend(found.iter().map(|(from, ..)| *from));
-        arrived.extend(found.iter().map(|(_, at, _)| *at));
-        group.extend(found);
+        from
     }
+    // Each departure points to an earlier one of its group, the first to itself.
+    let mut joined: Vec<usize> = (0..departures).collect();
+    for pair in links.windows(2) {
+        let [(one, at, _), (other, also_at, _)] = pair else {
+            continue;
+        };
+        if at == also_at {
+            let (one, other) = (first(&joined, *one), first(&joined, *other));
+            joined[one.max(other)] = one.min(other);
+        }
+    }
+    let mut groups: BTreeMap<usize, Vec<Linked>> = BTreeMap::new();
+    for link in links {
+        groups.entry(first(&joined, link.0)).or_default().push(link);
+    }
+    groups.into_values().collect()
 }
 
 /// Gives each arrival, from the first, the first departure still free: taking
 /// a later one could leave the first without a pair.
-fn pair_up(links: &[(usize, usize, Link)], only: Link) -> Vec<(usize, usize)> {
-    let mut pairs: Vec<(usize, usize)> = Vec::new();
+fn pair_up(
+    links: &[Linked],
+    only: Link,
+    left: &mut BTreeSet<usize>,
+    arrived: &mut BTreeSet<usize>,
+) -> Vec<(usize, usize)> {
+    let mut pairs = Vec::new();
     for &(from, at, link) in links {
-        if link == only && !pairs.iter().any(|pair| pair.0 == from || pair.1 == at) {
+        if link == only && !left.contains(&from) && !arrived.contains(&at) {
+            left.insert(from);
+            arrived.insert(at);
             pairs.push((from, at));
         }
     }
@@ -294,6 +305,13 @@ mod tests {
             leg(3, NEQUI, 2, 500, None),
         ];
         assert_eq!(found(&income), [(1, 2, false)]);
+        let both = [
+            leg(1, BANK, 0, -500, None),
+            leg(2, BANK, 1, -500, Some(NEQUI)),
+            leg(3, NEQUI, 1, 500, Some(BANK)),
+            leg(4, NEQUI, 2, 500, None),
+        ];
+        assert_eq!(found(&both), [(1, 3, false), (2, 4, false)]);
         let given_first = [
             leg(1, NU, 0, -500, None),
             leg(2, BANK, 1, -500, Some(NEQUI)),
@@ -326,10 +344,18 @@ mod tests {
             certain: false,
         };
         assert_eq!(find_transfers(&anew, &rejected), [asked]);
-        anew[1].day = MONDAY.next_day().expect("a day");
+        anew[0].day += Duration::days(3);
+        anew[1].day += Duration::days(3);
+        assert_eq!(
+            find_transfers(&anew, &rejected),
+            [asked],
+            "its day corrected"
+        );
+        anew[0].day += Duration::days(30);
+        anew[1].day += Duration::days(30);
         assert!(
             find_transfers(&anew, &rejected)[0].certain,
-            "another arrival"
+            "another month's"
         );
     }
 
