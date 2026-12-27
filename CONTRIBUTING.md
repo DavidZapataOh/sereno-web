@@ -130,7 +130,7 @@ What a source tells is posted against `unclassified`. `UnitOfWork::settle_transf
 - A rejected pair is not told again. If its source is read again and its movements get new numbers, it is asked, never recorded alone.
 - 1,000 new transfers take 7 s to record, with the person locked meanwhile; with nothing new, 50,000 transactions take 0.3 s (2026-12-27, local container, unoptimized build).
 - A fee goes in its own transaction or against its own category: a movement with two parts in `unclassified` is not paired.
-- Only the same amount in the same currency is paired. Dollars that arrive as pesos are not yet.
+- Dollars that arrive as pesos, or the other way, are an exchange on the day they left. They are told by the official rate of that day: from a tenth less to 3 % more, a range we chose wide enough for what wallets keep. Without that rate they wait.
 
 ### Exchange rates
 

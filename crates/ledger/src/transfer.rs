@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use common::Money;
 use time::Date;
 
-use crate::AccountId;
+use crate::{AccountId, Rate};
 
 /// Days a transfer may take to arrive: three business days and a long weekend.
 const ARRIVES_WITHIN: i64 = 7;
@@ -101,14 +101,20 @@ fn link(left: &Leg, arrived: &Leg, rejected: &[Rejected]) -> Option<Link> {
     Some(if denied { Link::Possible } else { link })
 }
 
-/// Pairs `legs` of the same amount, each in one transfer at most. The order
-/// given does not matter.
+/// Pairs `legs` of the same amount, each in one transfer at most, and then
+/// those left whose currencies differ and whose amounts are worth about the
+/// same at the official rate, in `rates`, of the day the money left. The
+/// order given does not matter.
 ///
 /// A pair is certain when one side gives the other and neither goes with
 /// anything else. Several equal transfers are too, when all of them give their
 /// other side and as many left as arrived: which is which changes nothing.
 #[must_use]
-pub fn find_transfers(legs: &[Leg], rejected: &[Rejected]) -> Vec<Transfer> {
+pub fn find_transfers(
+    legs: &[Leg],
+    rates: &BTreeMap<Date, Rate>,
+    rejected: &[Rejected],
+) -> Vec<Transfer> {
     let mut by_amount: BTreeMap<_, Vec<&Leg>> = BTreeMap::new();
     for leg in legs {
         let amount = leg.amount.amount_minor();
@@ -116,32 +122,72 @@ pub fn find_transfers(legs: &[Leg], rejected: &[Rejected]) -> Vec<Transfer> {
         by_amount.entry(key).or_default().push(leg);
     }
     let mut transfers = Vec::new();
-    for mut legs in by_amount.into_values() {
-        legs.sort_by_key(|leg| (leg.day, leg.sequence));
-        let (arrivals, departures): (Vec<&Leg>, Vec<&Leg>) = legs
-            .into_iter()
-            .partition(|leg| leg.amount.amount_minor() > 0);
-        let mut links: Vec<Linked> = Vec::new();
-        for (at, arrived) in arrivals.iter().enumerate() {
-            for (from, left) in departures.iter().enumerate() {
-                links.extend(link(left, arrived, rejected).map(|link| (from, at, link)));
-            }
-        }
-        for group in groups(links, departures.len()) {
-            let (mut left, mut arrived) = (BTreeSet::new(), BTreeSet::new());
-            let mut pairs = pair_up(&group, Link::Given, &mut left, &mut arrived);
-            let certain = group.iter().all(|(from, at, link)| {
-                *link == Link::Given && left.contains(from) && arrived.contains(at)
-            });
-            pairs.extend(pair_up(&group, Link::Possible, &mut left, &mut arrived));
-            transfers.extend(pairs.into_iter().map(|(from, at)| Transfer {
-                left: departures[from].sequence,
-                arrived: arrivals[at].sequence,
-                certain,
-            }));
+    for legs in by_amount.into_values() {
+        transfers.extend(pair(legs, |left, arrived| link(left, arrived, rejected)));
+    }
+    let paired: BTreeSet<_> = transfers
+        .iter()
+        .flat_map(|transfer| [transfer.left, transfer.arrived])
+        .collect();
+    let others = legs.iter().filter(|leg| !paired.contains(&leg.sequence));
+    transfers.extend(pair(others.collect(), |left, arrived| {
+        link(left, arrived, rejected).filter(|_| worth_the_same(left, arrived, rates))
+    }));
+    transfers.sort_by_key(|transfer| (transfer.left, transfer.arrived));
+    transfers
+}
+
+/// Whether one was exchanged for the other: for at most a tenth less than at
+/// the official rate, or 3 % more, since nobody pays the official rate exactly
+/// and it changes during the day.
+fn worth_the_same(left: &Leg, arrived: &Leg, rates: &BTreeMap<Date, Rate>) -> bool {
+    let Some(rate) = rates.get(&left.day) else {
+        return false;
+    };
+    let value = |leg: &Leg| {
+        let amount = if leg.amount.currency() == rate.quote {
+            leg.amount
+        } else {
+            rate.convert(leg.amount).ok()?
+        };
+        Some(i128::from(amount.amount_minor()).abs())
+    };
+    left.amount.currency() != arrived.amount.currency()
+        && value(left)
+            .zip(value(arrived))
+            .is_some_and(|(gave, got)| (gave * 90..=gave * 103).contains(&(got * 100)))
+}
+
+fn pair(mut legs: Vec<&Leg>, link: impl Fn(&Leg, &Leg) -> Option<Link>) -> Vec<Transfer> {
+    legs.sort_by_key(|leg| (leg.day, leg.sequence));
+    let (arrivals, departures): (Vec<&Leg>, Vec<&Leg>) = legs
+        .into_iter()
+        .partition(|leg| leg.amount.amount_minor() > 0);
+    let mut links: Vec<Linked> = Vec::new();
+    for (at, arrived) in arrivals.iter().enumerate() {
+        let days = |left: &Leg| (arrived.day - left.day).whole_days();
+        let first = departures.partition_point(|left| days(left) > ARRIVES_WITHIN);
+        let near = departures[first..]
+            .iter()
+            .take_while(|left| days(left) >= -DATED_BEFORE);
+        for (from, left) in near.enumerate() {
+            links.extend(link(left, arrived).map(|link| (first + from, at, link)));
         }
     }
-    transfers.sort_by_key(|transfer| (transfer.left, transfer.arrived));
+    let mut transfers = Vec::new();
+    for group in groups(links, departures.len()) {
+        let (mut left, mut arrived) = (BTreeSet::new(), BTreeSet::new());
+        let mut pairs = pair_up(&group, Link::Given, &mut left, &mut arrived);
+        let certain = group.iter().all(|(from, at, link)| {
+            *link == Link::Given && left.contains(from) && arrived.contains(at)
+        });
+        pairs.extend(pair_up(&group, Link::Possible, &mut left, &mut arrived));
+        transfers.extend(pairs.into_iter().map(|(from, at)| Transfer {
+            left: departures[from].sequence,
+            arrived: arrivals[at].sequence,
+            certain,
+        }));
+    }
     transfers
 }
 
@@ -151,6 +197,7 @@ pub fn find_transfers(legs: &[Leg], rejected: &[Rejected]) -> Vec<Transfer> {
 pub fn doubtful_transfers(
     recorded: &[(Leg, Leg)],
     legs: &[Leg],
+    rates: &BTreeMap<Date, Rate>,
     rejected: &[Rejected],
 ) -> Vec<Transfer> {
     let key = |leg: &Leg| {
@@ -166,6 +213,15 @@ pub fn doubtful_transfers(
     recorded
         .iter()
         .filter(|(left, arrived)| {
+            if left.amount.currency() != arrived.amount.currency() {
+                return legs.iter().any(|other| {
+                    if other.amount.amount_minor() < 0 {
+                        given(other, arrived) && worth_the_same(other, arrived, rates)
+                    } else {
+                        given(left, other) && worth_the_same(left, other, rates)
+                    }
+                });
+            }
             like(left).any(|other| given(other, arrived))
                 || like(arrived).any(|other| given(left, other))
         })
@@ -228,7 +284,7 @@ fn pair_up(
 
 #[cfg(test)]
 mod tests {
-    use common::Currency::{self, COP, USD};
+    use common::Currency::{COP, USD};
     use proptest::prelude::*;
     use time::{Duration, macros::date};
     use uuid::Uuid;
@@ -240,6 +296,20 @@ mod tests {
     const NEQUI: u128 = 2;
     const NU: u128 = 3;
     const STRANGER: u128 = 9;
+
+    fn rate(day: i64, value: &str) -> (Date, Rate) {
+        let day = MONDAY + Duration::days(day);
+        let value = value.parse().expect("a rate");
+        (
+            day,
+            Rate {
+                base: USD,
+                quote: COP,
+                day,
+                value,
+            },
+        )
+    }
 
     fn id(account: u128) -> AccountId {
         AccountId::from_uuid(Uuid::from_u128(account))
@@ -260,7 +330,10 @@ mod tests {
 
     fn found(legs: &[Leg]) -> Vec<(i64, i64, bool)> {
         let told = |found: Transfer| (found.left, found.arrived, found.certain);
-        find_transfers(legs, &[]).into_iter().map(told).collect()
+        find_transfers(legs, &BTreeMap::new(), &[])
+            .into_iter()
+            .map(told)
+            .collect()
     }
 
     #[test]
@@ -367,7 +440,7 @@ mod tests {
         ];
         let [left, arrived] = legs.clone();
         let rejected = [Rejected { left, arrived }];
-        assert_eq!(find_transfers(&legs, &rejected), []);
+        assert_eq!(find_transfers(&legs, &BTreeMap::new(), &rejected), []);
         let mut anew = legs;
         anew[0].sequence = 3;
         let asked = Transfer {
@@ -375,18 +448,18 @@ mod tests {
             arrived: 2,
             certain: false,
         };
-        assert_eq!(find_transfers(&anew, &rejected), [asked]);
+        assert_eq!(find_transfers(&anew, &BTreeMap::new(), &rejected), [asked]);
         anew[0].day += Duration::days(3);
         anew[1].day += Duration::days(3);
         assert_eq!(
-            find_transfers(&anew, &rejected),
+            find_transfers(&anew, &BTreeMap::new(), &rejected),
             [asked],
             "its day corrected"
         );
         anew[0].day += Duration::days(30);
         anew[1].day += Duration::days(30);
         assert!(
-            find_transfers(&anew, &rejected)[0].certain,
+            find_transfers(&anew, &BTreeMap::new(), &rejected)[0].certain,
             "another month's"
         );
     }
@@ -396,7 +469,7 @@ mod tests {
         let purchase = leg(1, BANK, 0, -500, None);
         let arrived = leg(2, NEQUI, 4, 500, Some(BANK));
         let recorded = [(purchase, arrived)];
-        let doubts = |leg| doubtful_transfers(&recorded, &[leg], &[]);
+        let doubts = |leg| doubtful_transfers(&recorded, &[leg], &BTreeMap::new(), &[]);
         let asked = Transfer {
             left: 1,
             arrived: 2,
@@ -415,8 +488,85 @@ mod tests {
             leg(1, BANK, 0, -500, Some(NEQUI)),
             leg(2, NEQUI, 1, 500, None),
         )];
-        let income_first = doubtful_transfers(&recorded, &[leg(3, NEQUI, 2, 500, None)], &[]);
+        let income_first = doubtful_transfers(
+            &recorded,
+            &[leg(3, NEQUI, 2, 500, None)],
+            &BTreeMap::new(),
+            &[],
+        );
         assert_eq!(income_first, [asked]);
+    }
+
+    #[test]
+    fn dollars_that_arrive_as_pesos_are_told_by_the_official_rate() {
+        // 100 dollars at 4,000 are 400,000 pesos: 40,000,000 centavos.
+        let rates = BTreeMap::from([rate(0, "4000")]);
+        let dollars = |sequence, account, day, cents, other| Leg {
+            amount: Money::new(cents, USD),
+            ..leg(sequence, account, day, 1, other)
+        };
+        let sold = |centavos, day, other| {
+            [
+                dollars(1, NU, 0, -10_000, other),
+                leg(2, BANK, day, centavos, None),
+            ]
+        };
+        let bought = |centavos: i64| {
+            [
+                leg(1, BANK, 0, -centavos, None),
+                dollars(2, NU, 1, 10_000, None),
+            ]
+        };
+        let asked = [Transfer {
+            left: 1,
+            arrived: 2,
+            certain: false,
+        }];
+        for (legs, fits) in [
+            (sold(36_000_000, 1, None), true),
+            (sold(41_200_000, 1, None), true),
+            (sold(35_999_999, 1, None), false),
+            (sold(41_200_001, 1, None), false),
+            (sold(39_000_000, 8, None), false),
+            (bought(41_000_000), true),
+            (bought(44_444_445), false),
+            (bought(38_000_000), false),
+        ] {
+            let found = find_transfers(&legs, &rates, &[]);
+            assert_eq!(found, if fits { &asked[..] } else { &[] }, "{legs:?}");
+        }
+        let given = sold(39_000_000, 1, Some(BANK));
+        assert!(find_transfers(&given, &rates, &[])[0].certain);
+        assert_eq!(
+            find_transfers(&given, &BTreeMap::from([rate(1, "4000")]), &[]),
+            [],
+            "no rate that day"
+        );
+
+        let [left, arrived] = given.clone();
+        let recorded = [(left, arrived)];
+        let doubts = |leg| doubtful_transfers(&recorded, &[leg], &rates, &[]);
+        assert_eq!(doubts(leg(3, BANK, 2, 38_000_000, None)), asked);
+        assert_eq!(doubts(leg(3, BANK, 2, 30_000_000, None)), []);
+        let mut two = given.to_vec();
+        two.push(leg(3, BANK, 2, 38_000_000, None));
+        assert_eq!(find_transfers(&two, &rates, &[]), asked, "either may be it");
+        two[2].amount = Money::new(10_000, USD);
+        two[2].account = id(NEQUI);
+        two[2].other_side = OtherSide::Own(vec![id(NU)]);
+        let same = Transfer {
+            left: 1,
+            arrived: 3,
+            certain: false,
+        };
+        two[0].other_side = OtherSide::Unknown;
+        assert_eq!(
+            find_transfers(&two, &rates, &[]),
+            [Transfer {
+                certain: true,
+                ..same
+            }]
+        );
     }
 
     #[test]
@@ -445,7 +595,7 @@ mod tests {
             let each = legs.into_iter().zip(1..);
             each.map(
                 |((account, day, arrives, amount, other, dollars), sequence)| {
-                    let currency: Currency = if dollars { USD } else { COP };
+                    let currency = if dollars { USD } else { COP };
                     let amount = if arrives { amount } else { -amount };
                     Leg {
                         amount: Money::new(amount, currency),
@@ -460,7 +610,7 @@ mod tests {
     proptest! {
         #[test]
         fn each_leg_is_used_once_and_the_order_does_not_matter(legs in any_legs(), turn in 0..12_usize) {
-            let transfers = find_transfers(&legs, &[]);
+            let transfers = find_transfers(&legs, &BTreeMap::new(), &[]);
             let mut used: Vec<_> = transfers.iter().flat_map(|each| [each.left, each.arrived]).collect();
             used.sort_unstable();
             let count = used.len();
@@ -474,7 +624,7 @@ mod tests {
             }
             let mut turned = legs.clone();
             turned.rotate_left(turn.min(legs.len()));
-            prop_assert_eq!(find_transfers(&turned, &[]), transfers);
+            prop_assert_eq!(find_transfers(&turned, &BTreeMap::new(), &[]), transfers);
         }
 
         /// Between two accounts, no pairing finds more transfers.
@@ -498,7 +648,7 @@ mod tests {
             let departures = left.iter().zip(1..).map(|(&day, n)| leg(n, BANK, day, -500, Some(NEQUI)));
             let arrivals = arrived.iter().zip(101..).map(|(&day, n)| leg(n, NEQUI, day, 500, None));
             let legs: Vec<_> = departures.chain(arrivals).collect();
-            prop_assert_eq!(find_transfers(&legs, &[]).len(), most(&left, &arrived));
+            prop_assert_eq!(find_transfers(&legs, &BTreeMap::new(), &[]).len(), most(&left, &arrived));
         }
     }
 }

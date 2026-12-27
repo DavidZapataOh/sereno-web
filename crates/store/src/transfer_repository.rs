@@ -5,10 +5,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use common::{Currency, Money};
 use ledger::{
-    Account, AccountId, AccountSubtype, Leg, OtherSide, Posting, Rejected, TransactionDraft,
-    TransactionId, TransactionKind, Transfer, doubtful_transfers, find_transfers,
+    Account, AccountId, AccountSubtype, Leg, OtherSide, Posting, Rate, RateValue, Rejected,
+    TransactionDraft, TransactionId, TransactionKind, Transfer, doubtful_transfers, find_transfers,
 };
 use sqlx::query;
+use time::Date;
 
 use crate::{
     NewAccount,
@@ -99,8 +100,9 @@ impl UnitOfWork {
             .into_iter()
             .partition(|leg| leg.recorded_with.is_none());
         let rejected = self.rejected().await?;
+        let rates = self.rates_for(legs.iter().chain(&recorded)).await?;
         let only: Vec<_> = legs.iter().map(|each| each.leg.clone()).collect();
-        let (certain, mut ask): (Vec<_>, Vec<_>) = find_transfers(&only, &rejected)
+        let (certain, mut ask): (Vec<_>, Vec<_>) = find_transfers(&only, &rates, &rejected)
             .into_iter()
             .partition(|transfer| transfer.certain);
         for transfer in &certain {
@@ -115,7 +117,12 @@ impl UnitOfWork {
             .into_iter()
             .filter(|leg| !settled.contains(&leg.sequence))
             .collect();
-        ask.extend(doubtful_transfers(&pairs(&recorded), &waiting, &rejected));
+        ask.extend(doubtful_transfers(
+            &pairs(&recorded),
+            &waiting,
+            &rates,
+            &rejected,
+        ));
         Ok(ask)
     }
 
@@ -189,7 +196,10 @@ impl UnitOfWork {
         decided_by: DecidedBy,
     ) -> Result<(), StoreError> {
         let (left, arrived) = opposites(legs, one, other)?;
-        let clearing = self.clearing_account(left).await?;
+        let currency = arrived.amount.currency();
+        let clearing = self
+            .own_account(AccountSubtype::InternalTransferClearing, currency, left.day)
+            .await?;
         for (leg, other) in [(left, arrived), (arrived, left)] {
             // Out of the very posting that was unclassified, so that nothing
             // of it is left.
@@ -205,13 +215,19 @@ impl UnitOfWork {
             for posting in &mut postings {
                 posting.amount_minor = amount;
             }
-            postings.push(Posting::new(&clearing, -amount));
-            let transaction = TransactionDraft {
-                id: TransactionId::generate(),
-                kind: TransactionKind::InternalTransfer,
-                value_date: leg.day,
-                sealed: None,
-                postings,
+            let id = TransactionId::generate();
+            let transaction = if leg.amount.currency() == currency {
+                postings.push(Posting::new(&clearing, -amount));
+                TransactionDraft {
+                    id,
+                    kind: TransactionKind::InternalTransfer,
+                    value_date: leg.day,
+                    sealed: None,
+                    postings,
+                }
+            } else {
+                // Exchanged the day it left, and on its way in the other one.
+                self.exchange(id, leg, other, &clearing, postings).await?
             };
             let posted = self.post(transaction.balance()?).await?;
             query!(
@@ -228,25 +244,87 @@ impl UnitOfWork {
         Ok(())
     }
 
-    /// Where money is between leaving one account and arriving in another.
-    /// Opened the first time it is needed.
-    async fn clearing_account(&mut self, leg: &Leg) -> Result<Account, StoreError> {
-        let currency = leg.amount.currency();
-        let found = self.accounts().await?.into_iter().find(|account| {
-            account.subtype == AccountSubtype::InternalTransferClearing
-                && account.currency == currency
-        });
+    /// What left, taken out of `unclassified` by `postings`, exchanged for
+    /// what arrived.
+    async fn exchange(
+        &mut self,
+        id: TransactionId,
+        left: &Candidate,
+        arrived: &Candidate,
+        clearing: &Account,
+        mut postings: Vec<Posting>,
+    ) -> Result<TransactionDraft, StoreError> {
+        let (sold, bought) = (left.amount, arrived.amount);
+        let trading = AccountSubtype::FxTrading;
+        let gives = self.own_account(trading, sold.currency(), left.day).await?;
+        let takes = self
+            .own_account(trading, bought.currency(), left.day)
+            .await?;
+        postings.extend([
+            Posting::new(&gives, -sold.amount_minor()),
+            Posting::new(&takes, -bought.amount_minor()),
+            Posting::new(clearing, bought.amount_minor()),
+        ]);
+        Ok(TransactionDraft {
+            id,
+            kind: TransactionKind::FxConversion,
+            value_date: left.day,
+            sealed: None,
+            postings,
+        })
+    }
+
+    /// The person's account of a kind that they do not open themselves, opened
+    /// the first time it is needed.
+    async fn own_account(
+        &mut self,
+        subtype: AccountSubtype,
+        currency: Currency,
+        day: Date,
+    ) -> Result<Account, StoreError> {
+        let found = self
+            .accounts()
+            .await?
+            .into_iter()
+            .find(|account| account.subtype == subtype && account.currency == currency);
         if let Some(account) = found {
             return Ok(account);
         }
         self.open_account(NewAccount {
-            subtype: AccountSubtype::InternalTransferClearing,
+            subtype,
             currency,
             business_id: None,
             institution: None,
-            opened_on: leg.day,
+            opened_on: day,
         })
         .await
+    }
+
+    /// The official rates of the days `legs` moved, when some are in dollars.
+    async fn rates_for(
+        &mut self,
+        legs: impl Iterator<Item = &Candidate> + Clone,
+    ) -> Result<BTreeMap<Date, Rate>, StoreError> {
+        let (base, quote) = (Currency::USD, Currency::COP);
+        if !legs.clone().any(|leg| leg.amount.currency() == base) {
+            return Ok(BTreeMap::new());
+        }
+        let days: BTreeSet<_> = legs.map(|leg| leg.day).collect();
+        query!(
+            "SELECT day, value_e8 FROM exchange_rate WHERE base = $1 AND quote = $2 AND day = ANY($3)",
+            base.to_string(),
+            quote.to_string(),
+            &Vec::from_iter(days),
+        )
+        .fetch_all(&mut *self.tx)
+        .await?
+        .into_iter()
+        .map(|row| {
+            let value = RateValue::from_e8(row.value_e8).map_err(decode)?;
+            let day = row.day;
+            Ok((day, Rate { base, quote, day, value }))
+        })
+        .collect()
     }
 
     /// The pairs the person rejected, as they were even if corrected since.
@@ -387,7 +465,12 @@ fn opposites(
     let (Some(one), Some(other)) = (leg(one), leg(other)) else {
         return Err(StoreError::NotATransfer);
     };
-    if one.amount.checked_neg()? != other.amount || one.account == other.account {
+    let same_currency = one.amount.currency() == other.amount.currency();
+    let opposite = one.amount.amount_minor().signum() == -other.amount.amount_minor().signum();
+    if one.account == other.account
+        || !opposite
+        || same_currency && one.amount.checked_neg()? != other.amount
+    {
         return Err(StoreError::NotATransfer);
     }
     Ok(if one.amount.amount_minor() < 0 {

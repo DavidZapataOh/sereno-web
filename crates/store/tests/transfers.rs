@@ -4,7 +4,7 @@
 
 use common::{
     Currency::{self, COP, USD},
-    UserId,
+    Money, UserId,
 };
 use ledger::{
     Account, AccountSubtype, Holding, LotMethod, Posting, Rate, RateSource, TransactionDraft,
@@ -132,6 +132,13 @@ impl Books {
             .holding(until, known, LotMethod::FirstInFirstOut)
             .await
             .expect("rates")
+    }
+
+    async fn balance(&mut self, account: &Account) -> i64 {
+        let last = self.work.last_sequence().await.expect("read");
+        let balances = self.work.balances(END, last).await.expect("read");
+        let found = balances.iter().find(|(id, _)| *id == account.id);
+        found.map_or(0, |(_, money)| money.amount_minor())
     }
 
     /// What `subtype` held on `day`.
@@ -608,4 +615,130 @@ async fn a_half_read_late_puts_the_recorded_transfer_in_doubt() {
         }
         assert_eq!(ana.unclassified_and_in_transit(END).await, (500, 0));
     }
+}
+
+#[tokio::test]
+async fn dollars_that_arrive_as_pesos_are_sold_the_day_they_leave() {
+    let (_container, _admin, store) = start().await;
+    record_rates(
+        &store,
+        &[(MONDAY, "4000"), (TUESDAY, "3900"), (FRIDAY, "3500")],
+    )
+    .await;
+    let mut ana = Books::open(&store, USD).await;
+    let (wise, dollars) = (ana.bank.clone(), ana.unclassified.clone());
+    let bank = open(&mut ana.work, AccountSubtype::BankDeposit, COP).await;
+    let pesos = open(&mut ana.work, AccountSubtype::Unclassified, COP).await;
+    ana.work
+        .identify_account(bank.id, [2; 32])
+        .await
+        .expect("identify");
+    ana.movement(&wise, MONDAY, 10_000, None).await;
+    let left = ana.movement(&wise, TUESDAY, -10_000, Some([2; 32])).await;
+    ana.unclassified = pesos.clone();
+    let arrived = ana.movement(&bank, FRIDAY, 38_000_000, None).await;
+    let before = ana.holding(END, i64::MAX).await;
+    let sold = before.disposals.clone();
+    assert_eq!(sold.len(), 1);
+
+    for round in 0..2 {
+        assert_eq!(ana.settle().await, []);
+        let last = ana.work.last_sequence().await.expect("read");
+        assert_eq!(ana.balance(&dollars).await, -10_000, "only the income");
+        assert_eq!(ana.balance(&pesos).await, 0);
+        assert_eq!(
+            ana.held(AccountSubtype::InternalTransferClearing, TUESDAY)
+                .await,
+            38_000_000
+        );
+        assert_eq!(
+            ana.held(AccountSubtype::InternalTransferClearing, FRIDAY)
+                .await,
+            0
+        );
+        let conversions = ana.work.conversions(MONDAY, END, last).await.expect("read");
+        let [conversion] = &conversions[..] else {
+            panic!("one conversion");
+        };
+        assert_eq!(
+            (conversion.day, conversion.sold, conversion.bought),
+            (
+                TUESDAY,
+                Money::new(10_000, USD),
+                Money::new(38_000_000, COP),
+            )
+        );
+        let cost = conversion.spread().expect("fits").expect("a rate");
+        assert_eq!(cost, Money::new(1_000_000, COP));
+        assert_eq!(ana.holding(END, i64::MAX).await.disposals, sold);
+
+        // Undone whole, and recorded again when it is the person who says so.
+        if round == 0 {
+            ana.work
+                .reject_transfer(left.sequence, arrived.sequence)
+                .await
+                .expect("reject");
+            assert_eq!(ana.settle().await, []);
+            let last = ana.work.last_sequence().await.expect("read");
+            assert_eq!(
+                ana.work.conversions(MONDAY, END, last).await.expect("read"),
+                []
+            );
+            assert_eq!(ana.balance(&pesos).await, -38_000_000);
+            assert_eq!(ana.holding(END, i64::MAX).await.disposals, sold);
+            ana.work
+                .confirm_transfer(left.sequence, arrived.sequence)
+                .await
+                .expect("confirm");
+        }
+    }
+    ana.work.commit().await.expect("the database takes it");
+}
+
+#[tokio::test]
+async fn pesos_that_arrive_as_dollars_are_bought_the_day_they_leave() {
+    let (_container, _admin, store) = start().await;
+    record_rates(&store, &[(MONDAY, "4000"), (TUESDAY, "3900")]).await;
+    let mut ana = Books::open(&store, COP).await;
+    let wallet = open(&mut ana.work, AccountSubtype::UsdWallet, USD).await;
+    let dollars = open(&mut ana.work, AccountSubtype::Unclassified, USD).await;
+    let bank = ana.bank.clone();
+    let left = ana
+        .movement(&bank, MONDAY, -40_500_000, None)
+        .await
+        .sequence;
+    ana.unclassified = dollars;
+    let arrived = ana.movement(&wallet, TUESDAY, 10_000, None).await.sequence;
+    assert_eq!(
+        ana.settle().await,
+        [Transfer {
+            left,
+            arrived,
+            certain: false
+        }]
+    );
+    ana.work
+        .confirm_transfer(arrived, left)
+        .await
+        .expect("confirm");
+    assert_eq!(ana.settle().await, []);
+    let holding = ana.holding(END, i64::MAX).await;
+    assert_eq!((holding.lots.len(), holding.lots[0].since), (1, MONDAY));
+    assert_eq!(holding.disposals, []);
+    ana.work.commit().await.expect("the database takes it");
+}
+
+#[tokio::test]
+async fn an_equal_transfer_soon_after_puts_none_in_doubt() {
+    let (_container, _admin, store) = start().await;
+    let mut ana = Books::open(&store, COP).await;
+    ana.work
+        .identify_account(ana.nequi.id, NEQUI_PHONE)
+        .await
+        .expect("identify");
+    for _ in 0..2 {
+        ana.transfer(Some(NEQUI_PHONE)).await;
+        assert_eq!(ana.settle().await, []);
+    }
+    assert_eq!(ana.unclassified_and_in_transit(MONDAY).await, (0, 1_000));
 }
