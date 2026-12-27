@@ -12,7 +12,7 @@ DO $$
 DECLARE
   role_name text;
 BEGIN
-  FOREACH role_name IN ARRAY ARRAY['app_api', 'app_worker', 'migrator', 'restore_validator'] LOOP
+  FOREACH role_name IN ARRAY ARRAY['app_api', 'app_worker', 'erasure', 'migrator', 'restore_validator'] LOOP
     IF EXISTS (SELECT FROM pg_roles WHERE rolname = role_name) THEN
       EXECUTE format('ALTER ROLE %I LOGIN', role_name);
     ELSE
