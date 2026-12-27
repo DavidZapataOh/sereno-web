@@ -11,6 +11,7 @@ mod holding;
 mod id;
 mod origin;
 mod rate;
+mod report;
 mod text_enum;
 mod transaction;
 mod transfer;
@@ -26,6 +27,7 @@ pub use origin::{
     SourceKind, compare,
 };
 pub use rate::{InvalidRate, Rate, RateSource, RateValue};
+pub use report::{Crossing, LineKind, Position, ResultLine, Results, Share};
 pub use text_enum::UnknownValue;
 pub use transaction::{
     BalancedTransaction, LedgerError, PostedTransaction, Posting, TransactionDraft, TransactionKind,

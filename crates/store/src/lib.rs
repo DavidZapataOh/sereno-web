@@ -8,6 +8,7 @@ mod ledger_repository;
 pub mod migrate;
 mod origin_repository;
 mod rate_repository;
+mod report_repository;
 mod repository;
 #[cfg(feature = "testing")]
 pub mod testing;
