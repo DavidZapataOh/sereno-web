@@ -21,7 +21,7 @@ pub struct Posted {
     pub recorded_at: OffsetDateTime,
 }
 
-fn hash(bytes: Vec<u8>) -> Result<[u8; 32], StoreError> {
+pub(crate) fn hash(bytes: Vec<u8>) -> Result<[u8; 32], StoreError> {
     bytes
         .try_into()
         .map_err(|_| decode(ledger::UnknownValue("hash")))
@@ -32,12 +32,7 @@ impl UnitOfWork {
     /// Adds `transaction` to the end of the person's ledger. Until this unit
     /// of work ends, no other can post for the same person.
     pub async fn post(&mut self, transaction: BalancedTransaction) -> Result<Posted, StoreError> {
-        query!(
-            "SELECT user_id FROM person WHERE user_id = $1 FOR NO KEY UPDATE",
-            self.user.as_uuid()
-        )
-        .fetch_one(&mut *self.tx)
-        .await?;
+        self.lock_ledger().await?;
         // A new statement, so it sees what the previous holder of the lock
         // committed. The clock may be set back; the ledger never goes back.
         let last = query!(
@@ -128,6 +123,17 @@ impl UnitOfWork {
         .execute(&mut *self.tx)
         .await?;
         Ok(posted)
+    }
+
+    /// Keeps others from posting for the person until this unit ends.
+    pub(crate) async fn lock_ledger(&mut self) -> Result<(), StoreError> {
+        query!(
+            "SELECT user_id FROM person WHERE user_id = $1 FOR NO KEY UPDATE",
+            self.user.as_uuid()
+        )
+        .fetch_one(&mut *self.tx)
+        .await?;
+        Ok(())
     }
 
     /// Undoes a posted transaction as of `value_date` with its opposite. A

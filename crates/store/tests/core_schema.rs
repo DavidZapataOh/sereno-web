@@ -4,7 +4,8 @@
 use std::collections::BTreeSet;
 
 use ledger::{
-    AccountKind, AccountSubtype, BusinessKind, ContractStatus, TransactionKind, WithholdingProfile,
+    AccountKind, AccountSubtype, BusinessKind, ContractStatus, ExtractorKind, SourceKind,
+    TransactionKind, WithholdingProfile,
 };
 use sqlx::{AssertSqlSafe, PgConnection, PgPool, error::DatabaseError};
 use store::testing::{Container, database, pool_as};
@@ -62,6 +63,10 @@ INSERT INTO ledger_transaction (user_id, sequence, id, recorded_at, value_date, 
 INSERT INTO posting (user_id, sequence, position, account_id, currency, amount_minor, value_date) VALUES
   ('01934f5e-0000-7000-8000-00000000000a', 1, 1, '01934f5e-0000-7000-8000-0000000000ac', 'COP', 1, '2026-01-02'),
   ('01934f5e-0000-7000-8000-00000000000a', 1, 2, '01934f5e-0000-7000-8000-0000000000ac', 'COP', -1, '2026-01-02');
+INSERT INTO source_reading (user_id, source_hmac, number, source, document_id, extractor_kind, extractor, extractor_version) VALUES
+  ('01934f5e-0000-7000-8000-00000000000a', sha256('source'), 1, 'document', '01934f5e-0000-7000-8000-0000000000a4', 'parser', 'nequi', 1);
+INSERT INTO origin (user_id, sequence, source_hmac, reading, page, line, content_hmac) VALUES
+  ('01934f5e-0000-7000-8000-00000000000a', 1, sha256('source'), 1, 1, 1, sha256('content'));
 ";
 
 /// A seeded database: its superuser's pool, and one signed in as `app_api`.
@@ -342,6 +347,17 @@ async fn the_database_accepts_exactly_the_domains_values() {
         (
             "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'business_kind_check'",
             BusinessKind::ALL.iter().map(|kind| kind.as_str()).collect(),
+        ),
+        (
+            "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'source_reading_source_check'",
+            SourceKind::ALL.iter().map(|kind| kind.as_str()).collect(),
+        ),
+        (
+            "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'source_reading_extractor_kind_check'",
+            ExtractorKind::ALL
+                .iter()
+                .map(|kind| kind.as_str())
+                .collect(),
         ),
         (
             "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'contract_status_check'",

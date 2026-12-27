@@ -9,6 +9,7 @@ mod contract;
 mod conversion;
 mod holding;
 mod id;
+mod origin;
 mod rate;
 mod text_enum;
 mod transaction;
@@ -18,7 +19,11 @@ pub use business::{Business, BusinessKind};
 pub use contract::{ArlRiskClass, Contract, ContractStatus, ContractTerm, WithholdingProfile};
 pub use conversion::{Conversion, ConversionSide};
 pub use holding::{Disposal, Holding, Lot, LotMethod, Movement};
-pub use id::{AccountId, BusinessId, ContractId, PurposeId, TransactionId};
+pub use id::{AccountId, BusinessId, ContractId, DocumentId, PurposeId, TransactionId};
+pub use origin::{
+    Changes, Extractor, ExtractorKind, Fact, KnownFact, Origin, Place, Reading, Source, SourceKey,
+    SourceKind, compare,
+};
 pub use rate::{InvalidRate, Rate, RateSource, RateValue};
 pub use text_enum::UnknownValue;
 pub use transaction::{

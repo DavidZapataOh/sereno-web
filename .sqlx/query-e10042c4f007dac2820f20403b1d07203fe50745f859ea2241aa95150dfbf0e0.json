@@ -1,0 +1,96 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT t.sequence, t.id, t.value_date, o.page, o.line, o.content_hmac,\n                      undo.sequence IS NOT NULL AS \"removed!\"\n               FROM origin o\n               JOIN ledger_transaction t USING (user_id, sequence)\n               LEFT JOIN ledger_transaction undo ON undo.user_id = t.user_id AND undo.reverses = t.sequence\n               LEFT JOIN origin correction ON correction.user_id = undo.user_id AND correction.sequence = undo.sequence\n               WHERE o.user_id = $1 AND o.source_hmac = $2 AND t.kind <> 'reversal' AND correction.sequence IS NULL\n               ORDER BY t.sequence",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "sequence",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ledger_transaction",
+            "name": "sequence"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "ledger_transaction",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "value_date",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "ledger_transaction",
+            "name": "value_date"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "page",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "origin",
+            "name": "page"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "line",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "origin",
+            "name": "line"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "content_hmac",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "origin",
+            "name": "content_hmac"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "removed!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "e10042c4f007dac2820f20403b1d07203fe50745f859ea2241aa95150dfbf0e0"
+}

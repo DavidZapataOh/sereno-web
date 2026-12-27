@@ -25,4 +25,11 @@ macro_rules! id {
     )+};
 }
 
-id!(AccountId, BusinessId, ContractId, PurposeId, TransactionId);
+id!(
+    AccountId,
+    BusinessId,
+    ContractId,
+    DocumentId,
+    PurposeId,
+    TransactionId
+);

@@ -108,6 +108,16 @@ The third-party budget of 3 counts hosts in the harness and requests in the Ligh
 
 Measured on 2026-12-27 against a local container without `fsync`: a transaction of four postings commits in 1.6 ms at the median and 2.6 ms at p99 with 8 clients; a balance over 50,000 postings takes 7.7 ms and 9.2 ms.
 
+### Where a transaction came from
+
+`UnitOfWork::record` puts in the ledger a whole reading of a document, an email, a message or an entry of the person. `source_reading` keeps each reading put in force and `origin` which one posted each transaction, with its page and line.
+
+- A source is known by its id (`ledger::SourceKey`). When it arrives again nothing is written, unless a better extractor read it: a parser over a model, the person over both, or a later version of the same one (`Extractor::replaces`).
+- A better reading is compared whole with what the source has in the ledger, by what each fact says: what is the same stays, what is gone is reversed on its own day, and what is new is posted. So give it complete, and only once it adds up to the source's own totals.
+- What the person reversed does not come back. If a better reading corrects it, it is not posted but told in `Recorded::ask`, once: ask the person.
+- The fingerprints are HMACs with a key of each person. Neither the key nor the encoding can ever change, or every source would be posted again. For the same reason, rolling back the migration that made these tables means losing track of what was read.
+- The same payment told by two sources, an email and a statement, is two facts here. Matching them is the job of whatever reads the sources.
+
 ### Exchange rates
 
 `exchange_rate` holds the official rate in force on each day, and `exchange_rate_source` which official sources gave it, each with its answer word for word (`rate_response`). A rate with two sources is confirmed. Rates are integers times 10^8 (`ledger::RateValue`), and `Rate::convert` rounds once, to the cent, halves away from zero. `Store::official_rate` answers `None` for a day it does not know; show it as pending, never with another day's rate. A saved rate never changes: a different value for the same day is a `RateConflict`.
