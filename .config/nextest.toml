@@ -3,6 +3,11 @@
 filter = "package(cost-guard) and test(=ten_thousand_concurrent_calls_stop_exactly_at_hard)"
 threads-required = "num-test-threads"
 
+# Alone: it times a hot path, which other tests on the same cores slow down.
+[[profile.default.overrides]]
+filter = "package(telemetry) and test(=init_with_unreachable_collector_never_blocks)"
+threads-required = "num-test-threads"
+
 [profile.ci]
 fail-fast = false
 
