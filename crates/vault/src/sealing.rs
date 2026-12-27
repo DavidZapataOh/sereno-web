@@ -1,18 +1,23 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, time::Duration};
 
 use aws_esdk::{
     client::Client,
+    key_store::{client::Client as KeyStore, types::error::Error as KeyStoreError},
     material_providers::{
         client::Client as MaterialProviders,
+        operation::get_branch_key_id::{GetBranchKeyIdInput, GetBranchKeyIdOutput},
         types::{
-            EsdkAlgorithmSuiteId,
-            cryptographic_materials_manager::CryptographicMaterialsManagerRef, keyring::KeyringRef,
-            material_providers_config::MaterialProvidersConfig,
+            CacheType, EsdkAlgorithmSuiteId, MultiThreadedCache,
+            branch_key_id_supplier::BranchKeyIdSupplier,
+            cryptographic_materials_cache::CryptographicMaterialsCacheRef,
+            cryptographic_materials_manager::CryptographicMaterialsManagerRef,
+            error::Error as MaterialsError, material_providers_config::MaterialProvidersConfig,
         },
     },
-    types::aws_encryption_sdk_config::AwsEncryptionSdkConfig,
+    types::{aws_encryption_sdk_config::AwsEncryptionSdkConfig, error::Error},
 };
 use common::UserId;
+use tokio::{runtime::Handle, task::spawn_blocking};
 use uuid::Uuid;
 
 use crate::BoxError;
@@ -36,7 +41,7 @@ pub enum Entity {
 }
 
 impl Entity {
-    // Written into every sealed value: a name can never change.
+    // Every sealed value is bound to it: a name can never change.
     const fn as_str(self) -> &'static str {
         match self {
             Self::Person => "person",
@@ -70,30 +75,91 @@ impl Place {
     }
 }
 
+struct KeyOfTheUser;
+
+impl BranchKeyIdSupplier for KeyOfTheUser {
+    fn get_branch_key_id(
+        &self,
+        input: GetBranchKeyIdInput,
+    ) -> Result<GetBranchKeyIdOutput, MaterialsError> {
+        let user = input
+            .encryption_context
+            .and_then(|mut context| context.remove(USER));
+        GetBranchKeyIdOutput::builder()
+            .set_branch_key_id(user)
+            .build()
+            .map_err(
+                |_| MaterialsError::AwsCryptographicMaterialProvidersException {
+                    message: "the encryption context names no user".to_owned(),
+                },
+            )
+    }
+}
+
+/// The library, called so that nobody waits for somebody else's key.
 #[derive(Clone)]
 pub(crate) struct Sealer {
     client: Client,
-    materials: CryptographicMaterialsManagerRef,
+    providers: MaterialProviders,
+    keys: KeyStore,
+    cache: CryptographicMaterialsCacheRef,
+    kept_for: i64,
 }
 
 impl Sealer {
     pub(crate) async fn new(
-        providers: &MaterialProviders,
-        keyring: KeyringRef,
+        keys: KeyStore,
+        keys_kept: u32,
+        kept_for: Duration,
     ) -> Result<Self, BoxError> {
         // Requires committing suites on both sides unless told otherwise.
         let config = AwsEncryptionSdkConfig::builder()
             .max_encrypted_data_keys(1)
             .build()?;
-        let keyring_materials = providers
+        let providers = MaterialProviders::from_conf(MaterialProvidersConfig::builder().build()?)?;
+        // The default cache lets 20 failed fetches stop every other for 10 s.
+        let cache = MultiThreadedCache::builder()
+            .entry_capacity(i32::try_from(keys_kept)?)
+            .build()?;
+        let cache = providers
+            .create_cryptographic_materials_cache()
+            .cache(CacheType::MultiThreaded(cache))
+            .send()
+            .await?;
+        Ok(Self {
+            client: Client::from_conf(config)?,
+            providers,
+            keys,
+            cache,
+            kept_for: i64::try_from(kept_for.as_secs())?,
+        })
+    }
+
+    /// Made for each call: the library keeps a keyring and its manager locked
+    /// while it asks for a key, so sharing them would put everybody in line.
+    async fn materials(&self) -> Result<CryptographicMaterialsManagerRef, Failure> {
+        let keyring = self
+            .providers
+            .create_aws_kms_hierarchical_keyring()
+            .key_store(self.keys.clone())
+            .branch_key_id_supplier(KeyOfTheUser)
+            .ttl_seconds(self.kept_for)
+            .cache(CacheType::Shared(self.cache.clone()))
+            // Keyrings share what they keep only under the same partition.
+            .partition_id("vault")
+            .send()
+            .await?;
+        let keyring_only = self
+            .providers
             .create_default_cryptographic_materials_manager()
             .keyring(keyring)
             .send()
             .await?;
-        // The place is authenticated but not stored in the message.
-        let materials = providers
+        // Authenticated, but not stored in the message.
+        let materials = self
+            .providers
             .create_required_encryption_context_cmm()
-            .underlying_cmm(keyring_materials)
+            .underlying_cmm(keyring_only)
             .required_encryption_context_keys(vec![
                 USER.to_owned(),
                 ENTITY.to_owned(),
@@ -101,158 +167,108 @@ impl Sealer {
             ])
             .send()
             .await?;
-        Ok(Self {
-            client: Client::from_conf(config)?,
-            materials,
+        Ok(materials)
+    }
+
+    pub(crate) async fn seal(&self, place: Place, plaintext: Vec<u8>) -> Result<Vec<u8>, Failure> {
+        let vault = self.clone();
+        apart(async move {
+            let sealed = vault
+                .client
+                .encrypt()
+                .plaintext(plaintext)
+                .materials_manager(vault.materials().await?)
+                .encryption_context(place.context())
+                // Whoever writes also reads: a signature would protect nothing.
+                .algorithm_suite_id(EsdkAlgorithmSuiteId::AlgAes256GcmHkdfSha512CommitKey)
+                .send()
+                .await?;
+            Ok(sealed.ciphertext.map(Into::into).unwrap_or_default())
         })
+        .await
     }
 
-    pub(crate) async fn seal(
-        &self,
-        place: &Place,
-        plaintext: Vec<u8>,
-    ) -> Result<Vec<u8>, BoxError> {
-        let sealed = self
-            .client
-            .encrypt()
-            .plaintext(plaintext)
-            .materials_manager(self.materials.clone())
-            .encryption_context(place.context())
-            // Whoever writes also reads, so a signature would protect nothing.
-            .algorithm_suite_id(EsdkAlgorithmSuiteId::AlgAes256GcmHkdfSha512CommitKey)
-            .send()
-            .await?;
-        Ok(sealed.ciphertext.map(Into::into).unwrap_or_default())
-    }
-
-    pub(crate) async fn open(&self, place: &Place, sealed: &[u8]) -> Result<Vec<u8>, BoxError> {
-        let opened = self
-            .client
-            .decrypt()
-            .ciphertext(sealed)
-            .materials_manager(self.materials.clone())
-            .encryption_context(place.context())
-            .send()
-            .await?;
-        Ok(opened.plaintext.map(Into::into).unwrap_or_default())
+    pub(crate) async fn open(&self, place: Place, sealed: Vec<u8>) -> Result<Vec<u8>, Failure> {
+        let vault = self.clone();
+        apart(async move {
+            let opened = vault
+                .client
+                .decrypt()
+                .ciphertext(sealed)
+                .materials_manager(vault.materials().await?)
+                .encryption_context(place.context())
+                .send()
+                .await?;
+            Ok(opened.plaintext.map(Into::into).unwrap_or_default())
+        })
+        .await
     }
 }
 
-pub(crate) fn material_providers() -> Result<MaterialProviders, BoxError> {
-    Ok(MaterialProviders::from_conf(
-        MaterialProvidersConfig::builder().build()?,
-    )?)
+/// Runs `call` in a thread of its own: the library blocks the one it is in while
+/// it waits for AWS, and nothing else there could go on, not even a timeout.
+async fn apart(
+    call: impl Future<Output = Result<Vec<u8>, Failure>> + Send + 'static,
+) -> Result<Vec<u8>, Failure> {
+    let runtime = Handle::current();
+    let done = spawn_blocking(move || runtime.block_on(call)).await;
+    done.unwrap_or_else(|error| {
+        Err(Failure {
+            outage: true,
+            error: error.into(),
+        })
+    })
 }
 
-#[cfg(test)]
-mod tests {
-    use aws_esdk::material_providers::types::AesWrappingAlg;
-    use proptest::prelude::*;
+/// Why the library failed.
+#[derive(Debug)]
+pub(crate) struct Failure {
+    /// AWS, not the message, was the reason.
+    pub(crate) outage: bool,
+    pub(crate) error: BoxError,
+}
 
-    use super::*;
-
-    async fn sealer(key: u8) -> Sealer {
-        let providers = material_providers().unwrap();
-        let keyring = providers
-            .create_raw_aes_keyring()
-            .key_namespace("test")
-            .key_name("test")
-            .wrapping_key(vec![key; 32])
-            .wrapping_alg(AesWrappingAlg::AlgAes256GcmIv12Tag16)
-            .send()
-            .await
-            .unwrap();
-        Sealer::new(&providers, keyring).await.unwrap()
-    }
-
-    fn place() -> Place {
-        Place {
-            user: UserId::new(Uuid::now_v7()),
-            entity: Entity::Transaction,
-            row: Uuid::now_v7(),
+impl From<Error> for Failure {
+    fn from(error: Error) -> Self {
+        Self {
+            outage: is_outage(&error),
+            error: error.into(),
         }
     }
+}
 
-    #[tokio::test]
-    async fn a_value_opens_only_where_it_was_sealed() {
-        let vault = sealer(1).await;
-        let here = place();
-        let sealed = vault.seal(&here, b"arriendo local".to_vec()).await.unwrap();
-        assert_eq!(vault.open(&here, &sealed).await.unwrap(), b"arriendo local");
-        let elsewhere = [
-            Place {
-                user: UserId::new(Uuid::now_v7()),
-                ..here
-            },
-            Place {
-                entity: Entity::Account,
-                ..here
-            },
-            Place {
-                row: Uuid::now_v7(),
-                ..here
-            },
-        ];
-        for place in elsewhere {
-            assert!(vault.open(&place, &sealed).await.is_err(), "{place:?}");
-        }
+impl From<MaterialsError> for Failure {
+    fn from(error: MaterialsError) -> Self {
+        Error::AwsCryptographicMaterialProvidersError { error }.into()
     }
+}
 
-    #[tokio::test]
-    async fn another_key_does_not_open_it() {
-        let here = place();
-        let sealed = sealer(1).await.seal(&here, b"x".to_vec()).await.unwrap();
-        assert!(sealer(2).await.open(&here, &sealed).await.is_err());
+fn is_outage(error: &Error) -> bool {
+    match error {
+        Error::CollectionOfErrors { list, .. } => list.iter().any(is_outage),
+        Error::AwsCryptographicMaterialProvidersError { error } => is_materials_outage(error),
+        Error::Opaque { .. } | Error::OpaqueWithText { .. } => true,
+        _ => false,
     }
+}
 
-    #[tokio::test]
-    async fn a_change_in_any_byte_is_noticed() {
-        let vault = sealer(1).await;
-        let here = place();
-        let sealed = vault.seal(&here, b"nomina".to_vec()).await.unwrap();
-        for position in 0..sealed.len() {
-            let mut altered = sealed.clone();
-            altered[position] ^= 1;
-            assert!(
-                vault.open(&here, &altered).await.is_err(),
-                "byte {position}"
-            );
-        }
-        assert!(
-            vault
-                .open(&here, &sealed[..sealed.len() - 1])
-                .await
-                .is_err()
-        );
-        assert!(vault.open(&here, &[]).await.is_err());
+fn is_materials_outage(error: &MaterialsError) -> bool {
+    match error {
+        MaterialsError::CollectionOfErrors { list, .. } => list.iter().any(is_materials_outage),
+        MaterialsError::KeyStoreError { error } => is_key_store_outage(error),
+        MaterialsError::DynamoDB_20120810Error { .. }
+        | MaterialsError::TrentServiceError { .. }
+        | MaterialsError::Opaque { .. }
+        | MaterialsError::OpaqueWithText { .. } => true,
+        _ => false,
     }
+}
 
-    #[tokio::test]
-    async fn neither_the_value_nor_its_place_can_be_read() {
-        let here = place();
-        let sealed = sealer(1)
-            .await
-            .seal(&here, b"Maria Gomez".to_vec())
-            .await
-            .unwrap();
-        let user = here.user.as_uuid().to_string();
-        for secret in [b"Maria Gomez".as_slice(), user.as_bytes()] {
-            assert!(!sealed.windows(secret.len()).any(|window| window == secret));
-        }
-    }
-
-    proptest! {
-        #![proptest_config(ProptestConfig::with_cases(64))]
-        #[test]
-        fn whatever_is_sealed_comes_back(value in prop::collection::vec(any::<u8>(), 0..9_000)) {
-            let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
-            let opened = runtime.block_on(async {
-                let vault = sealer(1).await;
-                let here = place();
-                let sealed = vault.seal(&here, value.clone()).await.unwrap();
-                vault.open(&here, &sealed).await.unwrap()
-            });
-            prop_assert_eq!(opened, value);
-        }
+fn is_key_store_outage(error: &KeyStoreError) -> bool {
+    match error {
+        KeyStoreError::CollectionOfErrors { list, .. } => list.iter().any(is_key_store_outage),
+        // The store answered: there is no such key, or its row is not valid.
+        KeyStoreError::KeyStoreException { .. } | KeyStoreError::ValidationError(_) => false,
+        _ => true,
     }
 }

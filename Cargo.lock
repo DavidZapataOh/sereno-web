@@ -6189,7 +6189,6 @@ dependencies = [
  "aws-smithy-mocks",
  "ciborium",
  "common",
- "proptest",
  "serde",
  "testcontainers",
  "thiserror",

@@ -18,7 +18,7 @@ pub enum VaultError {
     /// The person has no key: it was never created, or it was destroyed.
     #[error("the person has no key")]
     NoKey,
-    /// Altered, or sealed for another place.
+    /// Altered, sealed for another place, or under a key destroyed since.
     #[error("the sealed value does not belong here or was altered")]
     Rejected,
     /// The key store or KMS did not answer. Trying again may work.

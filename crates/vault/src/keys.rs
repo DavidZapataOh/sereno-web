@@ -1,25 +1,23 @@
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
-use aws_esdk::{
-    key_store::{
-        client::Client as KeyStore,
-        types::{KmsConfiguration, key_store_config::KeyStoreConfig as Config},
-    },
-    material_providers::{
-        operation::get_branch_key_id::{GetBranchKeyIdInput, GetBranchKeyIdOutput},
-        types::{
-            CacheType, DefaultCache, branch_key_id_supplier::BranchKeyIdSupplier,
-            error::Error as MaterialsError,
-        },
-    },
+use aws_esdk::key_store::{
+    client::Client as KeyStore,
+    types::{KmsConfiguration, key_store_config::KeyStoreConfig as Config},
 };
-use aws_sdk_dynamodb::types::AttributeValue;
+use aws_sdk_dynamodb::{
+    config::{
+        ConfigBag, Intercept, RuntimeComponents,
+        interceptors::BeforeSerializationInterceptorContextMut,
+    },
+    operation::get_item::GetItemInput,
+    types::AttributeValue,
+};
 use common::UserId;
 use serde::{Serialize, de::DeserializeOwned};
 
 use crate::{
     BoxError, VaultError,
-    sealing::{Place, Sealer, USER, material_providers},
+    sealing::{Place, Sealer, USER},
 };
 
 const KEY_ID: &str = "branch-key-id";
@@ -32,12 +30,38 @@ pub struct KeyStoreConfig {
     /// Part of what authenticates every key: it can never change, even when the
     /// table is restored under another name.
     pub logical_name: String,
+    /// In the region of the clients: a multi-Region key opens in any of its
+    /// regions what another sealed.
     pub kms_key_arn: String,
-    /// How many people's keys stay in memory at once.
-    pub people_kept: u32,
-    /// How long a key stays in memory, and so how long a process may still open
-    /// what a destroyed key sealed.
+    /// How many keys stay in memory at once. A person takes one to seal and one
+    /// for each version of theirs that opened something.
+    pub keys_kept: u32,
+    /// How long a key is used from memory, and so how long a process may still
+    /// use a destroyed one. A second at least.
     pub kept_for: Duration,
+}
+
+/// Reads the newest row always. The library does not ask for it, and a key just
+/// made or renewed would seem not to be there.
+#[derive(Debug)]
+struct NewestRow;
+
+impl Intercept for NewestRow {
+    fn name(&self) -> &'static str {
+        "NewestRow"
+    }
+
+    fn modify_before_serialization(
+        &self,
+        context: &mut BeforeSerializationInterceptorContextMut<'_>,
+        _: &RuntimeComponents,
+        _: &mut ConfigBag,
+    ) -> Result<(), BoxError> {
+        if let Some(input) = context.input_mut().downcast_mut::<GetItemInput>() {
+            input.consistent_read = Some(true);
+        }
+        Ok(())
+    }
 }
 
 /// The table of keys, seen through the library and directly.
@@ -51,15 +75,21 @@ struct Store {
 impl Store {
     fn new(
         kms: aws_sdk_kms::Client,
-        dynamodb: aws_sdk_dynamodb::Client,
+        dynamodb: &aws_sdk_dynamodb::Client,
         config: &KeyStoreConfig,
     ) -> Result<Self, BoxError> {
+        let dynamodb = dynamodb
+            .config()
+            .to_builder()
+            .interceptor(NewestRow)
+            .build();
+        let dynamodb = aws_sdk_dynamodb::Client::from_conf(dynamodb);
         let library = Config::builder()
             .kms_client(kms)
             .ddb_client(dynamodb.clone())
             .ddb_table_name(config.table.as_str())
             .logical_key_store_name(config.logical_name.as_str())
-            .kms_configuration(KmsConfiguration::KmsKeyArn(config.kms_key_arn.clone()))
+            .kms_configuration(KmsConfiguration::KmsMrKeyArn(config.kms_key_arn.clone()))
             .build()?;
         Ok(Self {
             keys: KeyStore::from_conf(library)?,
@@ -75,32 +105,10 @@ impl Store {
             .table_name(&*self.table)
             .key(KEY_ID, AttributeValue::S(user.to_string()))
             .key(KIND, AttributeValue::S(ACTIVE.to_owned()))
-            .consistent_read(true)
             .send()
             .await
             .map_err(VaultError::unavailable)?;
         Ok(found.item.is_some())
-    }
-}
-
-struct KeyOfTheUser;
-
-impl BranchKeyIdSupplier for KeyOfTheUser {
-    fn get_branch_key_id(
-        &self,
-        input: GetBranchKeyIdInput,
-    ) -> Result<GetBranchKeyIdOutput, MaterialsError> {
-        let user = input
-            .encryption_context
-            .and_then(|mut context| context.remove(USER));
-        GetBranchKeyIdOutput::builder()
-            .set_branch_key_id(user)
-            .build()
-            .map_err(
-                |_| MaterialsError::AwsCryptographicMaterialProvidersException {
-                    message: "the encryption context names no user".to_owned(),
-                },
-            )
     }
 }
 
@@ -118,26 +126,15 @@ impl Vault {
     /// AWS.
     pub async fn new(
         kms: aws_sdk_kms::Client,
-        dynamodb: aws_sdk_dynamodb::Client,
+        dynamodb: &aws_sdk_dynamodb::Client,
         config: &KeyStoreConfig,
     ) -> Result<Self, BoxError> {
+        if config.kept_for < Duration::from_secs(1) {
+            return Err("a key is kept for a second at least".into());
+        }
         let store = Store::new(kms, dynamodb, config)?;
-        let providers = material_providers()?;
-        let cache = DefaultCache::builder()
-            .entry_capacity(i32::try_from(config.people_kept)?)
-            .build()?;
-        let keyring = providers
-            .create_aws_kms_hierarchical_keyring()
-            .key_store(store.keys.clone())
-            .branch_key_id_supplier(KeyOfTheUser)
-            .ttl_seconds(i64::try_from(config.kept_for.as_secs())?)
-            .cache(CacheType::Default(cache))
-            .send()
-            .await?;
-        Ok(Self {
-            sealer: Sealer::new(&providers, keyring).await?,
-            store,
-        })
+        let sealer = Sealer::new(store.keys.clone(), config.keys_kept, config.kept_for).await?;
+        Ok(Self { sealer, store })
     }
 
     /// # Errors
@@ -151,12 +148,10 @@ impl Vault {
     ) -> Result<Vec<u8>, VaultError> {
         let mut plaintext = Vec::new();
         ciborium::into_writer(value, &mut plaintext).map_err(|_| VaultError::Encode)?;
-        match self.sealer.seal(place, plaintext).await {
+        match self.sealer.seal(*place, plaintext).await {
             Ok(sealed) => Ok(sealed),
-            Err(error) => {
-                self.check_key(place.user).await?;
-                Err(VaultError::unavailable(error))
-            }
+            Err(_) if !self.store.has_key(place.user).await? => Err(VaultError::NoKey),
+            Err(failure) => Err(VaultError::Unavailable(failure.error)),
         }
     }
 
@@ -169,33 +164,19 @@ impl Vault {
         place: &Place,
         sealed: &[u8],
     ) -> Result<T, VaultError> {
-        let mut opened = self.sealer.open(place, sealed).await;
-        if opened.is_err() {
-            // The library does not tell an outage from a bad message. With the
-            // key known to work, a second failure is the message's.
-            self.check_key(place.user).await?;
-            opened = self.sealer.open(place, sealed).await;
-        }
-        let plaintext = opened.map_err(|_| VaultError::Rejected)?;
+        let plaintext = match self.sealer.open(*place, sealed.to_vec()).await {
+            Ok(plaintext) => plaintext,
+            Err(_) if !self.store.has_key(place.user).await? => return Err(VaultError::NoKey),
+            Err(failure) if failure.outage => return Err(VaultError::Unavailable(failure.error)),
+            Err(_) => return Err(VaultError::Rejected),
+        };
         ciborium::from_reader(plaintext.as_slice()).map_err(|_| VaultError::Decode)
-    }
-
-    async fn check_key(&self, user: UserId) -> Result<(), VaultError> {
-        if !self.store.has_key(user).await? {
-            return Err(VaultError::NoKey);
-        }
-        let id = user.to_string();
-        let usable = self
-            .store
-            .keys
-            .get_active_branch_key()
-            .branch_key_identifier(id)
-            .send();
-        usable.await.map(|_| ()).map_err(VaultError::unavailable)
     }
 }
 
-/// Makes, renews and destroys keys.
+/// Makes, renews and destroys keys. On the KMS key it needs
+/// `GenerateDataKeyWithoutPlaintext`, `ReEncryptFrom` and `ReEncryptTo`; on the
+/// table, `GetItem`, `PutItem`, `ConditionCheckItem`, `Query` and `DeleteItem`.
 #[derive(Clone)]
 pub struct KeyAdmin(Store);
 
@@ -206,13 +187,15 @@ impl KeyAdmin {
     /// AWS.
     pub fn new(
         kms: aws_sdk_kms::Client,
-        dynamodb: aws_sdk_dynamodb::Client,
+        dynamodb: &aws_sdk_dynamodb::Client,
         config: &KeyStoreConfig,
     ) -> Result<Self, BoxError> {
         Ok(Self(Store::new(kms, dynamodb, config)?))
     }
 
-    /// Makes the person's key, unless they already have one.
+    /// Makes the person's key, unless they already have one. Never for somebody
+    /// whose key was destroyed: a process that still had the old one would seal
+    /// with it, and nobody could open that later.
     ///
     /// # Errors
     ///
@@ -253,8 +236,8 @@ impl KeyAdmin {
     }
 
     /// Destroys every version of the person's key and returns how many rows of
-    /// the store it took. A process that had it in memory forgets it after
-    /// [`KeyStoreConfig::kept_for`]; the store's own backups keep it until they expire.
+    /// the store it took. A process that had it in memory stops using it
+    /// after [`KeyStoreConfig::kept_for`]; the store's own backups keep it until they expire.
     ///
     /// # Errors
     ///

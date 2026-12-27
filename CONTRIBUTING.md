@@ -164,10 +164,11 @@ cargo sqlx prepare --workspace
 
 Names, account and document numbers, descriptions and message ids go in a row's `sealed` column, encrypted by `crates/vault` under a key of the person's own. Amounts, dates and categories stay readable to the database, which adds them up.
 
-- A sealed value opens only in the row it was sealed for: person, kind of row and row id are authenticated, and none of them is written in it. So the row's id is chosen before sealing, and a kind's name in `Entity` never changes.
+- A sealed value opens only in the row it was sealed for: person, kind of row and row id are authenticated. So the row's id is chosen before sealing, and a kind's name in `Entity` never changes. The message says whose it is, but not the kind nor the row.
 - One message per row, not per field: each carries some 280 bytes of its own.
-- Destroying a person's key leaves everything it sealed unreadable, backups of the database included. A running process forgets the key after `kept_for`, and the key table's own backups keep it for 35 days.
-- `Vault` only reads keys. `KeyAdmin` makes, renews and destroys them, and needs permissions the first does not.
+- Destroying a person's key leaves everything it sealed unreadable, backups of the database included. A running process stops using it after `kept_for`. The key table's own backups keep it for 35 days, so restoring one means destroying again the keys destroyed since.
+- Somebody whose key was destroyed never gets another under the same id.
+- `Vault` only reads keys. `KeyAdmin` makes, renews and destroys them, with permissions the server's role does not have; its documentation lists them.
 - `VaultError::Unavailable` may work later; `Rejected` never will.
 
 ### What a person is told

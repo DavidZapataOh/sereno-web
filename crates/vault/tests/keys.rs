@@ -8,11 +8,18 @@ use std::{
         Arc,
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
+    sync::{Mutex, mpsc},
+    thread,
     time::Duration,
+    time::Instant,
 };
 
 use aws_sdk_dynamodb::{
-    config::{BehaviorVersion, Credentials, Region},
+    config::{
+        BehaviorVersion, ConfigBag, Credentials, Intercept, Region, RuntimeComponents,
+        interceptors::BeforeSerializationInterceptorContextRef,
+    },
+    operation::get_item::GetItemInput,
     types::{AttributeDefinition, BillingMode, KeySchemaElement, KeyType, ScalarAttributeType},
 };
 use aws_sdk_kms::{
@@ -32,9 +39,9 @@ use testcontainers::{
     runners::AsyncRunner as _,
 };
 use uuid::Uuid;
-use vault::{Entity, KeyAdmin, KeyStoreConfig, Place, Vault, VaultError};
+use vault::{BoxError, Entity, KeyAdmin, KeyStoreConfig, Place, Vault, VaultError};
 
-const KEY_ARN: &str = "arn:aws:kms:us-east-1:111111111111:key/0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0";
+const KEY_ARN: &str = "arn:aws:kms:us-east-1:111111111111:key/mrk-0f1e2d3c4b5a69788796a5b4c3d2e1f0";
 const KEPT_FOR: Duration = Duration::from_secs(2);
 
 type Context = HashMap<String, String>;
@@ -52,6 +59,8 @@ fn unwrap(wrapped: Option<&Blob>, context: Option<&Context>) -> Option<Vec<u8>> 
 #[derive(Clone, Default)]
 struct Kms {
     down: Arc<AtomicBool>,
+    /// Takes two seconds for this person.
+    slow_for: Arc<Mutex<Option<UserId>>>,
     decrypted: Arc<AtomicUsize>,
 }
 
@@ -76,9 +85,23 @@ impl Kms {
                 .ciphertext_blob(wrap(&key, input.destination_encryption_context()))
                 .build()
         });
-        let Self { down, decrypted } = self.clone();
+        let Self {
+            down,
+            slow_for,
+            decrypted,
+        } = self.clone();
         let decrypt = mock!(aws_sdk_kms::Client::decrypt).then_compute_response(move |input| {
             decrypted.fetch_add(1, Ordering::SeqCst);
+            let slow = slow_for
+                .lock()
+                .expect("a person")
+                .map(|user| user.to_string());
+            let asked = input
+                .encryption_context()
+                .and_then(|c| c.get("branch-key-id"));
+            if slow.is_some() && slow.as_ref() == asked {
+                thread::sleep(Duration::from_secs(2));
+            }
             if down.load(Ordering::SeqCst) {
                 let error = KmsInternalException::builder().build();
                 return MockResponse::Error(DecryptError::KmsInternalException(error));
@@ -103,8 +126,43 @@ impl Kms {
     }
 }
 
+/// `DynamoDB` local never gives an old row, so asking for one is an error here.
+#[derive(Debug)]
+struct NoOldRows;
+
+impl Intercept for NoOldRows {
+    fn name(&self) -> &'static str {
+        "NoOldRows"
+    }
+
+    fn read_before_serialization(
+        &self,
+        context: &BeforeSerializationInterceptorContextRef<'_>,
+        _: &RuntimeComponents,
+        _: &mut ConfigBag,
+    ) -> Result<(), BoxError> {
+        match context.input().downcast_ref::<GetItemInput>() {
+            Some(input) if input.consistent_read() != Some(true) => Err("an old row".into()),
+            _ => Ok(()),
+        }
+    }
+}
+
+fn dynamodb(port: u16) -> aws_sdk_dynamodb::Client {
+    aws_sdk_dynamodb::Client::from_conf(
+        aws_sdk_dynamodb::Config::builder()
+            .behavior_version(BehaviorVersion::latest())
+            .region(Region::from_static("us-east-1"))
+            .credentials_provider(Credentials::for_tests())
+            .endpoint_url(format!("http://127.0.0.1:{port}"))
+            .interceptor(NoOldRows)
+            .build(),
+    )
+}
+
 struct World {
     _container: ContainerAsync<GenericImage>,
+    port: u16,
     dynamodb: aws_sdk_dynamodb::Client,
     kms: Kms,
     config: KeyStoreConfig,
@@ -122,14 +180,7 @@ impl World {
         .await
         .expect("start DynamoDB local");
         let port = container.get_host_port_ipv4(8000).await.expect("its port");
-        let dynamodb = aws_sdk_dynamodb::Client::from_conf(
-            aws_sdk_dynamodb::Config::builder()
-                .behavior_version(BehaviorVersion::latest())
-                .region(Region::from_static("us-east-1"))
-                .credentials_provider(Credentials::for_tests())
-                .endpoint_url(format!("http://127.0.0.1:{port}"))
-                .build(),
-        );
+        let dynamodb = dynamodb(port);
         // It says it is ready a little before it listens.
         for _ in 0..100 {
             if dynamodb.list_tables().send().await.is_ok() {
@@ -156,13 +207,14 @@ impl World {
         table.send().await.expect("create the table");
         Self {
             _container: container,
+            port,
             dynamodb,
             kms: Kms::default(),
             config: KeyStoreConfig {
                 table: "sereno-keystore".to_owned(),
                 logical_name: "sereno-keystore".to_owned(),
                 kms_key_arn: KEY_ARN.to_owned(),
-                people_kept: 100,
+                keys_kept: 100,
                 kept_for: KEPT_FOR,
             },
         }
@@ -170,13 +222,13 @@ impl World {
 
     /// A process that has no key in memory yet.
     async fn vault(&self) -> Vault {
-        Vault::new(self.kms.client(), self.dynamodb.clone(), &self.config)
+        Vault::new(self.kms.client(), &self.dynamodb, &self.config)
             .await
             .expect("a vault")
     }
 
     fn admin(&self) -> KeyAdmin {
-        KeyAdmin::new(self.kms.client(), self.dynamodb.clone(), &self.config).expect("an admin")
+        KeyAdmin::new(self.kms.client(), &self.dynamodb, &self.config).expect("an admin")
     }
 
     async fn rows(&self) -> i32 {
@@ -343,4 +395,225 @@ async fn kms_is_asked_once_while_the_key_is_in_memory() {
         vault.open::<String>(&ana, &sealed).await.expect("opened");
     }
     assert_eq!(world.kms.decrypted.load(Ordering::SeqCst), asked);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_value_opens_only_where_it_was_sealed() {
+    let world = World::start().await;
+    let (admin, ana, luis) = (world.admin(), somebody(), somebody());
+    for user in [ana.user, luis.user] {
+        admin.create(user).await.expect("a key");
+    }
+    let vault = world.vault().await;
+    let sealed = vault.seal(&ana, &"arriendo").await.expect("sealed");
+    let elsewhere = [
+        Place {
+            user: luis.user,
+            ..ana
+        },
+        Place {
+            entity: Entity::Account,
+            ..ana
+        },
+        Place {
+            row: luis.row,
+            ..ana
+        },
+    ];
+    for place in elsewhere {
+        let opened = vault.open::<String>(&place, &sealed).await;
+        assert!(matches!(opened, Err(VaultError::Rejected)), "{opened:?}");
+    }
+    let opened = vault.open::<String>(&ana, &sealed).await;
+    assert_eq!(opened.expect("opened"), "arriendo");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_in_any_byte_is_noticed() {
+    let world = World::start().await;
+    let ana = somebody();
+    world.admin().create(ana.user).await.expect("a key");
+    let vault = world.vault().await;
+    let sealed = vault.seal(&ana, &"nomina").await.expect("sealed");
+    let altered = (0..sealed.len()).map(|position| {
+        let mut altered = sealed.clone();
+        altered[position] ^= 1;
+        altered
+    });
+    let cut = [Vec::new(), sealed[..sealed.len() - 1].to_vec()];
+    for (number, altered) in altered.chain(cut).enumerate() {
+        let opened = vault.open::<String>(&ana, &altered).await;
+        assert!(
+            matches!(opened, Err(VaultError::Rejected)),
+            "{number}: {opened:?}"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sealed_value_shows_only_whose_it_is() {
+    let world = World::start().await;
+    let ana = Place {
+        entity: Entity::SourceReading,
+        ..somebody()
+    };
+    world.admin().create(ana.user).await.expect("a key");
+    let vault = world.vault().await;
+    let sealed = vault.seal(&ana, &"Maria Gomez").await.expect("sealed");
+    let shows = |text: &str| {
+        sealed
+            .windows(text.len())
+            .any(|part| part == text.as_bytes())
+    };
+    assert!(!shows("Maria Gomez") && !shows("source_reading") && !shows(&ana.row.to_string()));
+    assert!(shows(&ana.user.to_string()));
+    // Message format 2, AES-256-GCM with key commitment and no signature:
+    // https://docs.aws.amazon.com/encryption-sdk/latest/developer-guide/algorithms-reference.html
+    assert_eq!(sealed[..3], [0x02, 0x04, 0x78]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn values_of_any_size_come_back() {
+    let world = World::start().await;
+    let ana = somebody();
+    world.admin().create(ana.user).await.expect("a key");
+    let vault = world.vault().await;
+    // Around the library's frames, of 4096 bytes.
+    for size in [0, 1, 4_092, 4_093, 4_094, 8_190, 300_000] {
+        let value = "a".repeat(size);
+        let sealed = vault.seal(&ana, &value).await.expect("sealed");
+        assert_eq!(
+            vault.open::<String>(&ana, &sealed).await.expect("opened"),
+            value
+        );
+    }
+}
+
+/// Opens everything at once in a process with two threads, as the server has,
+/// and gives up after ten seconds.
+fn opened_at_once(world: &World, sealed: Vec<(Place, Vec<u8>)>) -> usize {
+    let (kms, port, config) = (world.kms.clone(), world.port, world.config.clone());
+    let count = sealed.len();
+    let (tell, told) = mpsc::channel();
+    thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .expect("a runtime");
+        runtime.block_on(async move {
+            let vault = Vault::new(kms.client(), &dynamodb(port), &config)
+                .await
+                .expect("a vault");
+            for (place, sealed) in sealed {
+                let (vault, tell) = (vault.clone(), tell.clone());
+                tokio::spawn(async move {
+                    let _ = tell.send(vault.open::<String>(&place, &sealed).await.is_ok());
+                });
+            }
+            std::future::pending::<()>().await;
+        });
+    });
+    let until = Instant::now() + Duration::from_secs(10);
+    (0..count)
+        .map_while(|_| {
+            told.recv_timeout(until.saturating_duration_since(Instant::now()))
+                .ok()
+        })
+        .filter(|opened| *opened)
+        .count()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn many_keys_are_fetched_at_once() {
+    let world = World::start().await;
+    let (admin, vault) = (world.admin(), world.vault().await);
+    let mut sealed = Vec::new();
+    for _ in 0..60 {
+        let place = somebody();
+        admin.create(place.user).await.expect("a key");
+        sealed.push((place, vault.seal(&place, &"x").await.expect("sealed")));
+    }
+    let same = vec![sealed[0].clone(); 60];
+    assert_eq!(opened_at_once(&world, sealed), 60);
+    assert_eq!(opened_at_once(&world, same), 60);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nobody_waits_for_the_key_of_somebody_else() {
+    let mut world = World::start().await;
+    world.config.kept_for = Duration::from_secs(300);
+    let (admin, ana, luis) = (world.admin(), somebody(), somebody());
+    for user in [ana.user, luis.user] {
+        admin.create(user).await.expect("a key");
+    }
+    let vault = world.vault().await;
+    vault.seal(&luis, &"x").await.expect("sealed");
+    *world.kms.slow_for.lock().expect("a person") = Some(ana.user);
+    let slow = tokio::spawn({
+        let vault = vault.clone();
+        async move { vault.seal(&ana, &"x").await }
+    });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    vault.seal(&luis, &"x").await.expect("sealed");
+    assert!(!slow.is_finished(), "waited for the other key");
+    slow.await.expect("ran").expect("sealed");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn whoever_asks_can_stop_waiting() {
+    let world = World::start().await;
+    let ana = somebody();
+    world.admin().create(ana.user).await.expect("a key");
+    let vault = world.vault().await;
+    *world.kms.slow_for.lock().expect("a person") = Some(ana.user);
+    let since = Instant::now();
+    let sealed = tokio::time::timeout(Duration::from_millis(300), vault.seal(&ana, &"x")).await;
+    assert!(sealed.is_err());
+    assert!(
+        since.elapsed() < Duration::from_secs(1),
+        "{:?}",
+        since.elapsed()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn people_without_a_key_do_not_delay_others() {
+    let world = World::start().await;
+    let luis = somebody();
+    world.admin().create(luis.user).await.expect("a key");
+    let vault = world.vault().await;
+    let since = Instant::now();
+    for _ in 0..25 {
+        let sealed = vault.seal(&somebody(), &"x").await;
+        assert!(matches!(sealed, Err(VaultError::NoKey)), "{sealed:?}");
+    }
+    vault.seal(&luis, &"x").await.expect("sealed");
+    assert!(
+        since.elapsed() < Duration::from_secs(5),
+        "{:?}",
+        since.elapsed()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_replica_of_the_kms_key_opens_what_the_first_sealed() {
+    let mut world = World::start().await;
+    let ana = somebody();
+    world.admin().create(ana.user).await.expect("a key");
+    let sealed = world.vault().await.seal(&ana, &"x").await.expect("sealed");
+    world.config.kms_key_arn = KEY_ARN.replace("us-east-1", "us-east-2");
+    let opened = world.vault().await.open::<String>(&ana, &sealed).await;
+    assert_eq!(opened.expect("opened"), "x");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_key_is_kept_for_a_second_at_least() {
+    let mut world = World::start().await;
+    world.config.kept_for = Duration::from_millis(999);
+    assert!(
+        Vault::new(world.kms.client(), &world.dynamodb, &world.config)
+            .await
+            .is_err()
+    );
 }

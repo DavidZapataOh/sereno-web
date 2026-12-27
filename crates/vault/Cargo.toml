@@ -13,15 +13,15 @@ ciborium.workspace = true
 common = { path = "../common" }
 serde.workspace = true
 thiserror.workspace = true
+tokio.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
 aws-sdk-dynamodb = { workspace = true, features = ["test-util"] }
 aws-sdk-kms = { workspace = true, features = ["test-util"] }
 aws-smithy-mocks.workspace = true
-proptest.workspace = true
 testcontainers.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["time"] }
 uuid = { workspace = true, features = ["v7"] }
 
 [lints]
