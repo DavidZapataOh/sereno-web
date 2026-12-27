@@ -6,8 +6,8 @@ use common::{
     Money, UserId,
 };
 use ledger::{
-    Account, AccountSubtype, BusinessId, BusinessKind, Crossing, LineKind, Posting, Rate,
-    RateSource, TransactionDraft, TransactionId, TransactionKind,
+    Account, AccountSubtype, BusinessId, BusinessKind, Crossing, DepositSource, LineKind, Posting,
+    Rate, RateSource, Reported, TransactionDraft, TransactionId, TransactionKind,
 };
 use store::{
     NewAccount, NewBusiness, Posted, RateResponse, Store, StoreError, UnitOfWork,
@@ -151,6 +151,17 @@ impl Ana {
         let balances = self.work.balances(END, ALL).await.expect("balances");
         let found = balances.iter().find(|(id, _)| *id == account.id);
         found.map_or(0, |(_, money)| money.amount_minor())
+    }
+
+    async fn reported(&mut self, known: i64) -> (Vec<(AccountSubtype, DepositSource, i64)>, i64) {
+        let reported = self
+            .work
+            .reported(MARCH, END, known)
+            .await
+            .expect("reported");
+        let deposits = reported.deposits.into_iter();
+        let deposits = deposits.map(|((into, source), amount)| (into, source, amount));
+        (deposits.collect(), reported.card_charges.values().sum())
     }
 
     async fn march(&mut self, known: i64) -> Vec<(Option<BusinessId>, LineKind, String, i64)> {
@@ -657,4 +668,280 @@ async fn dollars_already_gone_need_no_rate() {
         .await;
     let position = ana.work.position(END, ALL).await.expect("no dollars left");
     assert_eq!(position.net_worth(), Ok(Money::new(0, COP)));
+}
+
+#[tokio::test]
+async fn dollars_of_two_owners_are_worth_the_pesos_given_for_them() {
+    let (_container, store) = start().await;
+    let mut ana = Ana::open(&store).await;
+    let shop = Some(ana.shop);
+    let (bank, hers) = (ana.bank.clone(), ana.wallet.clone());
+    let wallet = open(&mut ana.work, AccountSubtype::UsdWallet, USD, shop).await;
+    let spent = open(&mut ana.work, AccountSubtype::ExpenseCategory, USD, None).await;
+    let dollars = open(&mut ana.work, AccountSubtype::FxTrading, USD, None).await;
+    let trading = open(&mut ana.work, AccountSubtype::FxTrading, COP, None).await;
+    let pesos = [
+        Posting::new(&bank, 380_000),
+        Posting::new(&trading, -380_000),
+    ];
+    // The shop's 100, 2 of them for a fee of hers; then 60 of it and 40 of hers.
+    let with_fee = [
+        Posting::new(&wallet, -100),
+        Posting::new(&spent, 2),
+        Posting::new(&dollars, 98),
+    ];
+    let shared = [
+        Posting::new(&wallet, -60),
+        Posting::new(&hers, -40),
+        Posting::new(&dollars, 100),
+    ];
+    ana.post(
+        MARCH,
+        TransactionKind::FxConversion,
+        [&with_fee[..], &pesos].concat(),
+    )
+    .await;
+    assert_eq!(ana.crossings().await, [(shop, None, 387_755)]);
+    ana.post(
+        MARCH,
+        TransactionKind::FxConversion,
+        [&shared[..], &pesos].concat(),
+    )
+    .await;
+    assert_eq!(ana.crossings().await, [(shop, None, 387_755 + 228_000)]);
+}
+
+#[tokio::test]
+async fn an_unclassified_dollar_fee_is_of_whoever_had_the_dollars() {
+    let (_container, store) = start().await;
+    let mut ana = Ana::open(&store).await;
+    let shop = Some(ana.shop);
+    let (till, wallet) = (ana.till.clone(), ana.wallet.clone());
+    let pending = open(&mut ana.work, AccountSubtype::Unclassified, USD, None).await;
+    let dollars = open(&mut ana.work, AccountSubtype::FxTrading, USD, None).await;
+    let trading = open(&mut ana.work, AccountSubtype::FxTrading, COP, None).await;
+    let postings = vec![
+        Posting::new(&wallet, -100),
+        Posting::new(&pending, 2),
+        Posting::new(&dollars, 98),
+        Posting::new(&till, 380_000),
+        Posting::new(&trading, -380_000),
+    ];
+    ana.post(MARCH, TransactionKind::FxConversion, postings)
+        .await;
+    assert_eq!(ana.crossings().await, [(None, shop, 380_000)]);
+    let told: Vec<_> = ana
+        .march(ALL)
+        .await
+        .into_iter()
+        .map(|line| (line.0, line.1))
+        .collect();
+    assert_eq!(told, [(None, LineKind::UnclassifiedOut)]);
+}
+
+#[tokio::test]
+async fn banks_see_every_deposit_whatever_it_was_for() {
+    let (_container, store) = start().await;
+    let mut ana = Ana::open(&store).await;
+    let (till, bank, card, wallet) = (
+        ana.till.clone(),
+        ana.bank.clone(),
+        ana.card.clone(),
+        ana.wallet.clone(),
+    );
+    let (income, expense, pending) = (
+        ana.income.clone(),
+        ana.expense.clone(),
+        ana.unclassified.clone(),
+    );
+    let dollar_income = ana.dollar_income.clone();
+    let loan = open(&mut ana.work, AccountSubtype::Payable, COP, None).await;
+    let owed = open(&mut ana.work, AccountSubtype::Receivable, COP, None).await;
+    let cash = open(&mut ana.work, AccountSubtype::Cash, COP, None).await;
+    let opening = open(&mut ana.work, AccountSubtype::OpeningBalance, COP, None).await;
+    ana.moved(MARCH, &bank, 9_999, &opening, (None, "x")).await;
+    // 97 of the 100 she earned arrive.
+    let sale = vec![
+        Posting::new(&bank, 97),
+        Posting::new(&expense, 3),
+        Posting::new(&income, -100),
+    ];
+    ana.post(MARCH, TransactionKind::Standard, sale).await;
+    ana.moved(MARCH, &wallet, 100, &dollar_income, (None, "services"))
+        .await;
+    ana.moved(MARCH, &bank, 1_000, &loan, (None, "x")).await;
+    ana.moved(MARCH, &bank, 200, &owed, (None, "x")).await;
+    ana.moved(MARCH, &bank, 30, &expense, (None, "food")).await;
+    ana.moved(MARCH, &bank, 40, &cash, (None, "x")).await;
+    ana.moved(MARCH, &cash, 5_000, &income, (None, "sales"))
+        .await;
+    ana.moved(MARCH, &card, -70, &expense, (None, "food")).await;
+    ana.moved(MARCH, &card, 20, &expense, (None, "food")).await;
+    ana.moved(MARCH, &card, -8, &pending, (None, "x")).await;
+    ana.moved(MARCH, &bank, 500, &card, (None, "x")).await;
+    let left = ana
+        .moved(MARCH, &till, -800, &pending, (None, "x"))
+        .await
+        .sequence;
+    let arrived = ana
+        .moved(MARCH, &bank, 800, &pending, (None, "x"))
+        .await
+        .sequence;
+    let paid = ana
+        .moved(MARCH, &bank, -78, &pending, (None, "x"))
+        .await
+        .sequence;
+    let received = ana
+        .moved(MARCH, &card, 78, &pending, (None, "x"))
+        .await
+        .sequence;
+    let undone = ana.moved(MARCH, &bank, 6, &income, (None, "x")).await;
+    ana.work.reverse(undone.id, END).await.expect("reverse");
+    ana.moved(date!(2026 - 04 - 01), &bank, 7, &income, (None, "x"))
+        .await;
+
+    let banked = |source, amount| (AccountSubtype::BankDeposit, source, amount);
+    let unsettled = ana.reported(received).await;
+    assert!(
+        unsettled
+            .0
+            .contains(&banked(DepositSource::Unclassified, 800))
+    );
+    ana.work
+        .confirm_transfer(left, arrived)
+        .await
+        .expect("confirm");
+    ana.work
+        .confirm_transfer(paid, received)
+        .await
+        .expect("confirm");
+    let deposits = vec![
+        banked(DepositSource::Income, 97),
+        banked(DepositSource::OwnTransfer, 840),
+        banked(DepositSource::Loan, 1_500),
+        banked(DepositSource::Collected, 200),
+        banked(DepositSource::Refund, 30),
+        (AccountSubtype::UsdWallet, DepositSource::Income, 400_000),
+    ];
+    assert_eq!(ana.reported(ALL).await, (deposits, 78));
+    assert_eq!(ana.reported(received).await, unsettled);
+}
+
+#[tokio::test]
+async fn an_exchange_and_an_advance_are_told_apart_once_settled() {
+    let (_container, store) = start().await;
+    let mut ana = Ana::open(&store).await;
+    let (bank, card, wallet, pending) = (
+        ana.bank.clone(),
+        ana.card.clone(),
+        ana.wallet.clone(),
+        ana.unclassified.clone(),
+    );
+    let dollars = open(&mut ana.work, AccountSubtype::Unclassified, USD, None).await;
+    let left = ana
+        .moved(MARCH, &wallet, -100, &dollars, (None, "x"))
+        .await
+        .sequence;
+    let arrived = ana
+        .moved(MARCH, &bank, 380_000, &pending, (None, "x"))
+        .await
+        .sequence;
+    let advanced = ana
+        .moved(MARCH, &card, -500, &pending, (None, "x"))
+        .await
+        .sequence;
+    let received = ana
+        .moved(MARCH, &bank, 500, &pending, (None, "x"))
+        .await
+        .sequence;
+    ana.work
+        .confirm_transfer(left, arrived)
+        .await
+        .expect("confirm");
+    ana.work
+        .confirm_transfer(advanced, received)
+        .await
+        .expect("confirm");
+    let deposits = vec![
+        (
+            AccountSubtype::BankDeposit,
+            DepositSource::OwnTransfer,
+            380_000,
+        ),
+        (AccountSubtype::BankDeposit, DepositSource::Loan, 500),
+    ];
+    assert_eq!(ana.reported(ALL).await, (deposits, 0));
+}
+
+#[tokio::test]
+async fn what_is_settled_or_undone_changes_only_its_part_of_a_deposit() {
+    let (_container, store) = start().await;
+    let mut ana = Ana::open(&store).await;
+    let (bank, till, pending) = (ana.bank.clone(), ana.till.clone(), ana.unclassified.clone());
+    let envelope = open(&mut ana.work, AccountSubtype::PurposeEnvelope, COP, None).await;
+    let unallocated = open(&mut ana.work, AccountSubtype::Unallocated, COP, None).await;
+    let deposit = vec![
+        Posting::new(&bank, 1_200),
+        Posting::new(&ana.income, -1_000),
+        Posting::new(&pending, -200),
+        Posting::new(&envelope, 5_000),
+        Posting::new(&unallocated, -5_000),
+    ];
+    let arrived = ana
+        .post(MARCH, TransactionKind::Standard, deposit)
+        .await
+        .sequence;
+    let left = ana
+        .moved(MARCH, &till, -200, &pending, (None, "x"))
+        .await
+        .sequence;
+    let told = |source, amount| (AccountSubtype::BankDeposit, source, amount);
+    let earned = told(DepositSource::Income, 1_000);
+    let unsettled = (vec![earned, told(DepositSource::Unclassified, 200)], 0);
+    let settled = (vec![earned, told(DepositSource::OwnTransfer, 200)], 0);
+    assert_eq!(ana.reported(ALL).await, unsettled);
+    ana.work
+        .confirm_transfer(left, arrived)
+        .await
+        .expect("confirm");
+    let confirmed = ana.work.last_sequence().await.expect("read");
+    assert_eq!(ana.reported(ALL).await, settled);
+    ana.work
+        .reject_transfer(left, arrived)
+        .await
+        .expect("reject");
+    assert_eq!(ana.reported(ALL).await, unsettled);
+
+    // Neither what is undone nor its undoing is a deposit.
+    let (income, expense) = (ana.income.clone(), ana.expense.clone());
+    let spent = ana.moved(MARCH, &bank, -50, &expense, (None, "food")).await;
+    let earned_twice = ana.moved(MARCH, &bank, 6, &income, (None, "x")).await;
+    let with_both = (vec![told(DepositSource::Income, 1_006), unsettled.0[1]], 0);
+    assert_eq!(ana.reported(ALL).await, with_both);
+    for undone in [spent.id, earned_twice.id] {
+        ana.work.reverse(undone, MARCH).await.expect("reverse");
+    }
+    assert_eq!(ana.reported(ALL).await, unsettled);
+    assert_eq!(
+        ana.reported(earned_twice.sequence).await,
+        with_both,
+        "what was known then"
+    );
+    assert_eq!(
+        ana.reported(confirmed).await,
+        settled,
+        "what was known then"
+    );
+    assert_eq!(ana.reported(arrived - 1).await, (vec![], 0));
+
+    let (wallet, dollars) = (ana.wallet.clone(), ana.dollar_income.clone());
+    ana.moved(END, &wallet, 100, &dollars, (None, "services"))
+        .await;
+    let pending = ana.work.reported(MARCH, END, ALL).await;
+    assert!(matches!(pending, Err(StoreError::RateMissing { day: END })));
+    ana.work.commit().await.expect("commit");
+    let other = UserId::new(Uuid::now_v7());
+    let mut other = store.unit_of_work(other).await.expect("begin");
+    let nothing = other.reported(MARCH, END, ALL).await.expect("reported");
+    assert_eq!(nothing, Reported::default());
 }
