@@ -47,7 +47,7 @@ The live run had no failures, and its build did not yet encode failure details. 
 
 - Good, because there is no engine to run, patch or back up, and the bill starts at USD 2.75 a month.
 - Good, because Temporal Cloud stores payloads and failure details only as ciphertext. The codec key is kept in Sereno's AWS account and never sent to Temporal, so a person with access to the namespace sees every payload, and every failure message and stack trace, as `binary/encrypted`.
-- Good, because the worker shares its language, its crates and its musl build with the rest of the backend and the enclave code.
+- Good, because the worker shares its language, its crates and its musl build with the rest of the backend.
 - Good, because no credential on the server or in the rotation function reaches beyond its namespace: a leaked worker key can run workflows in one namespace, and a leaked rotator key can manage the API keys of that namespace's service accounts. Neither has an account role above the implicit Read role of every namespace-scoped service account, and neither can be reassigned to another namespace.
 - Bad, because workflow traffic crosses the public internet. It is protected by TLS 1.3 and the API key, but not by a private network.
 - Bad, because the API key is a bearer credential that expires. A missed rotation stops the workers.

@@ -7,21 +7,21 @@ date: 2026-11-17
 
 ## Context and Problem Statement
 
-ADRs 0002 to 0010 choose the pieces: a Nitro Enclaves host, RDS for PostgreSQL, Temporal Cloud, S3, KMS, Vercel, Grafana and Sentry, the WhatsApp Cloud API. This decision fixes how they are laid out in AWS at launch: how many servers and zones, what the network exposes, how TLS, DNS and administrative access work, and which environments exist. The launch has few or no paying users, so the topology must keep the non-negotiable protections (per-user encryption, key release bound to the enclave measurement, row-level security, encryption at rest, PITR, TLS everywhere) at the lowest fixed cost, and say exactly when each saving stops being acceptable. The region is us-east-1 (ADR 0001).
+ADRs 0003 to 0010 choose the pieces: a Graviton host, RDS for PostgreSQL, Temporal Cloud, S3, KMS, Vercel, Grafana and Sentry, the WhatsApp Cloud API. This decision fixes how they are laid out in AWS at launch: how many servers and zones, what the network exposes, how TLS, DNS and administrative access work, and which environments exist. The launch has few or no paying users, so the topology must keep the non-negotiable protections (per-user encryption, row-level security, encryption at rest, PITR, TLS everywhere) at the lowest fixed cost, and say exactly when each saving stops being acceptable. The region is us-east-1 (ADR 0001).
 
 ## Considered Options
 
 - Launch topology: one server in one zone, public subnet, no NAT or load balancer
 - Enterprise topology: ECS on Fargate across 3 zones, a NAT gateway per zone, an Application Load Balancer, interface endpoints and Temporal PrivateLink
-- ECS on EC2 instances with the Nitro Enclaves host as a container instance
+- The launch topology on an `m7g.large` with a Nitro Enclave (ADR 0002), the choice until 2026-12-27
 
 ## Decision Outcome
 
-Chosen option: the launch topology, because it keeps every non-negotiable protection and costs USD 141.43 a month with no users, against USD 1,124.20 for the enterprise topology, and its limits are written down with the user counts and dates at which each one is lifted.
+Chosen option: the launch topology, because it keeps every non-negotiable protection and costs USD 88.84 a month with no users, against USD 1,124.20 for the enterprise topology, and its limits are written down with the user counts and dates at which each one is lifted.
 
 Compute and network:
 
-- One availability zone and one `m7g.large` server (the smallest Graviton size with Nitro Enclaves, ADR 0002). The API, the Temporal worker, the OpenTelemetry Collector and the enclave's parent process run on it as `systemd` services.
+- One availability zone and one `t4g.small` server (2 vCPU, 2 GiB, Graviton) in unlimited CPU mode. The API, the Temporal worker and the OpenTelemetry Collector run on it as `systemd` services, each with a memory limit; during a deploy two APIs and two workers overlap within it.
 - The server sits in a public subnet with an Elastic IP. Its security group admits only TCP 443. There is no SSH: administration goes through AWS Systems Manager Session Manager. The instance requires IMDSv2.
 - Caddy terminates TLS on the server with certificates from Let's Encrypt, obtained through the TLS-ALPN-01 challenge, which validates on port 443 and needs no port 80.
 - There is no NAT gateway, no load balancer and no interface endpoint. The server reaches KMS, Secrets Manager, Temporal Cloud, Grafana, Sentry and Meta over their public endpoints with TLS, and S3 through the free gateway endpoint (ADR 0007). RDS sits in private subnets and admits 5432 only from the server's security group (ADR 0003).
@@ -40,19 +40,30 @@ Accounts and environments:
 
 A single zone cannot promise 99.9 % availability. AWS commits to 99.5 % for a single EC2 instance; its 99.99 % region-level commitment needs instances in two or more zones. The internal SLO for the API is 99.5 % until a second zone exists, and no public text promises more.
 
-The smoke tests of ADRs 0002, 0003 and 0005 ran on this shape in the `staging` account: an `m7g.large` in a public subnet with no ingress at all, IMDSv2 required, SSM access, the S3 gateway endpoint as the only VPC endpoint and no NAT. Caddy, port 443, DNS records and GuardDuty were not part of those tests.
+Measured on a staging `t4g.small` on 2026-12-27 (1,840 MiB usable), with two APIs, two workers, the Collector and Caddy running, as during a deploy:
+
+| Measure                                            | Result                                    |
+| -------------------------------------------------- | ----------------------------------------- |
+| Host memory in use, idle / under load              | 277 MiB / 369 MiB                         |
+| Load: 30,000 readiness checks, 300 at a time       | 8 s, all answered 200                     |
+| Peak of each API / each worker / Collector / Caddy | 16 MiB / 9 MiB / 119 MiB / 16 MiB         |
+| SSM agent, peak                                    | 247 MiB, file cache included              |
+| Hourly exchange-rate workflow on the worker        | completed in 1 s against the real sources |
+
+The services do not process documents yet, so these figures do not cover that work.
 
 ### Consequences
 
-- Good, because the fixed bill is about a ninth of the enterprise topology's, and every protection that guards user data is kept.
+- Good, because the fixed bill is about a thirteenth of the enterprise topology's, and every protection that guards user data is kept.
 - Good, because there is one machine to patch and observe, and its exposure is one TCP port behind TLS.
 - Good, because each limit has a trigger with a user count or a date, so the upgrades are planned, not discovered.
 - Bad, because the zone and the server are single points of failure: if either fails, Sereno is down. RDS recovers by PITR with up to 5 minutes of data lost and an hour or more to restore, and recovery in another region takes hours.
-- Bad, because the API, the worker and the enclave share one server, and the enclave's parent has about 1 vCPU and 3 GiB left for everything else (ADR 0002).
+- Bad, because the API and the worker share 2 GiB, and a `t4g.small` earns CPU credits for 20 % of each vCPU: a longer average above that is billed, and heavy document work must be measured before it runs there.
+- Bad, because the server that serves a document can read it: nothing attests what runs there, and no public text may say otherwise.
 - Bad, because all services share the server's instance role, so the isolation boundary for secrets and AWS permissions is the host, not the service (ADR 0006).
 - Bad, because there is no load balancer: no WAF in front of the API, and the server holds its own TLS private key.
 - Bad, because the server's outbound traffic to AWS services and third parties crosses the public internet, protected by TLS but not by a private network.
-- Bad, because the GuardDuty bill is not modelled beyond the foundational USD 6.20 a month: EC2 Runtime Monitoring is published at USD 1.50 per monitored vCPU a month for the first 500 vCPUs, about USD 3.00 for the 2 vCPUs of an `m7g.large`, and S3 protection at USD 0.80 per million S3 data events for the first 500 million a month. The published rate for RDS protection login events was not read. These are estimates from published rates, not modelled, and expected to be small at launch volumes.
+- Bad, because the GuardDuty bill is not modelled beyond the foundational USD 6.20 a month: EC2 Runtime Monitoring is published at USD 1.50 per monitored vCPU a month for the first 500 vCPUs, about USD 3.00 for the 2 vCPUs of the server, and S3 protection at USD 0.80 per million S3 data events for the first 500 million a month. The published rate for RDS protection login events was not read. These are estimates from published rates, not modelled, and expected to be small at launch volumes.
 - Bad, because the Runtime Monitoring agent's connectivity is not confirmed until the first apply: with automated agent management GuardDuty connects new enablements over a link-local address or a GuardDuty-managed `guardduty-data` endpoint, at no extra charge, and the host's security group admits outbound 443 only. The agent's coverage status must read healthy after the first deploy (accessed 2026-11-17, see More Information).
 
 ### Confirmation
@@ -61,30 +72,31 @@ The smoke tests of ADRs 0002, 0003 and 0005 ran on this shape in the `staging` a
 
 ## Cost
 
-Whole infrastructure bill per scenario, USD per month (us-east-1, on-demand list prices; the launch column comes from the cost model run on 2026-12-26, the enterprise column from the one of 2026-11-17). The launch column includes staging on demand, Vercel, Temporal Cloud, Grafana, Sentry and DNS; WhatsApp and AI providers are not included.
+Whole infrastructure bill per scenario, USD per month (us-east-1, on-demand list prices; the launch and enclave columns come from cost model runs on 2026-12-27 and 2026-12-26, the enterprise column from the one of 2026-11-17). The launch column includes staging on demand, Vercel, Temporal Cloud, Grafana, Sentry and DNS; WhatsApp and AI providers are not included.
 
-| Users | Launch topology (chosen) | Enterprise topology | ECS on EC2   |
-| ----- | -----------------------: | ------------------: | ------------ |
-| 0     |                   141.43 |            1,124.20 | not modelled |
-| 1,000 |                   183.65 |            1,182.86 | not modelled |
-| 5,000 |                   494.42 |            1,417.56 | not modelled |
+| Users | Launch topology (chosen) | With an `m7g.large` and an enclave | Enterprise topology |
+| ----- | -----------------------: | ---------------------------------: | ------------------: |
+| 0     |                    88.84 |                             141.43 |            1,124.20 |
+| 1,000 |                   131.06 |                             183.65 |            1,182.86 |
+| 5,000 |                   426.57 |                             494.42 |            1,417.56 |
 
 Upgrades priced by the cost model, added to the launch column:
 
 | Upgrade                                                       | 100 users | 1,000 users | 5,000 users |
 | ------------------------------------------------------------- | --------: | ----------: | ----------: |
-| Second zone (Multi-AZ database, second server, load balancer) |    119.54 |      120.44 |      264.97 |
+| Second zone (Multi-AZ database, second server, load balancer) |     70.64 |       71.53 |      200.81 |
 | Private network (NAT gateway, interface endpoints)            |     80.35 |       80.75 |       82.55 |
-| Staging always on, instead of 40 hours a month                |     87.03 |       87.03 |       87.03 |
+| Staging always on, instead of 40 hours a month                |     40.81 |       40.81 |       40.81 |
 
 ## Upgrade Triggers
 
-- Add a second zone at 600 paying users or before 2027-07-01 (start of the income-tax filing season), whichever comes first. At 600 users it costs USD 119.59 a month, 2 % of revenue at USD 10 per user.
-- Add the private network (NAT, interface endpoints, Temporal PrivateLink, a load balancer with WAF) at about 1,010 paying users, together with the second zone, which brings the load balancer: both together cost USD 201.19 a month at that point.
-- Move the server to `m7g.xlarge` at 4,172 users.
-- Add a second server at 8,343 users.
-- The cost model would afford the private network alone at 410 users (USD 80.48 a month, 2 % of revenue), but private subnets need the load balancer that comes with the second-zone layout, so it is bought with the second zone at about 1,010 users, not alone.
-- Never keep staging always on: it would add USD 87.03 a month for an environment used 40 hours.
+- Add a second zone at 360 paying users or before 2027-07-01 (start of the income-tax filing season), whichever comes first. At 360 users it costs USD 70.66 a month, 2 % of revenue at USD 10 per user.
+- Add the private network (NAT, interface endpoints, Temporal PrivateLink, a load balancer with WAF) at about 760 paying users, together with the second zone, which brings the load balancer: both together cost USD 151.46 a month at that point.
+- Move the server to `t4g.medium` (USD 12.26 a month more) if its memory stays above 75 % for 24 hours.
+- Move the server to `m7g.large` at 1,113 users and to `m7g.xlarge` at 6,201 users, when the modelled load passes its sustained CPU.
+- Add a second server at 12,560 users.
+- The cost model would afford the private network alone at 410 users (USD 80.48 a month, 2 % of revenue), but private subnets need the load balancer that comes with the second-zone layout, so it is bought with the second zone at about 760 users, not alone.
+- Never keep staging always on: it would add USD 40.81 a month for an environment used 40 hours.
 
 ## More Information
 

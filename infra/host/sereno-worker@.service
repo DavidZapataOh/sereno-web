@@ -21,7 +21,7 @@ DynamicUser=yes
 ProtectSystem=strict
 NoNewPrivileges=yes
 # Sized with the API's: two of each fit beside the Collector during a deploy.
-MemoryMax=640M
+MemoryMax=320M
 Restart=always
 RestartSec=10
 CapabilityBoundingSet=

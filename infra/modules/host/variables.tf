@@ -33,7 +33,7 @@ variable "instance_type" {
 variable "root_volume_gb" {
   description = "Size of the encrypted gp3 root volume, in GiB."
   type        = number
-  default     = 40
+  default     = 20
 }
 
 variable "caddy_version" {

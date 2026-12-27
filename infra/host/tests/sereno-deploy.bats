@@ -400,7 +400,7 @@ untouched() {
   # The environment and the sandbox of sereno-api@.service.
   for property in DynamicUser=yes EnvironmentFile=/etc/sereno/env ProtectSystem=strict ProtectHome=yes PrivateTmp=yes \
     PrivateDevices=yes NoNewPrivileges=yes CapabilityBoundingSet= ProtectKernelTunables=yes ProtectControlGroups=yes \
-    "RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX" SystemCallArchitectures=native MemoryMax=512M; do
+    "RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX" SystemCallArchitectures=native MemoryMax=256M; do
     [[ "$line" == *" --property=$property "* ]] || { echo "missing $property in: $line"; false; }
   done
   # The lock stays held while the migrations run.

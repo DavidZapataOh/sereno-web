@@ -16,9 +16,8 @@ EnvironmentFile=-/etc/sereno/drill.env
 DynamicUser=yes
 ProtectSystem=strict
 NoNewPrivileges=yes
-# Two instances run together during a canary, beside two workers and the Collector, within the memory the
-# enclave leaves the host.
-MemoryMax=512M
+# Two instances run together during a canary, beside two workers and the Collector, within the host's 2 GiB.
+MemoryMax=256M
 Restart=always
 CapabilityBoundingSet=
 PrivateDevices=yes

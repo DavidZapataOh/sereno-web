@@ -279,7 +279,7 @@
       "id": 8,
       "type": "timeseries",
       "title": "Host memory used",
-      "description": "Memory in use on the enclave's parent, as a share of the 3,666 MiB it keeps beside the enclave's 4 GiB; about 3 GiB of it is free for the services. Red at 84 %, about 3 GiB in use. The services' MemoryMax adds up to 1.8 GiB with one API and one worker, but to about 3.3 GiB while a deploy runs the old and the new API and worker side by side, beyond what the host has: a deploy must lower MemoryMax per slot or stop the old worker before it starts the new one.",
+      "description": "Memory in use on the host, as a share of its 1,840 MiB. With two APIs and two workers side by side, as during a deploy, and light load it is about 20 %. The services' MemoryMax adds up to about 1.5 GiB then, so one that leaks is stopped by its own limit before the host runs out. Red at 84 %: find the service that grew, or move to a t4g.medium.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"

@@ -49,11 +49,11 @@ Cache per scenario, USD per month, from the cost model of 2026-11-17. The chosen
 | 1,000 |                        0.00 |                              6.14 |                not modelled |
 | 5,000 |                        0.00 |                              6.19 |                not modelled |
 
-A Valkey process on the launch server has no separate bill. It would take memory from the parent instance, which already has about 3 GiB available while the enclave runs (ADR 0002), and it would add a service to patch and secure.
+A Valkey process on the launch server has no separate bill. It would take memory from the services, which share 2 GiB (ADR 0011), and it would add a service to patch and secure.
 
 ## Upgrade Triggers
 
-- Add a shared cache when a second API server is added, which the cost model reaches at 8,343 users.
+- Add a shared cache when a second API server is added, which the cost model reaches at 12,560 users.
 - Add a shared cache when the p99 latency of the rate-limit, cost-guard or session statements in PostgreSQL stays above 5 ms for 7 consecutive days.
 
 ## More Information

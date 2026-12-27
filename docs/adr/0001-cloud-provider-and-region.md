@@ -33,14 +33,14 @@ Each cell has at least 1,260 samples. Packet loss was at most 1.1 % (Bogotá, Mo
 
 Not measured, because RIPE Atlas had no stable probe there: Claro and Tigo in Bogotá, and all three operators in Cali and Barranquilla. These 8 of 12 combinations did not count for or against any region.
 
-| Criterion                          | us-east-1   | sa-east-1                               |
-| ---------------------------------- | ----------- | --------------------------------------- |
-| Worst measured p95 (limit 120 ms)  | 91.2 ms     | 160.7 ms, rejected                      |
-| Services, RDS PostgreSQL 18, Nitro | All offered | All offered                             |
-| Legal basis for personal data      | Yes         | Yes, with a written adequacy assessment |
-| Monthly cost at 1,000 users        | USD 171.33  | USD 241.87                              |
+| Criterion                         | us-east-1   | sa-east-1                               |
+| --------------------------------- | ----------- | --------------------------------------- |
+| Worst measured p95 (limit 120 ms) | 91.2 ms     | 160.7 ms, rejected                      |
+| Services, RDS PostgreSQL 18       | All offered | All offered                             |
+| Legal basis for personal data     | Yes         | Yes, with a written adequacy assessment |
+| Monthly cost at 1,000 users       | USD 131.06  | USD 185.07                              |
 
-Google Cloud, Azure and smaller providers were not measured or priced. AWS was kept because the design depends on KMS releasing a key only to a measured enclave image, which was proven there on the smallest server that supports it (ADR 0002), next to managed PostgreSQL 18 (ADR 0003).
+Google Cloud, Azure and smaller providers were not measured or priced. AWS was first kept because KMS can release a key only to a measured enclave image (ADR 0002, superseded). It stays without the enclave because the per-person keys, the documents, the database and the recovery copies already run on KMS, DynamoDB, S3 and RDS (ADRs 0003, 0006 and 0007).
 
 International transfer (Ley 1581 de 2012), internal legal analysis of 2026-11-17, not reviewed by an outside lawyer:
 
@@ -51,7 +51,7 @@ International transfer (Ley 1581 de 2012), internal legal analysis of 2026-11-17
 ### Consequences
 
 - Good, because the slowest measured network leaves about 29 ms below the limit.
-- Good, because it costs USD 60.40 a month less than São Paulo with no users and USD 248.91 less at 5,000.
+- Good, because it costs USD 43.87 a month less than São Paulo with no users and USD 209.72 less at 5,000.
 - Good, because Vercel's default function region is also Virginia (`iad1`), next to the API; the project does not pin it yet (ADR 0008).
 - Bad, because the evidence covers two cities and 6 probe assignments; Cali and Barranquilla are unknown until real users connect.
 - Bad, because every request leaves the country, so screens must not chain round trips.
@@ -62,13 +62,13 @@ International transfer (Ley 1581 de 2012), internal legal analysis of 2026-11-17
 
 ## Cost
 
-Whole stack, lean profile, on-demand (cost model run on 2026-12-26):
+Whole stack, lean profile, on-demand (cost model run on 2026-12-27):
 
 | Users | us-east-1 (USD per month) | sa-east-1 (USD per month) |
 | ----- | ------------------------: | ------------------------: |
-| 0     |                    141.43 |                    216.46 |
-| 1,000 |                    183.65 |                    268.82 |
-| 5,000 |                    494.42 |                    744.09 |
+| 0     |                     88.84 |                    132.71 |
+| 1,000 |                    131.06 |                    185.07 |
+| 5,000 |                    426.57 |                    636.29 |
 
 ## Upgrade Triggers
 
