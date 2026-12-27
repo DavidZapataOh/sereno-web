@@ -8,7 +8,7 @@ use ledger::{
     Account, AccountId, AccountSubtype, Leg, OtherSide, Posting, Rate, RateValue, Rejected,
     TransactionDraft, TransactionId, TransactionKind, Transfer, doubtful_transfers, find_transfers,
 };
-use sqlx::query;
+use sqlx::{query, query_scalar};
 use time::Date;
 
 use crate::{
@@ -128,13 +128,28 @@ impl UnitOfWork {
 
     /// Records as a transfer the two transactions, in any order, that the
     /// person says are one. One recorded by a rule becomes theirs, and is not
-    /// doubted again.
+    /// doubted again. Between currencies any amounts are taken: they know what
+    /// they were charged.
     ///
     /// # Errors
     /// [`StoreError::NotATransfer`] when one of them is no longer
     /// unclassified or they do not match.
     pub async fn confirm_transfer(&mut self, one: i64, other: i64) -> Result<(), StoreError> {
         self.lock_ledger().await?;
+        let already = query_scalar!(
+            r#"SELECT EXISTS (SELECT FROM classification c
+                              WHERE c.user_id = $1 AND c.about = $2 AND c.other_side = $3 AND c.decided_by = 'person'
+                                AND NOT EXISTS (SELECT FROM ledger_transaction undo
+                                                WHERE undo.user_id = c.user_id AND undo.reverses = c.sequence)) AS "already!""#,
+            self.user.as_uuid(),
+            one,
+            other,
+        )
+        .fetch_one(&mut *self.tx)
+        .await?;
+        if already {
+            return Ok(());
+        }
         self.undo_transfer(one, Some(other)).await?;
         let legs = self.unclassified_legs().await?;
         self.classify_transfer(&legs, one, other, DecidedBy::Person)
@@ -196,7 +211,13 @@ impl UnitOfWork {
         decided_by: DecidedBy,
     ) -> Result<(), StoreError> {
         let (left, arrived) = opposites(legs, one, other)?;
-        let currency = arrived.amount.currency();
+        // Pesos are what is on its way, so that dollars move on their own day.
+        let through = if left.amount.currency() == Currency::USD {
+            arrived
+        } else {
+            left
+        };
+        let currency = through.amount.currency();
         let clearing = self
             .own_account(AccountSubtype::InternalTransferClearing, currency, left.day)
             .await?;
@@ -226,7 +247,6 @@ impl UnitOfWork {
                     postings,
                 }
             } else {
-                // Exchanged the day it left, and on its way in the other one.
                 self.exchange(id, leg, other, &clearing, postings).await?
             };
             let posted = self.post(transaction.balance()?).await?;
@@ -244,31 +264,27 @@ impl UnitOfWork {
         Ok(())
     }
 
-    /// What left, taken out of `unclassified` by `postings`, exchanged for
-    /// what arrived.
+    /// The dollars of `leg`, taken out of `unclassified` by `postings`,
+    /// exchanged for the pesos of `other` that `clearing` holds or awaits.
     async fn exchange(
         &mut self,
         id: TransactionId,
-        left: &Candidate,
-        arrived: &Candidate,
+        leg: &Candidate,
+        other: &Candidate,
         clearing: &Account,
         mut postings: Vec<Posting>,
     ) -> Result<TransactionDraft, StoreError> {
-        let (sold, bought) = (left.amount, arrived.amount);
-        let trading = AccountSubtype::FxTrading;
-        let gives = self.own_account(trading, sold.currency(), left.day).await?;
-        let takes = self
-            .own_account(trading, bought.currency(), left.day)
-            .await?;
-        postings.extend([
-            Posting::new(&gives, -sold.amount_minor()),
-            Posting::new(&takes, -bought.amount_minor()),
-            Posting::new(clearing, bought.amount_minor()),
-        ]);
+        for amount in [leg.amount, other.amount] {
+            let trading = self
+                .own_account(AccountSubtype::FxTrading, amount.currency(), leg.day)
+                .await?;
+            postings.push(Posting::new(&trading, -amount.amount_minor()));
+        }
+        postings.push(Posting::new(clearing, other.amount.amount_minor()));
         Ok(TransactionDraft {
             id,
             kind: TransactionKind::FxConversion,
-            value_date: left.day,
+            value_date: leg.day,
             sealed: None,
             postings,
         })

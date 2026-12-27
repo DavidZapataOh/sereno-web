@@ -128,9 +128,9 @@ What a source tells is posted against `unclassified`. `UnitOfWork::settle_transf
 - Only what is recorded can be weighed: if the true other side has not been read yet, an equal movement may take its place. When the true one is read, the recorded pair is returned to ask about.
 - The original transaction is not touched. `classification` tells what each classifying one is about, and reversing the original undoes the transfer first. A half is never reversed alone.
 - A rejected pair is not told again. If its source is read again and its movements get new numbers, it is asked, never recorded alone.
-- 1,000 new transfers take 7 s to record, with the person locked meanwhile; with nothing new, 50,000 transactions take 0.3 s (2026-12-27, local container, unoptimized build).
+- 1,000 new transfers take 7 s to record, with the person locked meanwhile; with nothing new, 50,000 transactions take 0.4 s (2026-12-27, local container, unoptimized build).
 - A fee goes in its own transaction or against its own category: a movement with two parts in `unclassified` is not paired.
-- Dollars that arrive as pesos, or the other way, are an exchange on the day they left. They are told by the official rate of that day: from a tenth less to 3 % more, a range we chose wide enough for what wallets keep. Without that rate they wait.
+- Dollars that arrive as pesos, or the other way, are an exchange on the day the dollars moved, so settling never changes what `holding` tells. They are told by the official rate of that day: from a tenth less to 3 % more, a range we chose wide enough for what wallets keep. Without that rate they wait. Amounts that are only close prove little, so they are recorded without asking only when each side gives the other.
 
 ### Exchange rates
 
