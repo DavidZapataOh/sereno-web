@@ -62,7 +62,6 @@ variables {
     db       = "arn:aws:kms:us-east-1:111111111111:key/11111111-1111-1111-1111-111111111111"
     objects  = "arn:aws:kms:us-east-1:111111111111:key/22222222-2222-2222-2222-222222222222"
     keystore = "arn:aws:kms:us-east-1:111111111111:key/33333333-3333-3333-3333-333333333333"
-    enclave  = "arn:aws:kms:us-east-1:111111111111:key/44444444-4444-4444-4444-444444444444"
   }
   keystore_table_arn = "arn:aws:dynamodb:us-east-1:111111111111:table/sereno-keystore"
   secret_arns = {
@@ -88,8 +87,8 @@ run "launch_shape" {
   command = plan
 
   assert {
-    condition     = aws_instance.host.instance_type == "m7g.large" && aws_instance.host.enclave_options[0].enabled
-    error_message = "The host is an m7g.large with Nitro Enclaves enabled."
+    condition     = aws_instance.host.instance_type == "t4g.small" && aws_instance.host.credit_specification[0].cpu_credits == "unlimited"
+    error_message = "The host is a t4g.small that may burst past its CPU baseline."
   }
 
   assert {
@@ -98,8 +97,8 @@ run "launch_shape" {
   }
 
   assert {
-    condition     = strcontains(local.user_data, "cpu_count: 1") && strcontains(local.user_data, "memory_mib: 4096")
-    error_message = "cloud-init must reserve the launch enclave shape: 1 vCPU and 4096 MiB."
+    condition     = !strcontains(local.user_data, "enclave")
+    error_message = "cloud-init must leave the whole host to the services: nothing is reserved for an enclave."
   }
 
   assert {
@@ -192,8 +191,8 @@ run "role_least_privilege" {
   }
 
   assert {
-    condition     = !strcontains(aws_iam_role_policy.host.policy, var.kms_key_arns["enclave"]) && !strcontains(aws_iam_role_policy.host.policy, var.kms_key_arns["db"])
-    error_message = "No statement may name the enclave key (only the attested enclave uses it) or the db key."
+    condition     = !strcontains(aws_iam_role_policy.host.policy, var.kms_key_arns["db"])
+    error_message = "No statement may name the db key: only RDS uses it."
   }
 
   assert {
@@ -268,8 +267,8 @@ run "contract_files_and_pinned_caddy" {
   }
 
   assert {
-    condition     = strcontains(local.user_data, "systemctl enable --now nitro-enclaves-allocator.service caddy.service sereno-api@8081.service")
-    error_message = "The allocator, Caddy and the API on 8081 are enabled at boot."
+    condition     = strcontains(local.user_data, "systemctl enable --now caddy.service sereno-api@8081.service")
+    error_message = "Caddy and the API on 8081 are enabled at boot."
   }
 }
 
@@ -649,7 +648,7 @@ run "deploy_tooling" {
   }
 
   assert {
-    condition     = strcontains(local.user_data, "packages:\n  - aws-nitro-enclaves-cli\n  # Unpacks the host bundle; the deploy filters (sereno-canary, sereno-worker-rollout).\n  - jq\n")
+    condition     = strcontains(local.user_data, "packages:\n  # Unpacks the host bundle; the deploy filters (sereno-canary, sereno-worker-rollout).\n  - jq\n")
     error_message = "The host installs jq from the AL2023 repository for the bundle and the deploy filters."
   }
 

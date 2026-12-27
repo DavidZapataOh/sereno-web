@@ -1,5 +1,5 @@
 output "key_arns" {
-  description = "Primary key ARN by purpose: db, objects, keystore and enclave."
+  description = "Primary key ARN by purpose: db, objects and keystore."
   value       = { for purpose, key in aws_kms_key.this : purpose => key.arn }
 }
 
