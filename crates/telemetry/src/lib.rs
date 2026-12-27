@@ -12,7 +12,9 @@ pub mod sentry;
 pub mod temporal;
 mod user_hash;
 
-pub use init::{Environment, TelemetryConfig, TelemetryError, TelemetryGuard, init};
+pub use init::{
+    Environment, METRIC_EXPORT_INTERVAL, TelemetryConfig, TelemetryError, TelemetryGuard, init,
+};
 #[cfg(feature = "testing")]
 pub use init::{TestTelemetry, init_for_test};
 pub use user_hash::UserHasher;

@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT day FROM (SELECT day, lead(day) OVER (ORDER BY day) AS next FROM exchange_rate WHERE base = $1 AND quote = $2 AND day >= $3) AS rate WHERE next IS DISTINCT FROM day + 1 AND EXISTS (SELECT FROM exchange_rate WHERE base = $1 AND quote = $2 AND day = $3) ORDER BY day LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "day",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "exchange_rate",
+            "name": "day"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Date"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "6d60853c5fa808c9a2eaa0bc6831776182befafe32097bf3c6e0a85ee7546094"
+}

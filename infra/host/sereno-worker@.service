@@ -8,6 +8,8 @@
 Description=Sereno worker, slot %i
 After=network-online.target
 Wants=network-online.target
+# It exits when Temporal or a secret cannot be reached at start: never give up on an outage.
+StartLimitIntervalSec=0
 ConditionPathExists=/opt/sereno/worker/%i/worker
 
 [Service]
@@ -21,6 +23,7 @@ NoNewPrivileges=yes
 # Sized with the API's: two of each fit beside the Collector during a deploy.
 MemoryMax=640M
 Restart=always
+RestartSec=10
 CapabilityBoundingSet=
 PrivateDevices=yes
 ProtectKernelTunables=yes

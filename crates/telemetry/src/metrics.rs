@@ -154,6 +154,16 @@ pub fn restore_validation_passed() -> Gauge<u64> {
         .build()
 }
 
+/// When the last official exchange rate Sereno has stops being in force, as a
+/// Unix time.
+#[must_use]
+pub fn official_rate_ends() -> Gauge<f64> {
+    seconds_gauge(
+        "official_rate_ends",
+        "Unix time at which the last official exchange rate saved stops being in force",
+    )
+}
+
 /// The `sereno` meter, which every Sereno instrument belongs to.
 #[must_use]
 pub fn meter() -> Meter {

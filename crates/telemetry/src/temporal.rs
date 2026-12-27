@@ -75,7 +75,7 @@ pub fn extract_context<S: BuildHasher>(headers: &HashMap<String, Payload, S>) ->
 /// activities scheduled after a replay stay in the same trace.
 #[must_use]
 pub fn workflow_context<S: BuildHasher>(
-    name: &'static str,
+    name: &str,
     headers: &HashMap<String, Payload, S>,
     is_replaying: bool,
 ) -> Context {
@@ -104,10 +104,7 @@ pub fn workflow_context<S: BuildHasher>(
 /// Server span `"activity {name}"` for one activity attempt, child of the
 /// trace in its `headers`.
 #[must_use]
-pub fn activity_span<S: BuildHasher>(
-    name: &'static str,
-    headers: &HashMap<String, Payload, S>,
-) -> Span {
+pub fn activity_span<S: BuildHasher>(name: &str, headers: &HashMap<String, Payload, S>) -> Span {
     let span = tracing::info_span!(
         "temporal.activity",
         otel.name = %format_args!("activity {name}"),

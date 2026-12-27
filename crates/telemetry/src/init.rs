@@ -24,7 +24,8 @@ use url::Url;
 
 /// Upper bound of one OTLP export, so a stalled Collector costs a dropped batch, never a stalled app.
 const EXPORT_TIMEOUT: Duration = Duration::from_secs(10);
-const METRIC_EXPORT_INTERVAL: Duration = Duration::from_secs(60);
+/// How often metrics are exported.
+pub const METRIC_EXPORT_INTERVAL: Duration = Duration::from_secs(60);
 const DEFAULT_FILTER: &str = "info,sqlx=warn";
 /// Targets that never reach telemetry, whatever `RUST_LOG` says: the
 /// exporter's own transport must not feed back into it

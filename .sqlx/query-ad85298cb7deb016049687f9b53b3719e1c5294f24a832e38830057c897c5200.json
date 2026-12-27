@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT day::date AS \"day!\" FROM generate_series($2::date, $3::date, '1 day') AS day\n               WHERE NOT EXISTS (SELECT FROM exchange_rate_source s\n                                 WHERE s.base = 'USD' AND s.quote = 'COP' AND s.day = day.day::date AND s.source = $1)\n               ORDER BY day",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "day!",
+        "type_info": "Date",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Date",
+        "Date"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "ad85298cb7deb016049687f9b53b3719e1c5294f24a832e38830057c897c5200"
+}

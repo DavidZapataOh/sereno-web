@@ -13,3 +13,7 @@ infra/smoke/latency/tests/fixtures
 # Results as the host prints them, one JSON document per line.
 scripts/deploy/test/fixtures
 .sqlx
+
+# The sources' answers as they came, and workflow histories as the worker's tests record them.
+services/worker/tests/answers
+services/worker/tests/temporal-histories
