@@ -112,9 +112,11 @@ Measured on 2026-12-27 against a local container without `fsync`: a transaction 
 
 `UnitOfWork::record` puts in the ledger a whole reading of a document, an email, a message or an entry of the person. `source_reading` keeps each reading put in force and `origin` which one posted each transaction, with its page and line.
 
-- A source is known by its id (`ledger::SourceKey`). When it arrives again nothing is written, unless a better extractor read it: a parser over a model, the person over both, or a later version of the same one (`Extractor::replaces`).
+- A source is known by its id (`ledger::SourceKey`). When it arrives again nothing is written, unless a better extractor read it: a parser over a model, the person over both, or a later version of the same one (`Extractor::replaces`). Then `record` answers `None`. A new parser or model for the same sources keeps the name and raises the version.
 - A better reading is compared whole with what the source has in the ledger, by what each fact says: what is the same stays, what is gone is reversed on its own day, and what is new is posted. So give it complete, and only once it adds up to the source's own totals.
-- What the person reversed does not come back. If a better reading corrects it, it is not posted but told in `Recorded::ask`, once: ask the person.
+- What the person reversed does not come back. While something they removed is no longer read, what a better reading finds new in that source is not posted but told in `Recorded::ask`: save the question in the same unit of work, and answer it with `UnitOfWork::accept`.
+- A reading without facts is refused: a format that changed looks like that.
+- 1,000 facts take 1.6 s, with the person locked meanwhile (2026-12-27, local container).
 - The fingerprints are HMACs with a key of each person. Neither the key nor the encoding can ever change, or every source would be posted again. For the same reason, rolling back the migration that made these tables means losing track of what was read.
 - The same payment told by two sources, an email and a statement, is two facts here. Matching them is the job of whatever reads the sources.
 

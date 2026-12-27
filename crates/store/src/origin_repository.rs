@@ -4,7 +4,8 @@
 use std::collections::BTreeSet;
 
 use ledger::{
-    DocumentId, Extractor, KnownFact, Origin, Place, Reading, SourceKey, TransactionId, compare,
+    DocumentId, Extractor, Fact, KnownFact, Origin, Place, Reading, Source, SourceKey,
+    TransactionId, compare,
 };
 use sqlx::query;
 use time::Date;
@@ -15,17 +16,18 @@ use crate::{
     repository::{StoreError, UnitOfWork, decode},
 };
 
-/// What a reading did to the ledger. Empty when it did nothing.
+/// What a reading put in force did to the ledger.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-#[must_use = "`ask` is told only once"]
 pub struct Recorded {
     /// Each fact posted, by its position in the reading.
     pub posted: Vec<(usize, Posted)>,
     /// The transactions reversed, each on its own day, because the reading
     /// does not have them.
     pub reversed: Vec<i64>,
-    /// Facts not posted: they correct one that the person had removed, and
-    /// only the person can tell whether they still count.
+    /// Facts not posted: the person removed something from this source and any
+    /// of these may be it, read right. Only they can tell. Save the question
+    /// in this unit of work, since it is not kept here, and answer it with
+    /// [`UnitOfWork::accept`].
     pub ask: Vec<usize>,
 }
 
@@ -38,34 +40,29 @@ fn place(page: Option<i64>, line: i64) -> Result<Place, StoreError> {
 
 #[allow(clippy::missing_errors_doc)] // The same for all: see `UnitOfWork`.
 impl UnitOfWork {
-    /// Puts `reading` in force unless its source already has one as good
-    /// ([`Extractor::replaces`]). Posts what it has and the ledger does not,
-    /// and reverses what an earlier reading of the source had and it does not.
+    /// Puts `reading` in force: posts what it has and the ledger does not, and
+    /// reverses what an earlier reading of the source had and it does not.
+    /// `None`, and nothing written, when the source already has a reading that
+    /// this one does not replace ([`Extractor::replaces`]).
+    ///
+    /// # Errors
+    /// [`StoreError::NothingRead`] when it has no facts or its source no id.
     pub async fn record(
         &mut self,
         reading: Reading<'_>,
         key: &SourceKey,
-    ) -> Result<Recorded, StoreError> {
+    ) -> Result<Option<Recorded>, StoreError> {
+        if reading.facts.is_empty() || reading.source.is_nameless() {
+            return Err(StoreError::NothingRead);
+        }
         // Two readings of one source at once take turns.
         self.lock_ledger().await?;
         let source = key.source(reading.source);
-        let last = query!(
-            "SELECT number, extractor_kind, extractor, extractor_version FROM source_reading \
-             WHERE user_id = $1 AND source_hmac = $2 ORDER BY number DESC LIMIT 1",
-            self.user.as_uuid(),
-            &source[..],
-        )
-        .fetch_optional(&mut *self.tx)
-        .await?;
-        let mut number = 1;
-        if let Some(last) = last {
-            let extractor =
-                extractor(&last.extractor_kind, last.extractor, last.extractor_version)?;
-            if !reading.extractor.replaces(&extractor) {
-                return Ok(Recorded::default());
-            }
-            number = last.number + 1;
-        }
+        let number = match self.reading_in_force(&source).await? {
+            None => 1,
+            Some((number, extractor)) if reading.extractor.replaces(&extractor) => number + 1,
+            Some(_) => return Ok(None),
+        };
         let document = reading.source.document();
         query!(
             "INSERT INTO source_reading (user_id, source_hmac, number, source, document_id, sealed_id, \
@@ -75,7 +72,7 @@ impl UnitOfWork {
             number,
             reading.source.kind().as_str(),
             document.as_ref().map(DocumentId::as_uuid),
-            reading.sealed_id,
+            reading.source.sealed_id(),
             reading.extractor.kind.as_str(),
             reading.extractor.name,
             i64::from(reading.extractor.version),
@@ -109,11 +106,54 @@ impl UnitOfWork {
                 posted.push((index, transaction));
             }
         }
-        Ok(Recorded {
+        Ok(Some(Recorded {
             posted,
             reversed: changes.reverse,
             ask: changes.ask,
+        }))
+    }
+
+    /// Posts a fact of a source already recorded because the person says it
+    /// counts: one asked about, or one they had removed. If they say it does
+    /// not, accept it and reverse it, so that no later reading asks again.
+    ///
+    /// # Errors
+    /// [`StoreError::NothingRead`] when the source was never recorded.
+    pub async fn accept(
+        &mut self,
+        source: Source<'_>,
+        fact: Fact,
+        key: &SourceKey,
+    ) -> Result<Posted, StoreError> {
+        self.lock_ledger().await?;
+        let source = key.source(source);
+        let (reading, _) = self
+            .reading_in_force(&source)
+            .await?
+            .ok_or(StoreError::NothingRead)?;
+        let posted = self.post(fact.transaction).await?;
+        self.save_origin(posted.sequence, &source, reading, fact.place, &fact.content)
+            .await?;
+        Ok(posted)
+    }
+
+    async fn reading_in_force(
+        &mut self,
+        source: &[u8; 32],
+    ) -> Result<Option<(i64, Extractor)>, StoreError> {
+        query!(
+            "SELECT number, extractor_kind, extractor, extractor_version FROM source_reading \
+             WHERE user_id = $1 AND source_hmac = $2 ORDER BY number DESC LIMIT 1",
+            self.user.as_uuid(),
+            &source[..],
+        )
+        .fetch_optional(&mut *self.tx)
+        .await?
+        .map(|row| {
+            let extractor = extractor(&row.extractor_kind, row.extractor, row.extractor_version)?;
+            Ok((row.number, extractor))
         })
+        .transpose()
     }
 
     /// The facts of a source that stand, or that the person removed, in the

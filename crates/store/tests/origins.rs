@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use common::{Currency::COP, Money, UserId};
 use ledger::{
-    Account, AccountSubtype, Extractor, ExtractorKind, Origin, Place, Posting, Reading, Source,
-    SourceKey, SourceKind, TransactionDraft, TransactionId, TransactionKind,
+    Account, AccountSubtype, DocumentId, Extractor, ExtractorKind, Origin, Place, Posting, Reading,
+    Source, SourceKey, SourceKind, TransactionDraft, TransactionId, TransactionKind,
 };
 use proptest::{
     prelude::*,
@@ -22,7 +22,10 @@ use uuid::Uuid;
 
 const FIRST: Date = date!(2026 - 01 - 02);
 const END: Date = date!(2026 - 12 - 31);
-const MAIL: Source<'static> = Source::Email("18f0a");
+const MAIL: Source<'static> = Source::Email {
+    id: "18f0a",
+    sealed: &[1],
+};
 
 struct Person {
     store: Store,
@@ -97,17 +100,21 @@ impl Person {
             };
             day = day.next_day().expect("a day");
             let place = Place { page: None, line };
-            key.fact(place, transaction.balance().expect("balances"), "café")
+            key.fact(
+                place,
+                transaction.balance().expect("balances"),
+                &[self.bank.id],
+                "café",
+            )
         });
         Reading {
             source,
-            sealed_id: Some(vec![1]),
             extractor,
             facts: facts.collect(),
         }
     }
 
-    async fn read(&self, extractor: Extractor, amounts: &[i64]) -> Recorded {
+    async fn read(&self, extractor: Extractor, amounts: &[i64]) -> Option<Recorded> {
         let mut work = self.work().await;
         let reading = self.reading(MAIL, extractor, amounts);
         let recorded = work
@@ -156,27 +163,30 @@ async fn reading_a_source_again_writes_nothing() {
     let (_container, _admin, store) = start().await;
     let ana = Person::create(&store).await;
     assert_eq!(
-        posted(&ana.read(parser(1), &[500, 500]).await),
+        posted(&ana.read(parser(1), &[500, 500]).await.expect("in force")),
         [(0, 1), (1, 2)]
     );
-    for version in [1, 2] {
-        assert_eq!(
-            ana.read(parser(version), &[500, 500]).await,
-            Recorded::default()
-        );
+    for (version, expected) in [(1, None), (2, Some(Recorded::default()))] {
+        assert_eq!(ana.read(parser(version), &[500, 500]).await, expected);
     }
     assert_eq!(ana.ledger(END, i64::MAX).await, (2, 1_000));
 
     let beto = Person::create(&store).await;
-    assert_eq!(posted(&beto.read(parser(1), &[500]).await), [(0, 1)]);
+    assert_eq!(
+        posted(&beto.read(parser(1), &[500]).await.expect("in force")),
+        [(0, 1)]
+    );
 }
 
 #[tokio::test]
 async fn a_better_reading_changes_only_what_it_corrects() {
     let (_container, _admin, store) = start().await;
     let ana = Person::create(&store).await;
-    let _ = ana.read(parser(1), &[100, 7, 300]).await;
-    let better = ana.read(parser(2), &[100, 70, 300]).await;
+    ana.read(parser(1), &[100, 7, 300]).await;
+    let better = ana
+        .read(parser(2), &[100, 70, 300])
+        .await
+        .expect("in force");
     assert_eq!(
         (posted(&better), &better.reversed),
         (vec![(1, 5)], &vec![2])
@@ -205,7 +215,10 @@ async fn a_better_reading_changes_only_what_it_corrects() {
     assert_eq!(origin(5).await, Some(expected(2, 2)));
 
     // What it corrected before does not stand in the way of saying it again.
-    assert_eq!(posted(&ana.read(parser(3), &[100, 7, 300]).await), [(1, 7)]);
+    assert_eq!(
+        posted(&ana.read(parser(3), &[100, 7, 300]).await.expect("in force")),
+        [(1, 7)]
+    );
     assert_eq!(ana.ledger(END, i64::MAX).await.1, 407);
 }
 
@@ -213,9 +226,9 @@ async fn a_better_reading_changes_only_what_it_corrects() {
 async fn a_worse_reading_never_undoes_a_better_one() {
     let (_container, _admin, store) = start().await;
     let ana = Person::create(&store).await;
-    let _ = ana.read(model(1), &[900]).await;
-    let _ = ana.read(parser(1), &[500]).await;
-    let _ = ana.read(parser(3), &[500]).await;
+    ana.read(model(1), &[900]).await;
+    ana.read(parser(1), &[500]).await;
+    ana.read(parser(3), &[500]).await;
     let mut other = parser(9);
     other.name = "daviplata".to_owned();
     for (extractor, amount) in [
@@ -225,31 +238,128 @@ async fn a_worse_reading_never_undoes_a_better_one() {
         (parser(3), 800),
         (other, 800),
     ] {
-        assert_eq!(ana.read(extractor, &[amount]).await, Recorded::default());
+        assert_eq!(ana.read(extractor, &[amount]).await, None);
     }
     assert_eq!(ana.ledger(END, i64::MAX).await, (3, 500));
 }
 
 #[tokio::test]
-async fn what_the_person_reversed_does_not_come_back() {
+async fn what_the_person_reversed_does_not_come_back_unless_they_say_so() {
     let (_container, _admin, store) = start().await;
     let ana = Person::create(&store).await;
-    let first = ana.read(parser(1), &[500, 600]).await;
+    let key = SourceKey::new(&[7; 32]);
+    let first = ana.read(parser(1), &[500, 600]).await.expect("in force");
     let mut work = ana.work().await;
     work.reverse(first.posted[0].1.id, END)
         .await
         .expect("reverse");
     work.commit().await.expect("commit");
-    assert_eq!(ana.read(parser(2), &[500, 600]).await, Recorded::default());
-    let corrected = ana.read(parser(3), &[700, 600]).await;
     assert_eq!(
-        corrected,
-        Recorded {
-            ask: vec![0],
-            ..Recorded::default()
-        }
+        ana.read(parser(2), &[500, 600]).await,
+        Some(Recorded::default())
     );
+    let asked = Some(Recorded {
+        ask: vec![0],
+        ..Recorded::default()
+    });
+    assert_eq!(ana.read(parser(3), &[700, 600]).await, asked);
     assert_eq!(ana.ledger(END, i64::MAX).await, (3, 600));
+
+    // They say it counts, and no later reading asks or posts it again.
+    let mut work = ana.work().await;
+    let fact = ana.reading(MAIL, parser(3), &[700]).facts.remove(0);
+    let accepted = work.accept(MAIL, fact, &key).await.expect("accept");
+    let origin = work
+        .origin(accepted.sequence)
+        .await
+        .expect("read")
+        .expect("it has one");
+    assert_eq!(origin.extractor, parser(3));
+    work.commit().await.expect("commit");
+    assert_eq!(
+        ana.read(parser(4), &[700, 600]).await,
+        Some(Recorded::default())
+    );
+    assert_eq!(ana.ledger(END, i64::MAX).await, (4, 1_300));
+
+    // They say it does not after all.
+    let mut work = ana.work().await;
+    work.reverse(accepted.id, END).await.expect("reverse");
+    work.commit().await.expect("commit");
+    assert_eq!(
+        ana.read(parser(5), &[700, 600]).await,
+        Some(Recorded::default())
+    );
+    assert_eq!(ana.ledger(END, i64::MAX).await, (5, 600));
+}
+
+#[tokio::test]
+async fn every_kind_of_source_is_recorded_and_found_again() {
+    let (_container, admin, store) = start().await;
+    let ana = Person::create(&store).await;
+    let key = SourceKey::new(&[7; 32]);
+    let document = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO document (user_id, id, kind, object_key, content_hmac, byte_size) \
+         VALUES ($1, $2, 'bank_statement', 'documents/1', sha256('statement'), 1)",
+    )
+    .bind(ana.user.as_uuid())
+    .bind(document)
+    .execute(&admin)
+    .await
+    .expect("a document");
+    let document = DocumentId::from_uuid(document);
+    let sources = [
+        Source::Document(document),
+        MAIL,
+        Source::WhatsApp {
+            id: "wamid.1",
+            sealed: &[2],
+        },
+        Source::Manual(Uuid::now_v7()),
+    ];
+    let mut work = ana.work().await;
+    for source in sources {
+        let recorded = work
+            .record(ana.reading(source, parser(1), &[500]), &key)
+            .await;
+        let [(0, posted)] = recorded.expect("record").expect("in force").posted[..] else {
+            panic!("one fact");
+        };
+        let origin = work
+            .origin(posted.sequence)
+            .await
+            .expect("read")
+            .expect("it has one");
+        assert_eq!(origin.source, source.kind());
+        assert_eq!(origin.document, source.document());
+        assert_eq!(origin.sealed_id.as_deref(), source.sealed_id());
+        let again = work
+            .record(ana.reading(source, parser(1), &[500]), &key)
+            .await;
+        assert_eq!(again.expect("record"), None);
+    }
+}
+
+#[tokio::test]
+async fn nothing_read_or_a_source_without_an_id_is_refused() {
+    let (_container, _admin, store) = start().await;
+    let ana = Person::create(&store).await;
+    let key = SourceKey::new(&[7; 32]);
+    let nameless = Source::WhatsApp {
+        id: "",
+        sealed: &[2],
+    };
+    for reading in [
+        ana.reading(MAIL, parser(1), &[]),
+        ana.reading(nameless, parser(1), &[500]),
+    ] {
+        let refused = ana.work().await.record(reading, &key).await;
+        assert!(matches!(refused, Err(StoreError::NothingRead)));
+    }
+    let fact = ana.reading(MAIL, parser(1), &[500]).facts.remove(0);
+    let unknown = ana.work().await.accept(MAIL, fact, &key).await;
+    assert!(matches!(unknown, Err(StoreError::NothingRead)));
 }
 
 #[tokio::test]
@@ -258,7 +368,7 @@ async fn a_second_reading_waits_for_the_first_to_end() {
     let ana = Person::create(&store).await;
     let mut first = ana.work().await;
     let reading = ana.reading(MAIL, parser(1), &[500]);
-    let _ = first
+    first
         .record(reading, &SourceKey::new(&[7; 32]))
         .await
         .expect("record");
@@ -267,27 +377,15 @@ async fn a_second_reading_waits_for_the_first_to_end() {
         first.commit().await.expect("commit");
     };
     let second = ana.read(parser(1), &[500]);
-    assert_eq!(tokio::join!(second, commit).0, Recorded::default());
+    assert_eq!(tokio::join!(second, commit).0, None);
     assert_eq!(ana.ledger(END, i64::MAX).await, (1, 500));
 }
 
 #[tokio::test]
-async fn the_database_keeps_origins_whole_and_unchanged() {
+async fn the_database_keeps_origins_unchanged() {
     let (_container, admin, store) = start().await;
     let ana = Person::create(&store).await;
-    let mut nameless = ana.reading(MAIL, parser(1), &[500]);
-    nameless.sealed_id = None;
-    let refused = ana
-        .work()
-        .await
-        .record(nameless, &SourceKey::new(&[7; 32]))
-        .await;
-    assert!(
-        matches!(refused, Err(StoreError::Rejected { .. })),
-        "an email that cannot be found"
-    );
-
-    let _ = ana.read(parser(1), &[500]).await;
+    ana.read(parser(1), &[500]).await;
     for table in ["origin", "source_reading"] {
         for change in [
             format!("UPDATE {table} SET source_hmac = source_hmac"),
@@ -314,14 +412,14 @@ fn the_order_of_arrival_does_not_matter() {
     let _entered = runtime.enter(); // The container is removed on drop.
     let (_container, _admin, store) = runtime.block_on(start());
     let extractors = [model(1), model(2), parser(1), parser(2), parser(3)];
-    let amounts = prop::collection::vec(prop::collection::vec(1..4_i64, 0..5), extractors.len());
+    let amounts = prop::collection::vec(prop::collection::vec(1..4_i64, 1..5), extractors.len());
     let order = prop::collection::vec(0..extractors.len(), 1..12);
     TestRunner::new(Config::with_cases(64))
         .run(&(amounts, order), |(amounts, order)| {
             let total = runtime.block_on(async {
                 let ana = Person::create(&store).await;
                 for &index in &order {
-                    let _ = ana.read(extractors[index].clone(), &amounts[index]).await;
+                    ana.read(extractors[index].clone(), &amounts[index]).await;
                 }
                 ana.ledger(END, i64::MAX).await.1
             });
