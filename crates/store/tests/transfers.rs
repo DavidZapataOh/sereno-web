@@ -77,7 +77,7 @@ impl Books {
     async fn open(store: &Store, currency: Currency) -> Self {
         let user = UserId::new(Uuid::now_v7());
         let mut work = store.unit_of_work(user).await.expect("begin");
-        work.create_person(b"sealed").await.expect("person");
+        work.create_person(&[1; 33]).await.expect("person");
         let bank = open(&mut work, AccountSubtype::BankDeposit, currency).await;
         let nequi = open(&mut work, AccountSubtype::BankDeposit, currency).await;
         let card = open(&mut work, AccountSubtype::CreditCard, currency).await;

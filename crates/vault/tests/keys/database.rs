@@ -100,7 +100,7 @@ async fn a_copy_of_the_database_shows_no_text() {
         texts[999]
     );
 
-    let again = work.sealed_key().await.expect("their key");
+    let again = work.sealed_key().await.expect("read").expect("their key");
     let again = world
         .vault()
         .await
@@ -121,6 +121,8 @@ async fn no_fingerprint_key_is_like_another() {
     let mut keys = Vec::new();
     for user in [ana, beto] {
         world.admin().create(user).await.expect("a key");
+    }
+    for user in [ana, ana, beto] {
         let sealed = vault.make_fingerprint_key(user).await.expect("their key");
         keys.push(
             vault
@@ -131,6 +133,5 @@ async fn no_fingerprint_key_is_like_another() {
         let other = if user == ana { beto } else { ana };
         assert!(vault.open_fingerprint_key(other, &sealed).await.is_err());
     }
-    assert_ne!(keys[0], keys[1]);
-    assert_ne!(*keys[0], [0; 32]);
+    assert!(keys[0] != keys[1] && keys[0] != keys[2] && keys[1] != keys[2]);
 }

@@ -168,7 +168,7 @@ Names, account and document numbers, descriptions and message ids go in a row's 
 - One message per row, not per field: each carries some 280 bytes of its own.
 - Destroying a person's key leaves everything it sealed unreadable, backups of the database included. A running process stops using it after `kept_for`. The key table's own backups keep it for 35 days, so restoring one means destroying again the keys destroyed since.
 - Somebody whose key was destroyed never gets another under the same id.
-- The `*_hmac` columns of a person are made with a secret of their own, kept sealed in `person_key`. `Vault::make_fingerprint_key` makes it before `UnitOfWork::create_person` saves both, and nothing can change it afterwards. `Vault::open_fingerprint_key` gives what `ledger::SourceKey` needs.
+- The `*_hmac` columns of a person's rows are made with a secret of their own, kept sealed in `person_key`. `Vault::make_fingerprint_key` makes it before `UnitOfWork::create_person` saves both, and nothing can change it afterwards. `Vault::open_fingerprint_key` gives what `ledger::SourceKey` needs. The exception is `person.document_number_hmac`: one document may not have two people, so it needs a key common to all, and stays empty until there is one.
 - `Vault` only reads keys. `KeyAdmin` makes, renews and destroys them, with permissions the server's role does not have; its documentation lists them.
 - `VaultError::Unavailable` may work later; `Rejected` never will.
 

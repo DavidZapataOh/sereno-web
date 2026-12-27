@@ -45,7 +45,7 @@ async fn open(work: &mut UnitOfWork, subtype: AccountSubtype, currency: Currency
 async fn books(store: &Store) -> Books {
     let user = UserId::new(Uuid::now_v7());
     let mut work = store.unit_of_work(user).await.expect("begin");
-    work.create_person(b"sealed").await.expect("person");
+    work.create_person(&[1; 33]).await.expect("person");
     let books = Books {
         user,
         bank: open(&mut work, AccountSubtype::BankDeposit, Currency::COP).await,

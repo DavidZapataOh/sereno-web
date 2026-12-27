@@ -146,13 +146,15 @@ impl UnitOfWork {
         Ok(())
     }
 
-    /// The key of the person's fingerprints, as it was sealed.
-    pub async fn sealed_key(&mut self) -> Result<Vec<u8>, StoreError> {
+    /// The key of the person's fingerprints, as it was sealed. `None` is
+    /// somebody who does not exist.
+    pub async fn sealed_key(&mut self) -> Result<Option<Vec<u8>>, StoreError> {
         let row = query!(
             "SELECT sealed FROM person_key WHERE user_id = $1",
             self.user.as_uuid()
         );
-        Ok(row.fetch_one(&mut *self.tx).await?.sealed)
+        let row = row.fetch_optional(&mut *self.tx).await?;
+        Ok(row.map(|row| row.sealed))
     }
 
     pub async fn create_business(&mut self, new: NewBusiness) -> Result<Business, StoreError> {

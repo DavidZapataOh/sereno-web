@@ -1,8 +1,9 @@
--- The key behind a person's *_hmac columns, encrypted with their own. It never changes: with another one, every source
+-- The key behind the *_hmac columns of a person's rows, encrypted with their own. It never changes: with another one, every source
 -- would look new and be posted again.
 CREATE TABLE person_key (
   user_id uuid PRIMARY KEY REFERENCES person ON DELETE CASCADE,
-  sealed bytea NOT NULL,
+  -- The key alone is 32 bytes: that long or less, it is not encrypted.
+  sealed bytea NOT NULL CHECK (octet_length(sealed) > 32),
   created_at timestamptz NOT NULL DEFAULT now()
 );
 ALTER TABLE person_key ENABLE ROW LEVEL SECURITY;

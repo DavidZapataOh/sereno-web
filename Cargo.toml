@@ -25,7 +25,7 @@ ciborium = "=0.2.2"
 criterion = { version = "=0.8.2", default-features = false, features = ["async_tokio", "cargo_bench_support"] }
 fastrand = "=2.5.0"
 futures = { version = "=0.3.34", default-features = false }
-hmac = "=0.13.0"
+hmac = { version = "=0.13.0", features = ["zeroize"] }
 http-body-util = "=0.1.5"
 jiff = { version = "=0.2.39", default-features = false, features = ["std", "tzdb-bundle-always"] }
 lambda_runtime = "=1.5.0"

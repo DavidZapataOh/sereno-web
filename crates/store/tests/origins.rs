@@ -60,7 +60,7 @@ impl Person {
     async fn create(store: &Store) -> Self {
         let user = UserId::new(Uuid::now_v7());
         let mut work = store.unit_of_work(user).await.expect("begin");
-        work.create_person(b"sealed").await.expect("person");
+        work.create_person(&[1; 33]).await.expect("person");
         let bank = open(&mut work, AccountSubtype::BankDeposit).await;
         let unclassified = open(&mut work, AccountSubtype::Unclassified).await;
         work.commit().await.expect("commit");

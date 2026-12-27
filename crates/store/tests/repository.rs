@@ -29,7 +29,7 @@ async fn what_is_saved_is_what_is_read() {
     let user = UserId::new(Uuid::now_v7());
 
     let mut work = store.unit_of_work(user).await.expect("begin");
-    work.create_person(b"sealed").await.expect("person");
+    work.create_person(&[1; 33]).await.expect("person");
     let business = work
         .create_business(NewBusiness {
             kind: BusinessKind::OpsContracting,
@@ -79,7 +79,7 @@ async fn an_amendment_is_a_new_term_and_the_same_day_corrects_one() {
         .unit_of_work(UserId::new(Uuid::now_v7()))
         .await
         .expect("begin");
-    work.create_person(b"sealed").await.expect("person");
+    work.create_person(&[1; 33]).await.expect("person");
     let business = work
         .create_business(NewBusiness {
             kind: BusinessKind::OpsContracting,
