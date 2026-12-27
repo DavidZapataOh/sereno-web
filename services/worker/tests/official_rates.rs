@@ -10,7 +10,9 @@ use store::{
     testing::{Container, database, pool_as},
 };
 use time::{Date, OffsetDateTime, macros::date};
-use worker::official_rates::{DATOS_ABIERTOS, LoadError, SUPERFINANCIERA, Sources, load};
+use worker::official_rates::{
+    DATOS_ABIERTOS, FIRST_DAY, LoadError, SUPERFINANCIERA, Sources, load,
+};
 
 use fake_sources::{Periods, Shared, serve};
 
@@ -54,7 +56,10 @@ impl Test {
 
     async fn load(&self, today: Date) -> Result<Option<Date>, LoadError> {
         load(&self.store, &self.sources, today).await?;
-        Ok(self.store.official_rates_complete_until(USD, COP).await?)
+        Ok(self
+            .store
+            .official_rates_complete_until(USD, COP, FIRST_DAY)
+            .await?)
     }
 
     /// The rate of `day` and how many sources gave it.
@@ -211,13 +216,88 @@ async fn a_disagreement_holds_back_only_its_day_and_time_does_not_settle_it() {
         let tomorrow = today.next_day().expect("a day");
         assert_eq!(test.saved(tomorrow).await, Some(rate("3460", 2)));
         // The alert reads this one: the hole keeps it firing.
-        let complete = test.store.official_rates_complete_until(USD, COP).await;
+        let complete = test
+            .store
+            .official_rates_complete_until(USD, COP, FIRST_DAY)
+            .await;
         assert_eq!(complete.expect("read"), Some(WEDNESDAY));
     }
     test.publish(Some(certified.clone()), Some(certified));
     let complete = test.load(date!(2027 - 01 - 15)).await.expect("corrected");
     assert_eq!(complete, Some(date!(2027 - 01 - 16)));
     assert_eq!(test.saved(THURSDAY).await, Some(rate("3465", 2)));
+}
+
+#[tokio::test]
+async fn a_disputed_day_needs_both_sources_however_long_after() {
+    let test = Test::start().await;
+    test.publish(Some(history()), Some(history()));
+    test.load(WEDNESDAY).await.expect("load");
+    let january = date!(2027 - 01 - 15);
+    let (mut listed, mut certified) = (then(THURSDAY, "3450.9"), then(THURSDAY, "3465"));
+    for periods in [&mut listed, &mut certified] {
+        periods.push((FRIDAY, date!(2027 - 01 - 20), "3460"));
+    }
+    test.publish(Some(listed.clone()), Some(certified.clone()));
+    test.load(THURSDAY).await.expect_err("they disagree");
+    for (listed, certified) in [(Some(listed), None), (None, Some(certified))] {
+        test.publish(listed, certified);
+        let error = test.load(january).await.expect_err("one is down");
+        assert!(matches!(error, LoadError::Source(_)), "{error}");
+        assert_eq!(test.saved(THURSDAY).await, None);
+    }
+}
+
+/// The first load, with a jump and then many days, some of it while the
+/// Superfinanciera is down.
+#[tokio::test]
+async fn a_first_load_that_failed_halfway_ends_on_the_next_run() {
+    let test = Test::start().await;
+    let mut history = vec![
+        (FIRST_DAY, date!(2020 - 03 - 09), "3584.58"),
+        (date!(2020 - 03 - 10), date!(2026 - 10 - 31), "3803.6"),
+    ];
+    let mut day = date!(2026 - 11 - 01);
+    while day <= WEDNESDAY {
+        history.push((day, day, "3750"));
+        day = day.next_day().expect("a day");
+    }
+    test.publish(Some(history.clone()), None);
+    let error = test.load(WEDNESDAY).await.expect_err("one is down");
+    assert!(matches!(error, LoadError::Source(_)), "{error}");
+    assert_eq!(test.saved(date!(2020 - 03 - 10)).await, None);
+
+    test.publish(Some(history.clone()), Some(history));
+    let asked = || test.world.lock().expect("not poisoned").asked;
+    let before = asked();
+    assert_eq!(test.load(WEDNESDAY).await.expect("load"), Some(WEDNESDAY));
+    // The list, the jump, the last week and tomorrow.
+    assert_eq!(asked() - before, 10);
+}
+
+/// One answer that is always wrong, for a day that needs it.
+#[tokio::test]
+async fn a_wrong_answer_for_a_day_does_not_stop_the_questions_about_others() {
+    let test = Test::start().await;
+    test.publish(Some(history()), Some(history()));
+    test.load(WEDNESDAY).await.expect("load");
+    let mut periods = then(THURSDAY, "3650");
+    periods.push((FRIDAY, FRIDAY, "3660"));
+    test.publish(Some(periods.clone()), Some(periods));
+    test.world.lock().expect("not poisoned").wrong_on = Some(THURSDAY);
+    let error = test.load(THURSDAY).await.expect_err("one is wrong");
+    assert!(matches!(error, LoadError::Source(_)), "{error}");
+    assert_eq!(test.saved(THURSDAY).await, None);
+    assert_eq!(test.saved(FRIDAY).await, Some(rate("3660", 2)));
+}
+
+#[tokio::test]
+async fn a_history_without_its_beginning_is_not_complete() {
+    let test = Test::start().await;
+    let recent = history().split_off(1);
+    test.publish(Some(recent.clone()), Some(recent));
+    assert_eq!(test.load(WEDNESDAY).await.expect("load"), None);
+    assert_eq!(test.saved(WEDNESDAY).await, Some(rate("3472.7", 2)));
 }
 
 #[tokio::test]
@@ -268,7 +348,7 @@ async fn the_real_sources_answer_as_expected() {
     let today = OffsetDateTime::now_utc().date();
     load(&store, &sources, today).await.expect("load");
     let last = store
-        .official_rates_complete_until(USD, COP)
+        .official_rates_complete_until(USD, COP, FIRST_DAY)
         .await
         .expect("read")
         .expect("rates");

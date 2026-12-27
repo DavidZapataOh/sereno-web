@@ -230,6 +230,13 @@ run "staging_check_waits_for_sessions" {
   }
 
   assert {
+    condition = one([
+      for r in grafana_rule_group.this["slo-extra"].rule : jsondecode(r.data[0].model).expr if r.name == "official-rate-missing"
+    ]) == "max(official_rate_ends_seconds{deployment_environment_name=\"staging\"}) - time()"
+    error_message = "Between sessions the worker is down, and its silence is not a missing rate."
+  }
+
+  assert {
     condition = alltrue(concat(
       [for s in grafana_slo.this : strcontains(s.query[0].freeform[0].query, "deployment_environment_name=\"staging\"") && !strcontains(s.query[0].freeform[0].query, "prod")],
       [for r in grafana_rule_group.this["slo-extra"].rule : strcontains(r.data[0].model, "staging") && !strcontains(r.data[0].model, "prod")],

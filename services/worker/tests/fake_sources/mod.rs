@@ -25,6 +25,8 @@ pub struct World {
     pub listed: Option<Periods>,
     pub certified: Option<Periods>,
     pub asked: usize,
+    /// The day the Superfinanciera answers without success.
+    pub wrong_on: Option<Date>,
 }
 
 pub type Shared = Arc<Mutex<World>>;
@@ -65,6 +67,9 @@ async fn superfinanciera(State(world): State<Shared>, body: String) -> Response 
         .and_then(|(_, rest)| rest.split_once('<'))
         .expect("the documented request")
         .0;
+    if world.wrong_on.is_some_and(|wrong| wrong.to_string() == day) {
+        return "<return><success>false</success></return>".into_response();
+    }
     // As the real one, it falls back to the nearest earlier rate.
     let (from, until, value) = periods
         .iter()

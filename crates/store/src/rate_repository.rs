@@ -67,19 +67,23 @@ impl Store {
         .collect()
     }
 
-    /// The day before the first one missing after the oldest rate. `None`
-    /// when there is no rate.
+    /// The last day up to which none is missing since `first`. `None` when
+    /// `first` is.
     pub async fn official_rates_complete_until(
         &self,
         base: Currency,
         quote: Currency,
+        first: Date,
     ) -> Result<Option<Date>, StoreError> {
         Ok(query_scalar!(
             "SELECT day FROM (SELECT day, lead(day) OVER (ORDER BY day) AS next FROM exchange_rate \
-                              WHERE base = $1 AND quote = $2) AS rate \
-             WHERE next IS DISTINCT FROM day + 1 ORDER BY day LIMIT 1",
+                              WHERE base = $1 AND quote = $2 AND day >= $3) AS rate \
+             WHERE next IS DISTINCT FROM day + 1 \
+             AND EXISTS (SELECT FROM exchange_rate WHERE base = $1 AND quote = $2 AND day = $3) \
+             ORDER BY day LIMIT 1",
             base.to_string(),
             quote.to_string(),
+            first,
         )
         .fetch_optional(&self.pool)
         .await?)
@@ -101,6 +105,42 @@ impl Store {
             source.as_str(),
             from,
             until,
+        )
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    /// Notes that the sources did not say the same for `day`.
+    pub async fn dispute_official_rate(
+        &self,
+        base: Currency,
+        quote: Currency,
+        day: Date,
+    ) -> Result<(), StoreError> {
+        query!(
+            "INSERT INTO disputed_rate (base, quote, day) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
+            base.to_string(),
+            quote.to_string(),
+            day,
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// The disputed days that both sources have not agreed on yet, in order.
+    pub async fn disputed_rate_days(
+        &self,
+        base: Currency,
+        quote: Currency,
+    ) -> Result<Vec<Date>, StoreError> {
+        Ok(query_scalar!(
+            "SELECT day FROM disputed_rate d WHERE base = $1 AND quote = $2 \
+             AND (SELECT count(*) FROM exchange_rate_source s \
+                  WHERE s.base = d.base AND s.quote = d.quote AND s.day = d.day) < 2 \
+             ORDER BY day",
+            base.to_string(),
+            quote.to_string(),
         )
         .fetch_all(&self.pool)
         .await?)

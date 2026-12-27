@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT day FROM (SELECT day, lead(day) OVER (ORDER BY day) AS next FROM exchange_rate WHERE base = $1 AND quote = $2) AS rate WHERE next IS DISTINCT FROM day + 1 ORDER BY day LIMIT 1",
+  "query": "SELECT day FROM disputed_rate d WHERE base = $1 AND quote = $2 AND (SELECT count(*) FROM exchange_rate_source s WHERE s.base = d.base AND s.quote = d.quote AND s.day = d.day) < 2 ORDER BY day",
   "describe": {
     "columns": [
       {
@@ -9,7 +9,7 @@
         "type_info": "Date",
         "origin": {
           "Table": {
-            "table": "exchange_rate",
+            "table": "disputed_rate",
             "name": "day"
           }
         }
@@ -25,5 +25,5 @@
       false
     ]
   },
-  "hash": "8a98802dc26b310939ccbfe191ee8163cfb0f686d719adc057c9befe9a566e11"
+  "hash": "dd32b6be24b445b064bf75f4e8cf08e76c1b657fd48db88c73613c1713f06376"
 }

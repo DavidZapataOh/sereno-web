@@ -23,7 +23,7 @@ use temporalio_sdk::{Runtime, Worker, runtime::RuntimeOptions};
 use time::{Date, OffsetDateTime, macros::date};
 use tokio::time::{sleep, timeout};
 use worker::{
-    official_rates::{OfficialRatesActivities, SCHEDULE_ID, ensure_schedule},
+    official_rates::{FIRST_DAY, OfficialRatesActivities, SCHEDULE_ID, ensure_schedule},
     temporal::worker_options,
 };
 
@@ -64,7 +64,7 @@ async fn scheduled_run(listed: Periods, certified: Periods) -> (Option<Date>, Ve
     let (ran, events) = tokio::join!(worker.run(), events);
     ran.expect("worker run");
     let last = store
-        .official_rates_complete_until(USD, COP)
+        .official_rates_complete_until(USD, COP, FIRST_DAY)
         .await
         .expect("read");
     (last, events)

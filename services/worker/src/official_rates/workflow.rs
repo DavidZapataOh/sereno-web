@@ -23,7 +23,7 @@ use temporalio_sdk::{
 };
 use time::{Date, OffsetDateTime, UtcOffset, macros::offset};
 
-use super::{LoadError, SourceError, Sources, load};
+use super::{FIRST_DAY, LoadError, SourceError, Sources, load};
 use crate::temporal::TASK_QUEUE;
 
 pub const SCHEDULE_ID: &str = "official-rates";
@@ -74,7 +74,7 @@ impl OfficialRatesActivities {
         let loaded = load(&self.store, &self.sources, today).await;
         let complete = self
             .store
-            .official_rates_complete_until(Currency::USD, Currency::COP)
+            .official_rates_complete_until(Currency::USD, Currency::COP, FIRST_DAY)
             .await
             .map_err(|error| failure(error.into()))?;
         if let Some(day) = complete {

@@ -37,11 +37,15 @@ locals {
       severity       = "notify"
     }
     # Rates are saved one day ahead, weekends and holidays included, so with less than 3 hours left tomorrow's is
-    # late and there is still time to load it. A worker that stopped keeps its last value for 10 days, and one that
-    # never reported counts as never having loaded any.
+    # late and there is still time to load it. A worker that stopped keeps its last value for 10 days. Where it
+    # always runs, silence counts as never having loaded any.
     "official-rate-missing" = {
-      summary        = "The official dollar rate (TRM) of the next day is still missing 3 hours before it applies."
-      expr           = "(max(last_over_time(official_rate_ends_seconds{${local.env_filter}}[10d])) or vector(0)) - time()"
+      summary = "The official dollar rate (TRM) of the next day is still missing 3 hours before it applies."
+      expr = (
+        var.mode == "live"
+        ? "(max(last_over_time(official_rate_ends_seconds{${local.env_filter}}[10d])) or vector(0)) - time()"
+        : "max(official_rate_ends_seconds{${local.env_filter}}) - time()"
+      )
       evaluator      = "lt"
       threshold      = 10800
       pending_period = "10m"

@@ -17,9 +17,9 @@ pub use sources::{DATOS_ABIERTOS, Period, Published, SUPERFINANCIERA, SourceErro
 pub use workflow::{OfficialRates, OfficialRatesActivities, SCHEDULE_ID, ensure_schedule};
 
 /// The first day with an official rate.
-const FIRST_DAY: Date = date!(1991 - 12 - 02);
-/// How far back a saved day is still confirmed with the Superfinanciera, which
-/// answers for one day at a time. A missing one always is.
+pub const FIRST_DAY: Date = date!(1991 - 12 - 02);
+/// How far back every day is taken to the Superfinanciera, which answers for
+/// one at a time. An older one is when it is disputed or changes too much.
 const RECENT: Duration = Duration::days(6);
 /// A larger daily change needs both sources. It has happened five times since
 /// 1991, the largest 6.1 %.
@@ -30,7 +30,8 @@ pub enum LoadError {
     /// Worth trying again. What the other source gave is saved.
     #[error(transparent)]
     Source(#[from] SourceError),
-    /// Between the sources, or with the rate already saved.
+    /// Between the sources, or with the rate already saved. From then on that
+    /// day needs both.
     #[error("there are two rates for {day}: {one} and {other}")]
     Disagreement {
         day: Date,
@@ -40,6 +41,8 @@ pub enum LoadError {
     /// The authority was asked and has no rate for that day.
     #[error("the Superfinanciera does not certify the rate that datos.gov.co gives for {day}")]
     Uncertified { day: Date },
+    #[error("the sources disagreed on {day}, and only one answers now")]
+    Disputed { day: Date },
     #[error("the rate of {day} went from {before} to {after}, and only one source says so")]
     UnconfirmedJump {
         day: Date,
@@ -65,22 +68,13 @@ type Values = BTreeMap<Date, RateValue>;
 /// Every other rate is saved.
 pub async fn load(store: &Store, sources: &Sources, today: Date) -> Result<(), LoadError> {
     let tomorrow = today + Duration::DAY;
-    let complete = store
-        .official_rates_complete_until(Currency::USD, Currency::COP)
-        .await?;
-    let recent = today - RECENT;
-    let unconfirmed = complete.map_or(recent, |day| recent.min(day + Duration::DAY));
-    let (listed, certified) = tokio::try_join!(
+    let (listed, recent, disputed) = tokio::try_join!(
         store.days_without_rate(RateSource::DatosAbiertos, FIRST_DAY, tomorrow),
-        store.days_without_rate(RateSource::Superfinanciera, unconfirmed, tomorrow),
+        store.days_without_rate(RateSource::Superfinanciera, today - RECENT, tomorrow),
+        store.disputed_rate_days(Currency::USD, Currency::COP),
     )?;
-    let Some(first) = listed
-        .first()
-        .into_iter()
-        .chain(certified.first())
-        .min()
-        .copied()
-    else {
+    let certified: BTreeSet<_> = recent.iter().chain(&disputed).copied().collect();
+    let Some(first) = listed.first().into_iter().chain(&certified).min().copied() else {
         return Ok(());
     };
     let mut answers = Certified::default();
@@ -111,6 +105,7 @@ pub async fn load(store: &Store, sources: &Sources, today: Date) -> Result<(), L
             listed: listed_values.get(day).copied(),
             certified: certified_values.get(day).copied(),
             denied: answers.denied.contains(day),
+            disputed: disputed.contains(day),
         };
         match judge(*day, given, &known) {
             Ok(value) => {
@@ -119,6 +114,14 @@ pub async fn load(store: &Store, sources: &Sources, today: Date) -> Result<(), L
             }
             Err(doubt) => {
                 tracing::warn!(%doubt, "a rate was left out");
+                if matches!(
+                    doubt,
+                    LoadError::Disagreement { .. } | LoadError::Uncertified { .. }
+                ) {
+                    store
+                        .dispute_official_rate(Currency::USD, Currency::COP, *day)
+                        .await?;
+                }
                 doubts.push(doubt);
             }
         }
@@ -172,16 +175,19 @@ struct Certified {
 }
 
 impl Certified {
-    /// Asks for each of `days` not answered yet, up to the first failure.
-    async fn ask(&mut self, sources: &Sources, days: Vec<Date>) {
+    /// Asks for each of `days` not answered yet, while it can be reached.
+    async fn ask(&mut self, sources: &Sources, days: impl IntoIterator<Item = Date>) {
         for day in days {
             let answered = self
                 .published
                 .iter()
                 .flat_map(|published| &published.periods)
                 .any(|period| period.contains(day));
-            if answered || self.denied.contains(&day) || self.error.is_some() {
+            if answered || self.denied.contains(&day) {
                 continue;
+            }
+            if let Some(SourceError::Unreachable { .. }) = self.error {
+                return;
             }
             match sources.superfinanciera(day).await {
                 Ok(Some(published)) => self.published.push(published),
@@ -226,6 +232,7 @@ struct Given {
     listed: Option<RateValue>,
     certified: Option<RateValue>,
     denied: bool,
+    disputed: bool,
 }
 
 /// The rate of `day`, when it can be trusted: everyone who gives one gives
@@ -243,6 +250,9 @@ fn judge(day: Date, given: Given, known: &Values) -> Result<RateValue, LoadError
     }
     if given.denied {
         return Err(LoadError::Uncertified { day });
+    }
+    if given.disputed {
+        return Err(LoadError::Disputed { day });
     }
     let before = *known
         .get(&(day - Duration::DAY))
