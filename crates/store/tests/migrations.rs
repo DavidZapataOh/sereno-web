@@ -2,7 +2,8 @@
 
 use std::sync::{Arc, Mutex};
 
-use store::testing::database;
+use store::testing::{Container, database};
+use testcontainers::core::ExecCommand;
 use tracing::{Event, Subscriber};
 use tracing_subscriber::{Layer, layer::Context, layer::SubscriberExt as _, registry::Registry};
 
@@ -110,6 +111,44 @@ async fn down_migration_removes_the_table_and_its_maintenance() {
         .run(&pool)
         .await
         .expect("migrations re-apply");
+}
+
+/// The schema as `pg_dump` writes it, without the random key it puts around
+/// the dump.
+async fn schema(container: &Container) -> String {
+    let mut dump = container
+        .exec(ExecCommand::new([
+            "pg_dump",
+            "--schema-only",
+            "--username=sereno",
+            "sereno",
+        ]))
+        .await
+        .expect("run pg_dump");
+    let dump = dump.stdout_to_vec().await.expect("read the dump");
+    String::from_utf8(dump)
+        .expect("UTF-8")
+        .lines()
+        .filter(|line| !line.starts_with("\\restrict") && !line.starts_with("\\unrestrict"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[tokio::test]
+async fn undoing_and_repeating_the_core_schema_changes_nothing() {
+    let (container, pool) = database(1).await;
+    let before = schema(&container).await;
+    assert!(before.contains("CREATE TABLE public.account"));
+
+    store::MIGRATOR.undo(&pool, 2).await.expect("undo");
+    assert!(
+        !schema(&container)
+            .await
+            .contains("CREATE TABLE public.account")
+    );
+    store::MIGRATOR.run(&pool).await.expect("migrate again");
+
+    assert_eq!(schema(&container).await, before);
 }
 
 /// Records the target of every event.

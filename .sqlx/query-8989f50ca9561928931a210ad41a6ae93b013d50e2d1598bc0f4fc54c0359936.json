@@ -1,0 +1,89 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT valid_during AS \"valid_during: PgRange<Date>\", currency, monthly_value_minor,\n                      total_value_minor, withholding_profile, arl_risk_class\n               FROM contract_term WHERE user_id = $1 AND contract_id = $2 ORDER BY valid_during",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "valid_during: PgRange<Date>",
+        "type_info": "DateRange",
+        "origin": {
+          "Table": {
+            "table": "contract_term",
+            "name": "valid_during"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "currency",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "contract_term",
+            "name": "currency"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "monthly_value_minor",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "contract_term",
+            "name": "monthly_value_minor"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "total_value_minor",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "contract_term",
+            "name": "total_value_minor"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "withholding_profile",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "contract_term",
+            "name": "withholding_profile"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "arl_risk_class",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "contract_term",
+            "name": "arl_risk_class"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "8989f50ca9561928931a210ad41a6ae93b013d50e2d1598bc0f4fc54c0359936"
+}

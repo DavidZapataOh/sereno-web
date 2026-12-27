@@ -44,6 +44,22 @@ pub async fn database(pool_size: u32) -> (Container, PgPool) {
     (container, pool)
 }
 
+/// A pool like `admin`'s, a superuser's, whose sessions act as `role`: row
+/// security and grants do not apply to a superuser.
+///
+/// # Panics
+///
+/// Panics when the database cannot be reached or has no such role.
+pub async fn pool_as(admin: &PgPool, role: &str, pool_size: u32) -> PgPool {
+    let options = PgConnectOptions::clone(&admin.connect_options()).options([("role", role)]);
+    PgPoolOptions::new()
+        .max_connections(pool_size)
+        .acquire_timeout(Duration::from_secs(30))
+        .connect_with(options)
+        .await
+        .expect("connect as the role")
+}
+
 /// Starts the image like [`database`] but migrates nothing, and returns the
 /// superuser's connect options.
 ///

@@ -4,12 +4,15 @@ use sqlx::{ConnectOptions as _, postgres::PgConnectOptions};
 
 mod connect;
 pub mod migrate;
+mod repository;
 #[cfg(feature = "testing")]
 pub mod testing;
 
 pub use connect::{
     ConfigError, ConnectError, Rds, Target, connect_options_from_env, pool_from_env,
 };
+
+pub use repository::{NewAccount, NewBusiness, NewContract, Store, StoreError, UnitOfWork};
 
 /// Schema migrations, in order.
 pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");

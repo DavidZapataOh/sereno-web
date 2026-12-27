@@ -110,7 +110,7 @@ Migrations live in `crates/store/migrations` and are applied by `api migrate` (`
   $$;
   ```
 
-- **Roles and extensions.** `migrator` owns what it creates and grants the other users (`app_api`, `app_worker`, `restore_validator`) what they need; it cannot create roles or untrusted extensions. A new untrusted extension or a new user goes into `infra/scripts/db-bootstrap.sql`, which runs as the RDS master user, and a migration only refers to it.
+- **Roles and extensions.** `migrator` owns what it creates and grants the other users (`app_api`, `app_worker`, `erasure`, `restore_validator`) what they need; it cannot create roles or untrusted extensions. A new untrusted extension or a new user goes into `infra/scripts/db-bootstrap.sql`, which runs as the RDS master user, and a migration only refers to it.
 - **Checks.** A pull request that touches `crates/store/migrations` runs squawk (`.squawk.toml`) on the migrations it adds, and the tests of the base branch against the new migrations (`tests/migrations/schema-compat.sh <base-ref>` runs the same locally). A rename or drop in one step fails the second; use expand and contract instead.
 - **Down migrations** exist for local development and tests. `crates/store/tests/migration_conventions.rs` checks these file rules.
 

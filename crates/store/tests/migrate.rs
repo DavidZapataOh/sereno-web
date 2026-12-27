@@ -12,7 +12,13 @@ use store::{
 };
 
 const BOOTSTRAP: &str = include_str!("../../../infra/scripts/db-bootstrap.sql");
-const ROLES: [&str; 4] = ["app_api", "app_worker", "migrator", "restore_validator"];
+const ROLES: [&str; 5] = [
+    "app_api",
+    "app_worker",
+    "erasure",
+    "migrator",
+    "restore_validator",
+];
 
 async fn session_for(pool: &PgPool) -> PgPool {
     migrate::session((*pool.connect_options()).clone())
