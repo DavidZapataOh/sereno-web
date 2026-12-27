@@ -106,7 +106,7 @@ The third-party budget of 3 counts hosts in the harness and requests in the Ligh
 - Each row carries the hash of the one before. `UnitOfWork::broken_link` finds the first altered or missing row; the encoding it depends on (`BalancedTransaction::link`) never changes, so a new kind of data needs a new encoding version.
 - Posting locks the person until the unit of work ends. Keep units short and post for one person at a time.
 
-Measured on 2026-12-27 against a local container without `fsync`: a transaction of four postings commits in 1.6 ms at the median and 8.7 ms at p99 with 8 clients; a balance over 50,000 postings takes 3.5 ms and 7.5 ms.
+Measured on 2026-12-27 against a local container without `fsync`: a transaction of four postings commits in 1.6 ms at the median and 2.6 ms at p99 with 8 clients; a balance over 50,000 postings takes 7.7 ms and 9.2 ms.
 
 Queries use `sqlx::query!`, checked at compile time against the metadata in `.sqlx`. After changing a query or a migration, update it with [sqlx-cli](https://github.com/launchbadge/sqlx/tree/main/sqlx-cli) 0.9.0:
 
