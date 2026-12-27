@@ -125,12 +125,12 @@ Measured on 2026-12-27 against a local container without `fsync`: a transaction 
 What a source tells is posted against `unclassified`. `UnitOfWork::settle_transfers` pairs what left one of the person's accounts with what came into another (`ledger::find_transfers`) and takes both out of `unclassified` through `internal_transfer_clearing`, each on its own day, so between the two days the money is on its way. Paying their own card is a transfer too.
 
 - It is recorded without asking only when one side gives the other's number, phone or key, the other does not give someone else's, and neither could go with another movement. `account_identifier` keeps the fingerprints, made as `posting.counterparty_hmac` is; a phone may name several wallets. The same amount within a few days only looks like a transfer, and is returned to ask the person (`confirm_transfer`, `reject_transfer`). A name is never enough.
-- Only what is recorded can be weighed: if the true other side has not been read yet, an equal movement may take its place. Rejecting the pair corrects it, but nothing tells the person yet: solve that before settling without someone watching.
+- Only what is recorded can be weighed: if the true other side has not been read yet, an equal movement may take its place. When the true one is read, the recorded pair is returned to ask about.
 - The original transaction is not touched. `classification` tells what each classifying one is about, and reversing the original undoes the transfer first. A half is never reversed alone.
 - A rejected pair is not told again. If its source is read again and its movements get new numbers, it is asked, never recorded alone.
-- 1,000 new transfers take 7 s to record, with the person locked meanwhile; with nothing new, 50,000 transactions take 0.3 s (2026-12-27, local container, unoptimized build).
+- 1,000 new transfers take 7 s to record, with the person locked meanwhile; with nothing new, 50,000 transactions take 0.4 s (2026-12-27, local container, unoptimized build).
 - A fee goes in its own transaction or against its own category: a movement with two parts in `unclassified` is not paired.
-- Only the same amount in the same currency is paired. Dollars that arrive as pesos are not yet.
+- Dollars that arrive as pesos, or the other way, are an exchange on the day the dollars moved, so settling never changes what `holding` tells. They are told by the official rate of that day: from a tenth less to 3 % more, a range we chose wide enough for what wallets keep. Without that rate they wait. Amounts that are only close prove little, so they are recorded without asking only when each side gives the other.
 
 ### Exchange rates
 

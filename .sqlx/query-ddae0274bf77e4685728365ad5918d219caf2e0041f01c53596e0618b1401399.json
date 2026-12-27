@@ -1,0 +1,105 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT t.sequence, t.value_date, u.account_id AS unclassified, u.currency, -u.amount_minor AS \"amount!\",\n                      (array_agg(p.account_id))[1] AS \"account!\", u.counterparty_hmac IS NOT NULL AS \"named!\",\n                      ARRAY(SELECT i.account_id FROM account_identifier i\n                            WHERE i.user_id = u.user_id AND i.identifier_hmac = u.counterparty_hmac\n                              AND i.removed_at IS NULL) AS \"named_own!\",\n                      c.other_side AS \"recorded_with?\"\n               FROM posting u\n               JOIN account ua ON ua.user_id = u.user_id AND ua.id = u.account_id AND ua.subtype = 'unclassified'\n               JOIN ledger_transaction t ON t.user_id = u.user_id AND t.sequence = u.sequence AND t.kind = 'standard'\n               JOIN posting p ON p.user_id = u.user_id AND p.sequence = u.sequence AND p.currency = u.currency\n               JOIN account a ON a.user_id = p.user_id AND a.id = p.account_id AND a.subtype = ANY($2)\n               LEFT JOIN (SELECT * FROM classification standing\n                          WHERE NOT EXISTS (SELECT FROM ledger_transaction undo\n                                            WHERE undo.user_id = standing.user_id AND undo.reverses = standing.sequence)) c\n                 ON c.user_id = u.user_id AND c.about = u.sequence\n               WHERE u.user_id = $1\n                 AND NOT EXISTS (SELECT FROM ledger_transaction undo WHERE undo.user_id = t.user_id AND undo.reverses = t.sequence)\n                 AND c.decided_by IS DISTINCT FROM 'person'\n                 AND NOT EXISTS (SELECT FROM posting v JOIN account va ON va.user_id = v.user_id AND va.id = v.account_id\n                                 WHERE v.user_id = u.user_id AND v.sequence = u.sequence AND v.position <> u.position\n                                   AND va.subtype = 'unclassified')\n               GROUP BY u.user_id, t.sequence, t.value_date, u.account_id, u.currency, u.amount_minor, u.counterparty_hmac,\n                        c.other_side\n               HAVING count(*) = 1\n               ORDER BY t.sequence",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "sequence",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ledger_transaction",
+            "name": "sequence"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "value_date",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "ledger_transaction",
+            "name": "value_date"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "unclassified",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "posting",
+            "name": "account_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "currency",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "posting",
+            "name": "currency"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "amount!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "account!",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "named!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "named_own!",
+        "type_info": "UuidArray",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "recorded_with?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "classification",
+            "name": "other_side"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      null,
+      null,
+      null,
+      null,
+      false
+    ]
+  },
+  "hash": "ddae0274bf77e4685728365ad5918d219caf2e0041f01c53596e0618b1401399"
+}

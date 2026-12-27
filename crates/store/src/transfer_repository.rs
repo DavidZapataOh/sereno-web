@@ -1,27 +1,30 @@
 //! Turns what left one of a person's accounts and came into another into a
 //! transfer, which is neither spending nor income.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use common::{Currency, Money};
 use ledger::{
-    Account, AccountId, AccountSubtype, Leg, OtherSide, Posting, Rejected, TransactionDraft,
-    TransactionId, TransactionKind, Transfer, find_transfers,
+    Account, AccountId, AccountSubtype, Leg, OtherSide, Posting, Rate, RateValue, Rejected,
+    TransactionDraft, TransactionId, TransactionKind, Transfer, doubtful_transfers, find_transfers,
 };
-use sqlx::query;
+use sqlx::{query, query_scalar};
+use time::Date;
 
 use crate::{
     NewAccount,
     repository::{StoreError, UnitOfWork, decode},
 };
 
-/// A leg and the account that holds it until it is classified.
-struct Unclassified {
+/// A leg that may be in a transfer, and the account that holds it until then.
+struct Candidate {
     leg: Leg,
     unclassified: AccountId,
+    /// The other half, when a rule already recorded the two as a transfer.
+    recorded_with: Option<i64>,
 }
 
-impl std::ops::Deref for Unclassified {
+impl std::ops::Deref for Candidate {
     type Target = Leg;
 
     fn deref(&self) -> &Leg {
@@ -86,32 +89,70 @@ impl UnitOfWork {
     }
 
     /// Records the transfers that are certain among what is unclassified, and
-    /// returns those to ask the person about. Run it after recording a
-    /// source or identifying an account.
+    /// returns those to ask the person about. Among them are transfers it
+    /// recorded before, when something read since may be their other half.
+    /// Run it after recording a source or identifying an account.
     pub async fn settle_transfers(&mut self) -> Result<Vec<Transfer>, StoreError> {
         self.lock_ledger().await?;
-        let legs = self.unclassified_legs().await?;
+        let (legs, recorded): (Vec<_>, Vec<_>) = self
+            .legs()
+            .await?
+            .into_iter()
+            .partition(|leg| leg.recorded_with.is_none());
+        let rejected = self.rejected().await?;
+        let rates = self.rates_for(legs.iter().chain(&recorded)).await?;
         let only: Vec<_> = legs.iter().map(|each| each.leg.clone()).collect();
-        let (certain, ask): (Vec<_>, Vec<_>) = find_transfers(&only, &self.rejected().await?)
+        let (certain, mut ask): (Vec<_>, Vec<_>) = find_transfers(&only, &rates, &rejected)
             .into_iter()
             .partition(|transfer| transfer.certain);
-        for transfer in certain {
+        for transfer in &certain {
             self.classify_transfer(&legs, transfer.left, transfer.arrived, DecidedBy::Rule)
                 .await?;
         }
+        let settled: BTreeSet<_> = certain
+            .iter()
+            .flat_map(|transfer| [transfer.left, transfer.arrived])
+            .collect();
+        let waiting: Vec<_> = only
+            .into_iter()
+            .filter(|leg| !settled.contains(&leg.sequence))
+            .collect();
+        ask.extend(doubtful_transfers(
+            &pairs(&recorded),
+            &waiting,
+            &rates,
+            &rejected,
+        ));
         Ok(ask)
     }
 
-    /// Records as a transfer what the person says is one, from the numbers of
-    /// the two transactions.
+    /// Records as a transfer the two transactions, in any order, that the
+    /// person says are one. One recorded by a rule becomes theirs, and is not
+    /// doubted again. Between currencies any amounts are taken: they know what
+    /// they were charged.
     ///
     /// # Errors
     /// [`StoreError::NotATransfer`] when one of them is no longer
     /// unclassified or they do not match.
-    pub async fn confirm_transfer(&mut self, left: i64, arrived: i64) -> Result<(), StoreError> {
+    pub async fn confirm_transfer(&mut self, one: i64, other: i64) -> Result<(), StoreError> {
         self.lock_ledger().await?;
+        let already = query_scalar!(
+            r#"SELECT EXISTS (SELECT FROM classification c
+                              WHERE c.user_id = $1 AND c.about = $2 AND c.other_side = $3 AND c.decided_by = 'person'
+                                AND NOT EXISTS (SELECT FROM ledger_transaction undo
+                                                WHERE undo.user_id = c.user_id AND undo.reverses = c.sequence)) AS "already!""#,
+            self.user.as_uuid(),
+            one,
+            other,
+        )
+        .fetch_one(&mut *self.tx)
+        .await?;
+        if already {
+            return Ok(());
+        }
+        self.undo_transfer(one, Some(other)).await?;
         let legs = self.unclassified_legs().await?;
-        self.classify_transfer(&legs, left, arrived, DecidedBy::Person)
+        self.classify_transfer(&legs, one, other, DecidedBy::Person)
             .await
     }
 
@@ -124,8 +165,7 @@ impl UnitOfWork {
         self.lock_ledger().await?;
         self.undo_transfer(one, Some(other)).await?;
         let legs = self.unclassified_legs().await?;
-        let (left, arrived) =
-            opposites(&legs, one, other).or_else(|_| opposites(&legs, other, one))?;
+        let (left, arrived) = opposites(&legs, one, other)?;
         query!(
             "INSERT INTO rejected_transfer (user_id, left_sequence, arrived_sequence) VALUES ($1, $2, $3) \
              ON CONFLICT DO NOTHING",
@@ -165,13 +205,22 @@ impl UnitOfWork {
 
     async fn classify_transfer(
         &mut self,
-        legs: &[Unclassified],
-        left: i64,
-        arrived: i64,
+        legs: &[Candidate],
+        one: i64,
+        other: i64,
         decided_by: DecidedBy,
     ) -> Result<(), StoreError> {
-        let (left, arrived) = opposites(legs, left, arrived)?;
-        let clearing = self.clearing_account(left).await?;
+        let (left, arrived) = opposites(legs, one, other)?;
+        // Pesos are what is on its way, so that dollars move on their own day.
+        let through = if left.amount.currency() == Currency::USD {
+            arrived
+        } else {
+            left
+        };
+        let currency = through.amount.currency();
+        let clearing = self
+            .own_account(AccountSubtype::InternalTransferClearing, currency, left.day)
+            .await?;
         for (leg, other) in [(left, arrived), (arrived, left)] {
             // Out of the very posting that was unclassified, so that nothing
             // of it is left.
@@ -187,13 +236,18 @@ impl UnitOfWork {
             for posting in &mut postings {
                 posting.amount_minor = amount;
             }
-            postings.push(Posting::new(&clearing, -amount));
-            let transaction = TransactionDraft {
-                id: TransactionId::generate(),
-                kind: TransactionKind::InternalTransfer,
-                value_date: leg.day,
-                sealed: None,
-                postings,
+            let id = TransactionId::generate();
+            let transaction = if leg.amount.currency() == currency {
+                postings.push(Posting::new(&clearing, -amount));
+                TransactionDraft {
+                    id,
+                    kind: TransactionKind::InternalTransfer,
+                    value_date: leg.day,
+                    sealed: None,
+                    postings,
+                }
+            } else {
+                self.exchange(id, leg, other, &clearing, postings).await?
             };
             let posted = self.post(transaction.balance()?).await?;
             query!(
@@ -210,25 +264,83 @@ impl UnitOfWork {
         Ok(())
     }
 
-    /// Where money is between leaving one account and arriving in another.
-    /// Opened the first time it is needed.
-    async fn clearing_account(&mut self, leg: &Leg) -> Result<Account, StoreError> {
-        let currency = leg.amount.currency();
-        let found = self.accounts().await?.into_iter().find(|account| {
-            account.subtype == AccountSubtype::InternalTransferClearing
-                && account.currency == currency
-        });
+    /// The dollars of `leg`, taken out of `unclassified` by `postings`,
+    /// exchanged for the pesos of `other` that `clearing` holds or awaits.
+    async fn exchange(
+        &mut self,
+        id: TransactionId,
+        leg: &Candidate,
+        other: &Candidate,
+        clearing: &Account,
+        mut postings: Vec<Posting>,
+    ) -> Result<TransactionDraft, StoreError> {
+        for amount in [leg.amount, other.amount] {
+            let trading = self
+                .own_account(AccountSubtype::FxTrading, amount.currency(), leg.day)
+                .await?;
+            postings.push(Posting::new(&trading, -amount.amount_minor()));
+        }
+        postings.push(Posting::new(clearing, other.amount.amount_minor()));
+        Ok(TransactionDraft {
+            id,
+            kind: TransactionKind::FxConversion,
+            value_date: leg.day,
+            sealed: None,
+            postings,
+        })
+    }
+
+    /// The person's account of a kind that they do not open themselves, opened
+    /// the first time it is needed.
+    async fn own_account(
+        &mut self,
+        subtype: AccountSubtype,
+        currency: Currency,
+        day: Date,
+    ) -> Result<Account, StoreError> {
+        let found = self
+            .accounts()
+            .await?
+            .into_iter()
+            .find(|account| account.subtype == subtype && account.currency == currency);
         if let Some(account) = found {
             return Ok(account);
         }
         self.open_account(NewAccount {
-            subtype: AccountSubtype::InternalTransferClearing,
+            subtype,
             currency,
             business_id: None,
             institution: None,
-            opened_on: leg.day,
+            opened_on: day,
         })
         .await
+    }
+
+    /// The official rates of the days `legs` moved, when some are in dollars.
+    async fn rates_for(
+        &mut self,
+        legs: impl Iterator<Item = &Candidate> + Clone,
+    ) -> Result<BTreeMap<Date, Rate>, StoreError> {
+        let (base, quote) = (Currency::USD, Currency::COP);
+        if !legs.clone().any(|leg| leg.amount.currency() == base) {
+            return Ok(BTreeMap::new());
+        }
+        let days: BTreeSet<_> = legs.map(|leg| leg.day).collect();
+        query!(
+            "SELECT day, value_e8 FROM exchange_rate WHERE base = $1 AND quote = $2 AND day = ANY($3)",
+            base.to_string(),
+            quote.to_string(),
+            &Vec::from_iter(days),
+        )
+        .fetch_all(&mut *self.tx)
+        .await?
+        .into_iter()
+        .map(|row| {
+            let value = RateValue::from_e8(row.value_e8).map_err(decode)?;
+            let day = row.day;
+            Ok((day, Rate { base, quote, day, value }))
+        })
+        .collect()
     }
 
     /// The pairs the person rejected, as they were even if corrected since.
@@ -276,29 +388,41 @@ impl UnitOfWork {
             .collect())
     }
 
-    /// What moved in one of the person's accounts and is still unclassified.
+    /// What the person can still be asked about: not theirs yet, and in no
+    /// transfer.
+    async fn unclassified_legs(&mut self) -> Result<Vec<Candidate>, StoreError> {
+        let mut legs = self.legs().await?;
+        legs.retain(|leg| leg.recorded_with.is_none());
+        Ok(legs)
+    }
+
+    /// What moved in one of the person's accounts and they have not classified.
     /// Leaves out what was only told in parts: which one moved is not known.
-    async fn unclassified_legs(&mut self) -> Result<Vec<Unclassified>, StoreError> {
+    async fn legs(&mut self) -> Result<Vec<Candidate>, StoreError> {
         query!(
             r#"SELECT t.sequence, t.value_date, u.account_id AS unclassified, u.currency, -u.amount_minor AS "amount!",
                       (array_agg(p.account_id))[1] AS "account!", u.counterparty_hmac IS NOT NULL AS "named!",
                       ARRAY(SELECT i.account_id FROM account_identifier i
                             WHERE i.user_id = u.user_id AND i.identifier_hmac = u.counterparty_hmac
-                              AND i.removed_at IS NULL) AS "named_own!"
+                              AND i.removed_at IS NULL) AS "named_own!",
+                      c.other_side AS "recorded_with?"
                FROM posting u
                JOIN account ua ON ua.user_id = u.user_id AND ua.id = u.account_id AND ua.subtype = 'unclassified'
                JOIN ledger_transaction t ON t.user_id = u.user_id AND t.sequence = u.sequence AND t.kind = 'standard'
                JOIN posting p ON p.user_id = u.user_id AND p.sequence = u.sequence AND p.currency = u.currency
                JOIN account a ON a.user_id = p.user_id AND a.id = p.account_id AND a.subtype = ANY($2)
+               LEFT JOIN (SELECT * FROM classification standing
+                          WHERE NOT EXISTS (SELECT FROM ledger_transaction undo
+                                            WHERE undo.user_id = standing.user_id AND undo.reverses = standing.sequence)) c
+                 ON c.user_id = u.user_id AND c.about = u.sequence
                WHERE u.user_id = $1
                  AND NOT EXISTS (SELECT FROM ledger_transaction undo WHERE undo.user_id = t.user_id AND undo.reverses = t.sequence)
-                 AND NOT EXISTS (SELECT FROM classification c WHERE c.user_id = t.user_id AND c.about = t.sequence
-                                 AND NOT EXISTS (SELECT FROM ledger_transaction undo
-                                                 WHERE undo.user_id = c.user_id AND undo.reverses = c.sequence))
+                 AND c.decided_by IS DISTINCT FROM 'person'
                  AND NOT EXISTS (SELECT FROM posting v JOIN account va ON va.user_id = v.user_id AND va.id = v.account_id
                                  WHERE v.user_id = u.user_id AND v.sequence = u.sequence AND v.position <> u.position
                                    AND va.subtype = 'unclassified')
-               GROUP BY u.user_id, t.sequence, t.value_date, u.account_id, u.currency, u.amount_minor, u.counterparty_hmac
+               GROUP BY u.user_id, t.sequence, t.value_date, u.account_id, u.currency, u.amount_minor, u.counterparty_hmac,
+                        c.other_side
                HAVING count(*) = 1
                ORDER BY t.sequence"#,
             self.user.as_uuid(),
@@ -318,7 +442,7 @@ impl UnitOfWork {
                 (true, false) if own.contains(&account) => OtherSide::Unknown,
                 (true, false) => OtherSide::Own(own),
             };
-            Ok(Unclassified {
+            Ok(Candidate {
                 leg: Leg {
                     sequence: row.sequence,
                     account,
@@ -327,29 +451,49 @@ impl UnitOfWork {
                     other_side,
                 },
                 unclassified: AccountId::from_uuid(row.unclassified),
+                recorded_with: row.recorded_with,
             })
         })
         .collect()
     }
 }
 
+/// The two halves of each recorded transfer, what left first.
+fn pairs(recorded: &[Candidate]) -> Vec<(Leg, Leg)> {
+    let by_sequence: BTreeMap<_, _> = recorded.iter().map(|leg| (leg.sequence, leg)).collect();
+    recorded
+        .iter()
+        .filter(|leg| leg.amount.amount_minor() < 0)
+        .filter_map(|left| {
+            let arrived = by_sequence.get(&left.recorded_with?)?;
+            Some((left.leg.clone(), arrived.leg.clone()))
+        })
+        .collect()
+}
+
 /// What left and what arrived, if the two can be a transfer.
 fn opposites(
-    legs: &[Unclassified],
-    left: i64,
-    arrived: i64,
-) -> Result<(&Unclassified, &Unclassified), StoreError> {
+    legs: &[Candidate],
+    one: i64,
+    other: i64,
+) -> Result<(&Candidate, &Candidate), StoreError> {
     let leg = |sequence| legs.iter().find(|leg| leg.sequence == sequence);
-    let (Some(left), Some(arrived)) = (leg(left), leg(arrived)) else {
+    let (Some(one), Some(other)) = (leg(one), leg(other)) else {
         return Err(StoreError::NotATransfer);
     };
-    if left.amount.amount_minor() >= 0
-        || left.amount.checked_neg()? != arrived.amount
-        || left.account == arrived.account
+    let same_currency = one.amount.currency() == other.amount.currency();
+    let opposite = one.amount.amount_minor().signum() == -other.amount.amount_minor().signum();
+    if one.account == other.account
+        || !opposite
+        || same_currency && one.amount.checked_neg()? != other.amount
     {
         return Err(StoreError::NotATransfer);
     }
-    Ok((left, arrived))
+    Ok(if one.amount.amount_minor() < 0 {
+        (one, other)
+    } else {
+        (other, one)
+    })
 }
 
 fn own_subtypes() -> [String; 4] {

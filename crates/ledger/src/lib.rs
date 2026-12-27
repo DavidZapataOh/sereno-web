@@ -30,4 +30,4 @@ pub use text_enum::UnknownValue;
 pub use transaction::{
     BalancedTransaction, LedgerError, PostedTransaction, Posting, TransactionDraft, TransactionKind,
 };
-pub use transfer::{Leg, OtherSide, Rejected, Transfer, find_transfers};
+pub use transfer::{Leg, OtherSide, Rejected, Transfer, doubtful_transfers, find_transfers};
