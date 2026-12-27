@@ -172,6 +172,7 @@ Names, account and document numbers, descriptions and message ids go in a row's 
 - Files go to the documents bucket through `Files`, encrypted whole and up to 25 MiB, each bound to its person and document. Save the file before its row in `document`. A removed file is gone at once for everybody, and from the versions and the other region's copy after 35 days.
 - `Vault` only reads keys. `KeyAdmin` makes, renews and destroys them, with permissions the server's role does not have; its documentation lists them.
 - `VaultError::Unavailable` may work later; `Rejected` never will.
+- `scripts/vault/aws-drill.sh` tries all of it against AWS itself, in the staging account and with the server's permissions: three renewals, the other region, 60 people at once, files, and a key destroyed. Run it after changing `crates/vault` or updating the encryption library. It takes a minute and costs cents.
 
 ### What a person is told
 
