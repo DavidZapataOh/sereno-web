@@ -412,7 +412,7 @@ async fn losing_or_rewriting_the_end_shows() {
         .expect("a table of its own");
     for attempt in [
         "UPDATE person SET ledger_sequence = 0",
-        "INSERT INTO person (user_id, ledger_sequence) VALUES (uuidv7(), 9)",
+        "INSERT INTO person (user_id, ledger_sequence) VALUES (current_setting('app.user_id')::uuid, 9)",
         "CREATE TRIGGER bait AFTER INSERT ON bait FOR EACH ROW EXECUTE FUNCTION advance_ledger()",
     ] {
         sqlx::query("SAVEPOINT attempt")
