@@ -15,7 +15,6 @@ private = { ignore = true }
 # Mozilla root certificate data: rustls-platform-verifier (reqwest).
 exceptions = [
   { crate = "webpki-root-certs", allow = ["CDLA-Permissive-2.0"] },
-  { crate = "webpki-roots", allow = ["CDLA-Permissive-2.0"] },
   # Public-domain-equivalent; only through temporalio-sdk-core.
   { crate = "enum-iterator", allow = ["0BSD"] },
   { crate = "enum-iterator-derive", allow = ["0BSD"] },

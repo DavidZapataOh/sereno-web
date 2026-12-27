@@ -305,7 +305,7 @@ resource "aws_instance" "host" {
   # Egress during boot (packages, Caddy) until the Elastic IP replaces this address.
   associate_public_ip_address = true
 
-  # A boot or a deploy may burst past the CPU baseline; only a day's average above it is billed.
+  # A boot or a deploy may burst past the CPU baseline; the surplus it does not earn back is billed.
   # https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/burstable-performance-instances-unlimited-mode.html
   credit_specification {
     cpu_credits = "unlimited"

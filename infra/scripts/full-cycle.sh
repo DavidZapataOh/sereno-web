@@ -417,7 +417,7 @@ echo "system=$(systemctl is-system-running)"
 echo "failed_units=$(systemctl --failed --no-legend --plain | awk '{print $1}' | paste -sd, -)"
 # The API's address families leave out AF_NETLINK, which getaddrinfo uses for AI_ADDRCONFIG.
 if systemd-run --quiet --wait --pipe --collect -p DynamicUser=yes \
-  -p 'RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_VSOCK' getent ahosts saas-api.tmprl.cloud >/dev/null; then
+  -p 'RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX' getent ahosts saas-api.tmprl.cloud >/dev/null; then
   echo sandbox_dns=ok
 else
   echo sandbox_dns=failed
