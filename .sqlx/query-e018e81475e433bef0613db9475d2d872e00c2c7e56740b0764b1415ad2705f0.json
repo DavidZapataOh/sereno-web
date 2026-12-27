@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT ledger_sequence, ledger_hash FROM person WHERE user_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ledger_sequence",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "person",
+            "name": "ledger_sequence"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "ledger_hash",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "person",
+            "name": "ledger_hash"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "e018e81475e433bef0613db9475d2d872e00c2c7e56740b0764b1415ad2705f0"
+}
