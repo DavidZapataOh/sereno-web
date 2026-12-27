@@ -6,8 +6,10 @@ use common::{
     Money, UserId,
 };
 use ledger::{
-    Account, AccountSubtype, BusinessId, BusinessKind, Crossing, DepositSource, LineKind, Posting,
-    Rate, RateSource, Reported, TransactionDraft, TransactionId, TransactionKind,
+    Account, AccountSubtype, BusinessId, BusinessKind, CostUnknown, Crossing, DebtCost,
+    DepositSource, LineKind, Posting, Rate, RateSource, Reported,
+    Standing::{self, Owed, PaidBeyondRecorded, PaidOff},
+    TransactionDraft, TransactionId, TransactionKind, effective_annual_cost,
 };
 use store::{
     NewAccount, NewBusiness, Posted, RateResponse, Store, StoreError, UnitOfWork,
@@ -151,6 +153,24 @@ impl Ana {
         let balances = self.work.balances(END, ALL).await.expect("balances");
         let found = balances.iter().find(|(id, _)| *id == account.id);
         found.map_or(0, |(_, money)| money.amount_minor())
+    }
+
+    async fn debt(&mut self, subtype: AccountSubtype) -> Account {
+        open(&mut self.work, subtype, COP, None).await
+    }
+
+    fn interest(&self, amount: i64) -> Posting {
+        let mut posting = Posting::new(&self.expense, amount);
+        posting.category = Some("interest".to_owned());
+        posting
+    }
+
+    async fn cost(&mut self, debt: &Account, day: Date, known: i64) -> DebtCost {
+        let costs = ["interest".to_owned()];
+        self.work
+            .debt_cost(debt.id, &costs, day, known)
+            .await
+            .expect("cost")
     }
 
     async fn reported(&mut self, known: i64) -> (Vec<(AccountSubtype, DepositSource, i64)>, i64) {
@@ -944,4 +964,298 @@ async fn what_is_settled_or_undone_changes_only_its_part_of_a_deposit() {
     let mut other = store.unit_of_work(other).await.expect("begin");
     let nothing = other.reported(MARCH, END, ALL).await.expect("reported");
     assert_eq!(nothing, Reported::default());
+}
+
+#[tokio::test]
+async fn a_settled_part_is_of_the_account_that_moved_in_its_currency() {
+    let (_container, store) = start().await;
+    let mut ana = Ana::open(&store).await;
+    let (bank, till, card) = (ana.bank.clone(), ana.till.clone(), ana.card.clone());
+    let (wallet, pending) = (ana.wallet.clone(), ana.unclassified.clone());
+    let spent = open(&mut ana.work, AccountSubtype::ExpenseCategory, USD, None).await;
+    // Of a sale of 1,200, 200 did not arrive with the rest.
+    let sale = vec![
+        Posting::new(&till, 1_000),
+        Posting::new(&pending, 200),
+        Posting::new(&ana.income, -1_200),
+    ];
+    let left = ana
+        .post(MARCH, TransactionKind::Standard, sale)
+        .await
+        .sequence;
+    let arrived = ana
+        .moved(MARCH, &bank, 200, &pending, (None, "x"))
+        .await
+        .sequence;
+    ana.work
+        .confirm_transfer(left, arrived)
+        .await
+        .expect("confirm");
+    let mixed = vec![
+        Posting::new(&card, -500),
+        Posting::new(&pending, 500),
+        Posting::new(&wallet, -1_000),
+        Posting::new(&spent, 1_000),
+    ];
+    let advanced = ana
+        .post(MARCH, TransactionKind::Standard, mixed)
+        .await
+        .sequence;
+    let received = ana
+        .moved(MARCH, &bank, 500, &pending, (None, "x"))
+        .await
+        .sequence;
+    ana.work
+        .confirm_transfer(advanced, received)
+        .await
+        .expect("confirm");
+    let deposits = vec![
+        (AccountSubtype::BankDeposit, DepositSource::Income, 1_000),
+        (AccountSubtype::BankDeposit, DepositSource::OwnTransfer, 200),
+        (AccountSubtype::BankDeposit, DepositSource::Loan, 500),
+    ];
+    assert_eq!(ana.reported(ALL).await, (deposits, 0));
+}
+
+#[tokio::test]
+async fn an_advance_in_dollars_needs_no_rate() {
+    let (_container, store) = start().await;
+    let mut ana = Ana::open(&store).await;
+    let card = open(&mut ana.work, AccountSubtype::CreditCard, USD, None).await;
+    let cash = open(&mut ana.work, AccountSubtype::Cash, USD, None).await;
+    ana.moved(END, &card, -100, &cash, (None, "x")).await;
+    assert_eq!(ana.reported(ALL).await, (vec![], 0));
+}
+
+const fn rate(annual_e8: i64, standing: Standing) -> DebtCost {
+    DebtCost::Rate {
+        annual_e8,
+        standing,
+        from_start: true,
+    }
+}
+
+const ONE_YEAR: (Date, Date) = (date!(2025 - 03 - 01), date!(2026 - 03 - 01));
+
+#[tokio::test]
+async fn a_debt_costs_what_was_paid_beyond_what_was_received() {
+    let (_container, store) = start().await;
+    let mut ana = Ana::open(&store).await;
+    let bank = ana.bank.clone();
+    // 1,000,000 received, 1,200,000 owed: 50,000 a day for 24 days.
+    let lender = ana.debt(AccountSubtype::Payable).await;
+    let lent = vec![
+        Posting::new(&bank, 1_000_000),
+        ana.interest(200_000),
+        Posting::new(&lender, -1_200_000),
+    ];
+    ana.post(FEBRUARY, TransactionKind::Standard, lent).await;
+    let mut flows = vec![(FEBRUARY, 1_000_000)];
+    for number in 1..=24 {
+        let day = FEBRUARY + time::Duration::days(number);
+        ana.moved(day, &bank, -50_000, &lender, (None, "x")).await;
+        flows.push((day, -50_000));
+    }
+    let done = FEBRUARY + time::Duration::days(24);
+    let paid_off = rate(effective_annual_cost(&flows).expect("a rate"), PaidOff);
+    assert_eq!(ana.cost(&lender, END, ALL).await, paid_off);
+    assert_eq!(ana.cost(&lender, done, ALL).await, paid_off);
+    let known = ana.work.last_sequence().await.expect("read");
+    let day_before = ana.cost(&lender, done - time::Duration::days(1), ALL).await;
+    assert!(matches!(day_before, DebtCost::Rate { standing: Owed, .. }));
+    let too_soon = ana.cost(&lender, FEBRUARY, ALL).await;
+    assert_eq!(too_soon, DebtCost::Unknown(CostUnknown::OutOfReach));
+
+    let mistaken = ana.moved(done, &bank, -50_000, &lender, (None, "x")).await;
+    assert_ne!(ana.cost(&lender, END, ALL).await, paid_off);
+    ana.work.reverse(mistaken.id, done).await.expect("reverse");
+    assert_eq!(ana.cost(&lender, END, ALL).await, paid_off);
+    assert_ne!(ana.cost(&lender, END, mistaken.sequence).await, paid_off);
+    assert_eq!(ana.cost(&lender, END, known).await, paid_off);
+}
+
+#[tokio::test]
+async fn a_debt_nobody_recorded_the_interest_of_is_not_free() {
+    let (_container, store) = start().await;
+    let mut ana = Ana::open(&store).await;
+    let bank = ana.bank.clone();
+    let (start, end) = ONE_YEAR;
+    let lender = ana.debt(AccountSubtype::Payable).await;
+    let silent = DebtCost::Unknown(CostUnknown::NoCostRecorded);
+    ana.moved(start, &bank, 1_000, &lender, (None, "x")).await;
+    assert_eq!(ana.cost(&lender, end, ALL).await, silent);
+    ana.moved(end, &bank, -1_000, &lender, (None, "x")).await;
+    assert_eq!(ana.cost(&lender, end, ALL).await, silent);
+    ana.moved(end, &bank, -200, &lender, (None, "x")).await;
+    assert_eq!(
+        ana.cost(&lender, end, ALL).await,
+        rate(20_000_000, PaidBeyondRecorded)
+    );
+
+    // What is paid to a card in excess is still hers.
+    let (card, expense) = (ana.card.clone(), ana.expense.clone());
+    ana.moved(start, &card, -1_000, &expense, (None, "food"))
+        .await;
+    ana.moved(end, &bank, -1_050, &card, (None, "x")).await;
+    assert_eq!(ana.cost(&card, end, ALL).await, silent);
+    let charged = vec![ana.interest(100), Posting::new(&card, -100)];
+    ana.post(end, TransactionKind::Standard, charged).await;
+    assert_eq!(ana.cost(&card, end, ALL).await, rate(10_000_000, Owed));
+    ana.moved(end, &bank, -90, &card, (None, "x")).await;
+    assert_eq!(ana.cost(&card, end, ALL).await, rate(10_000_000, PaidOff));
+}
+
+#[tokio::test]
+async fn only_what_the_debt_costs_is_its_cost() {
+    let (_container, store) = start().await;
+    let mut ana = Ana::open(&store).await;
+    let (bank, expense, income) = (ana.bank.clone(), ana.expense.clone(), ana.income.clone());
+    let (start, end) = ONE_YEAR;
+    // Taken out of her salary.
+    let payroll = ana.debt(AccountSubtype::Payable).await;
+    ana.moved(start, &bank, 1_000, &payroll, (None, "x")).await;
+    let salary = vec![
+        Posting::new(&income, -5_000),
+        Posting::new(&bank, 3_900),
+        Posting::new(&payroll, 1_000),
+        ana.interest(100),
+    ];
+    ana.post(end, TransactionKind::Standard, salary).await;
+    assert_eq!(
+        ana.cost(&payroll, end, ALL).await,
+        rate(10_000_000, PaidOff)
+    );
+
+    // Bought on credit, charged a year later and part of it forgiven.
+    let friend = ana.debt(AccountSubtype::Payable).await;
+    ana.moved(start, &friend, -1_000, &expense, (None, "food"))
+        .await;
+    let charged = vec![ana.interest(150), Posting::new(&friend, -150)];
+    ana.post(end, TransactionKind::Standard, charged).await;
+    ana.moved(end, &friend, 50, &income, (None, "interest"))
+        .await;
+    assert_eq!(ana.cost(&friend, end, ALL).await, rate(10_000_000, Owed));
+
+    // Paid with a card, which has no part in what it cost.
+    let card = ana.card.clone();
+    ana.moved(end, &card, -1_100, &friend, (None, "x")).await;
+    assert_eq!(ana.cost(&friend, end, ALL).await, rate(10_000_000, PaidOff));
+
+    // Known since a day it was already owed.
+    let old = ana.debt(AccountSubtype::Payable).await;
+    let opening = open(&mut ana.work, AccountSubtype::OpeningBalance, COP, None).await;
+    ana.moved(start, &old, -100, &opening, (None, "x")).await;
+    ana.moved(end, &bank, -110, &old, (None, "x")).await;
+    let since = DebtCost::Rate {
+        annual_e8: 10_000_000,
+        standing: PaidBeyondRecorded,
+        from_start: false,
+    };
+    assert_eq!(ana.cost(&old, end, ALL).await, since);
+}
+
+#[tokio::test]
+async fn a_cost_of_nobody_knows_which_debt_gives_no_rate() {
+    let (_container, store) = start().await;
+    let mut ana = Ana::open(&store).await;
+    let (bank, income) = (ana.bank.clone(), ana.income.clone());
+    let (start, end) = ONE_YEAR;
+    let (one, other) = (
+        ana.debt(AccountSubtype::Payable).await,
+        ana.debt(AccountSubtype::Payable).await,
+    );
+    ana.moved(start, &bank, 1_000, &one, (None, "x")).await;
+    ana.moved(start, &bank, 1_000, &other, (None, "x")).await;
+    let together = vec![
+        Posting::new(&bank, -2_300),
+        Posting::new(&one, 1_000),
+        Posting::new(&other, 1_000),
+        ana.interest(300),
+    ];
+    ana.post(end, TransactionKind::Standard, together).await;
+    for debt in [&one, &other] {
+        assert_eq!(
+            ana.cost(debt, end, ALL).await,
+            DebtCost::Unknown(CostUnknown::SharedCost)
+        );
+    }
+
+    let abroad = open(&mut ana.work, AccountSubtype::Payable, USD, None).await;
+    let (wallet, dollars) = (
+        ana.wallet.clone(),
+        open(&mut ana.work, AccountSubtype::FxTrading, USD, None).await,
+    );
+    let trading = open(&mut ana.work, AccountSubtype::FxTrading, COP, None).await;
+    ana.moved(start, &wallet, 1_000, &abroad, (None, "x")).await;
+    let in_pesos = vec![
+        Posting::new(&abroad, 1_000),
+        Posting::new(&dollars, -1_000),
+        Posting::new(&trading, 4_000_000),
+        ana.interest(400_000),
+        Posting::new(&bank, -4_400_000),
+    ];
+    ana.post(end, TransactionKind::FxConversion, in_pesos).await;
+    assert_eq!(
+        ana.cost(&abroad, end, ALL).await,
+        DebtCost::Unknown(CostUnknown::OtherCurrency)
+    );
+
+    // Charged and forgiven, with nothing received.
+    let charged = ana.debt(AccountSubtype::Payable).await;
+    let nothing = DebtCost::Unknown(CostUnknown::NothingMoved);
+    let postings = vec![ana.interest(10), Posting::new(&charged, -10)];
+    ana.post(start, TransactionKind::Standard, postings).await;
+    ana.moved(end, &charged, 10, &income, (None, "interest"))
+        .await;
+    assert_eq!(ana.cost(&charged, end, ALL).await, nothing);
+
+    // An account with money is not a debt.
+    let cash = open(&mut ana.work, AccountSubtype::Cash, COP, None).await;
+    ana.moved(start, &cash, -100, &bank, (None, "x")).await;
+    ana.moved(end, &cash, 110, &bank, (None, "x")).await;
+    assert_eq!(ana.cost(&cash, end, ALL).await, nothing);
+    ana.work.commit().await.expect("commit");
+    let mut stranger = store
+        .unit_of_work(UserId::new(Uuid::now_v7()))
+        .await
+        .expect("begin");
+    let costs = ["interest".to_owned()];
+    let theirs = stranger
+        .debt_cost(one.id, &costs, end, ALL)
+        .await
+        .expect("cost");
+    assert_eq!(theirs, nothing);
+}
+
+#[tokio::test]
+async fn what_is_left_over_on_a_card_costs_nothing() {
+    let (_container, store) = start().await;
+    let mut ana = Ana::open(&store).await;
+    let (bank, card, expense) = (ana.bank.clone(), ana.card.clone(), ana.expense.clone());
+    let (start, end) = ONE_YEAR;
+    ana.moved(start, &card, -1_000, &expense, (None, "food"))
+        .await;
+    let fee = vec![ana.interest(100), Posting::new(&card, -100)];
+    ana.post(end, TransactionKind::Standard, fee).await;
+    ana.moved(end, &bank, -1_150, &card, (None, "x")).await;
+    let ten = rate(10_000_000, PaidOff);
+    let later = |days| end + time::Duration::days(days);
+    ana.moved(later(5), &card, 300, &expense, (None, "food"))
+        .await;
+    for days in [0, 4, 5, 65, 1_500] {
+        assert_eq!(
+            ana.cost(&card, later(days), ALL).await,
+            ten,
+            "after {days} days"
+        );
+    }
+    // What was left over, 350, pays first for what comes next, whatever was
+    // recorded first.
+    ana.moved(later(20), &card, -80, &expense, (None, "food"))
+        .await;
+    ana.moved(later(10), &card, -350, &expense, (None, "food"))
+        .await;
+    assert_eq!(ana.cost(&card, later(19), ALL).await, ten);
+    let owing = ana.cost(&card, later(20), ALL).await;
+    assert_eq!(owing, rate(10_000_000, Owed));
 }

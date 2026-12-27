@@ -273,9 +273,9 @@ pub struct Reported {
     /// Everything that came into their bank accounts and dollar wallets, own
     /// transfers included, by where it came from.
     pub deposits: BTreeMap<(AccountSubtype, DepositSource), i64>,
-    /// Charged to their cards by category, interest and fees included, before
-    /// refunds and without cash advances.
-    pub card_charges: BTreeMap<Option<String>, i64>,
+    /// Charged to their cards by what it paid for and its category, interest
+    /// and fees included, before refunds and without cash advances.
+    pub card_charges: BTreeMap<(AccountSubtype, Option<String>), i64>,
 }
 
 impl Reported {
@@ -302,26 +302,31 @@ impl Reported {
             }
             let mut others = other_ends(parts, part.amount.currency())?;
             others.retain(|(_, amount)| amount.signum() == -minor.signum());
+            let counts = |end: AccountSubtype| {
+                let source = DepositSource::of(end)?;
+                let moved =
+                    source == DepositSource::OwnTransfer || end == AccountSubtype::CreditCard;
+                (deposit || !moved).then_some(source)
+            };
+            // What does not count needs no rate.
             if others
                 .iter()
-                .all(|(other, _)| DepositSource::of(other.other_end()).is_none())
+                .all(|(other, _)| counts(other.other_end()).is_none())
             {
                 continue;
             }
             let weights: Vec<_> = others.iter().map(|(_, amount)| *amount).collect();
             let value = in_pesos(part.amount)?.amount_minor();
             for ((other, _), share) in others.iter().zip(share_out(value, &weights)?) {
-                let Some(source) = DepositSource::of(other.other_end()) else {
+                let end = other.other_end();
+                let Some(source) = counts(end) else {
                     continue;
                 };
                 let total = if deposit {
                     self.deposits.entry((part.account, source)).or_default()
-                } else if source == DepositSource::OwnTransfer
-                    || other.other_end() == AccountSubtype::CreditCard
-                {
-                    continue;
                 } else {
-                    self.card_charges.entry(other.category.clone()).or_default()
+                    let what = (end, other.category.clone());
+                    self.card_charges.entry(what).or_default()
                 };
                 *total = total
                     .checked_add(share.checked_abs().ok_or(MoneyError::Overflow)?)
@@ -335,25 +340,35 @@ impl Reported {
 /// The `parts` in `currency`. What was exchanged is told by what is at the
 /// other end of the exchange, worth what was given for it.
 fn other_ends(parts: &[Part], currency: Currency) -> Result<Vec<(&Part, i64)>, MoneyError> {
-    let (same, foreign): (Vec<_>, Vec<_>) = parts
+    let (trading, others): (Vec<_>, Vec<_>) = parts
         .iter()
-        .partition(|part| part.amount.currency() == currency);
-    let exchanged: Vec<_> = foreign
+        .partition(|part| part.account == AccountSubtype::FxTrading);
+    let (same, foreign): (Vec<_>, Vec<_>) = others
         .into_iter()
-        .filter(|part| part.account != AccountSubtype::FxTrading)
+        .partition(|part| part.amount.currency() == currency);
+    let mut ends: Vec<_> = same
+        .into_iter()
+        .map(|part| (part, part.amount.amount_minor()))
         .collect();
-    let amounts: Vec<_> = exchanged
+    let trading = trading
+        .into_iter()
+        .filter(|part| part.amount.currency() == currency);
+    let mut exchanged = 0_i64;
+    let mut exchange = None;
+    for part in trading {
+        exchanged = exchanged
+            .checked_add(part.amount.amount_minor())
+            .ok_or(MoneyError::Overflow)?;
+        exchange = Some(part);
+    }
+    let amounts: Vec<_> = foreign
         .iter()
         .map(|part| part.amount.amount_minor())
         .collect();
-    let mut ends = Vec::new();
-    for part in same {
-        let amount = part.amount.amount_minor();
-        if part.account == AccountSubtype::FxTrading {
-            ends.extend(exchanged.iter().copied().zip(share_out(amount, &amounts)?));
-        } else {
-            ends.push((part, amount));
-        }
+    if amounts.iter().copied().map(i128::from).sum::<i128>() != 0 {
+        ends.extend(foreign.into_iter().zip(share_out(exchanged, &amounts)?));
+    } else if let Some(part) = exchange {
+        ends.push((part, exchanged));
     }
     Ok(ends)
 }
@@ -505,24 +520,61 @@ mod tests {
             (Payable, -1_000, COP),
             (BankDeposit, 381_000, COP),
         ];
-        let told = [(DepositSource::Income, 380_019), (DepositSource::Loan, 981)];
+        let told = [(DepositSource::Income, 380_020), (DepositSource::Loan, 980)];
         assert_eq!(deposits(&exchanged), told);
+    }
+
+    #[test]
+    fn an_exchange_with_nothing_at_its_other_end_is_an_own_transfer() {
+        use AccountSubtype::{BankDeposit, ExpenseCategory, FxTrading, UsdWallet};
+        use Currency::{COP, USD};
+        let own = |amount| BTreeMap::from([((BankDeposit, DepositSource::OwnTransfer), amount)]);
+        let alone = [(BankDeposit, 500, COP), (FxTrading, -500, COP)];
+        assert_eq!(reported(&alone).deposits, own(500));
+        let and_back = [
+            (UsdWallet, -100, USD),
+            (FxTrading, 100, USD),
+            (FxTrading, -380_000, COP),
+            (BankDeposit, 380_000, COP),
+            (UsdWallet, 50, USD),
+            (FxTrading, -50, USD),
+            (FxTrading, 195_000, COP),
+            (BankDeposit, -195_000, COP),
+        ];
+        let told = reported(&and_back).deposits;
+        assert_eq!(told[&(BankDeposit, DepositSource::OwnTransfer)], 380_000);
+        let to_spend = [
+            (UsdWallet, -100, USD),
+            (FxTrading, 100, USD),
+            (FxTrading, -380_000, COP),
+            (BankDeposit, 380_000, COP),
+            (ExpenseCategory, 50, USD),
+            (FxTrading, -50, USD),
+            (FxTrading, 195_000, COP),
+            (BankDeposit, -195_000, COP),
+        ];
+        assert_eq!(reported(&to_spend).deposits, own(380_000));
     }
 
     #[test]
     fn a_charge_is_told_by_what_it_paid_for() {
         use AccountSubtype::{Cash, CreditCard, ExpenseCategory, FxTrading, Payable};
         use Currency::{COP, USD};
-        let charges = |parts: &[_]| reported(parts).card_charges.into_iter().collect::<Vec<_>>();
-        let told = |account: AccountSubtype, amount| (Some(account.as_str().to_owned()), amount);
+        let charges = |parts: &[_]| {
+            reported(parts)
+                .card_charges
+                .into_iter()
+                .map(|((end, _), amount)| (end, amount))
+                .collect::<Vec<_>>()
+        };
         let with_advance = [
             (CreditCard, -520, COP),
             (ExpenseCategory, 320, COP),
             (Cash, 200, COP),
         ];
-        assert_eq!(charges(&with_advance), [told(ExpenseCategory, 320)]);
+        assert_eq!(charges(&with_advance), [(ExpenseCategory, 320)]);
         let debt = [(CreditCard, -300, COP), (Payable, 300, COP)];
-        assert_eq!(charges(&debt), [told(Payable, 300)]);
+        assert_eq!(charges(&debt), [(Payable, 300)]);
         assert_eq!(
             charges(&[(CreditCard, -300, COP), (CreditCard, 300, COP)]),
             []
@@ -533,6 +585,6 @@ mod tests {
             (FxTrading, -100, USD),
             (ExpenseCategory, 100, USD),
         ];
-        assert_eq!(charges(&abroad), [told(ExpenseCategory, 400_000)]);
+        assert_eq!(charges(&abroad), [(ExpenseCategory, 400_000)]);
     }
 }
