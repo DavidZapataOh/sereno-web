@@ -69,6 +69,8 @@ impl Posting {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TransactionDraft {
+    /// Chosen before posting, so that `sealed` can be encrypted for it.
+    pub id: TransactionId,
     pub kind: TransactionKind,
     /// The day it happened, in the person's calendar.
     pub value_date: Date,
@@ -110,7 +112,7 @@ impl TransactionDraft {
             }
         }
         Ok(BalancedTransaction {
-            id: TransactionId::generate(),
+            id: self.id,
             kind: self.kind,
             value_date: self.value_date,
             reverses: None,
@@ -206,8 +208,8 @@ impl BalancedTransaction {
     }
 
     /// The transaction's link in the person's chain: SHA-256 of the previous
-    /// link and of everything stored about this one, so that no stored value
-    /// can change without breaking it. The first link follows 32 zero bytes.
+    /// link and of everything this one says, so that nothing in it can change
+    /// without breaking it. The first link follows 32 zero bytes.
     ///
     /// The encoding is fixed: the links already stored depend on it. Integers
     /// are big-endian, variable-length values carry their length, and optional
@@ -305,6 +307,7 @@ mod tests {
 
     fn draft(postings: Vec<Posting>) -> TransactionDraft {
         TransactionDraft {
+            id: TransactionId::generate(),
             kind: TransactionKind::Standard,
             value_date: date!(2026 - 03 - 15),
             sealed: None,

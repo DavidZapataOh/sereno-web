@@ -1,15 +1,18 @@
 //! The ledger's promises, kept by the code and by the database on its own.
 //! Postgres runs in a container (`store::testing`): needs a Docker daemon.
 
-use common::{Currency, UserId};
-use ledger::{Account, AccountSubtype, LedgerError, Posting, TransactionDraft, TransactionKind};
+use common::{Currency, Money, UserId};
+use ledger::{
+    Account, AccountSubtype, BusinessKind, LedgerError, Posting, PurposeId, TransactionDraft,
+    TransactionId, TransactionKind,
+};
 use proptest::{
     prelude::*,
     test_runner::{Config, TestRunner},
 };
 use sqlx::{PgConnection, PgPool, error::DatabaseError};
 use store::{
-    NewAccount, Store, StoreError, UnitOfWork,
+    NewAccount, NewBusiness, NewContract, Store, StoreError, UnitOfWork,
     testing::{Container, database, pool_as},
 };
 use time::{Date, Duration, macros::date};
@@ -64,6 +67,7 @@ async fn ledger() -> (Container, PgPool, Store) {
 
 fn transfer(from: &Account, to: &Account, amount: i64, value_date: Date) -> TransactionDraft {
     TransactionDraft {
+        id: TransactionId::generate(),
         kind: TransactionKind::Standard,
         value_date,
         sealed: None,
@@ -106,7 +110,7 @@ async fn a_late_movement_changes_the_past_but_not_what_was_known() {
         .expect("post");
     assert_eq!((february.sequence, march.sequence), (1, 2));
 
-    let bank = |balances: Vec<(ledger::AccountId, common::Money)>| {
+    let bank = |balances: Vec<(ledger::AccountId, Money)>| {
         balances
             .into_iter()
             .find_map(|(id, amount)| (id == books.bank.id).then_some(amount.amount_minor()))
@@ -357,6 +361,11 @@ async fn nobody_edits_what_was_posted_and_tampering_shows() {
             "UPDATE ledger_transaction SET recorded_at = recorded_at + interval '1 day' WHERE sequence = 3",
             3,
         ),
+        (
+            "UPDATE posting SET value_date = '2026-01-15' WHERE sequence = 2 AND position = 1",
+            "UPDATE posting SET value_date = '2026-03-15' WHERE sequence = 2",
+            2,
+        ),
         ("DELETE FROM ledger_transaction WHERE sequence = 1", "", 1),
     ] {
         let mut tx = admin.begin().await.expect("begin");
@@ -377,6 +386,180 @@ async fn nobody_edits_what_was_posted_and_tampering_shows() {
             .expect("undo");
             assert_eq!(verify().await, None);
         }
+    }
+}
+
+#[tokio::test]
+async fn everything_posted_is_read_back() {
+    let (_container, admin, store) = ledger().await;
+    let books = books(&store).await;
+    let mut work = store.unit_of_work(books.user).await.expect("begin");
+    let business = work
+        .create_business(NewBusiness {
+            kind: BusinessKind::FreelanceForeign,
+            ciiu: None,
+            issues_e_invoices: false,
+        })
+        .await
+        .expect("business");
+    let contract = work
+        .create_contract(NewContract {
+            business_id: business.id,
+            start_on: DAY,
+            end_on: None,
+        })
+        .await
+        .expect("contract");
+    let trading_usd = open(&mut work, AccountSubtype::FxTrading, Currency::USD).await;
+    let trading_cop = open(&mut work, AccountSubtype::FxTrading, Currency::COP).await;
+    work.commit().await.expect("commit");
+    let purpose = PurposeId::generate();
+    sqlx::query(
+        "INSERT INTO purpose (user_id, id, kind, envelope_account_id) VALUES ($1, $2, 'dian_tax', $3)",
+    )
+    .bind(books.user.as_uuid())
+    .bind(purpose.as_uuid())
+    .bind(books.envelope.id.as_uuid())
+    .execute(&admin)
+    .await
+    .expect("purpose");
+
+    let leg = |account, amount| Posting {
+        business_id: Some(business.id),
+        category: Some("services.design".into()),
+        purpose_id: Some(purpose),
+        contract_id: Some(contract.id),
+        counterparty_hmac: Some([3; 32]),
+        ..Posting::new(account, amount)
+    };
+    let conversion = TransactionDraft {
+        id: TransactionId::generate(),
+        kind: TransactionKind::FxConversion,
+        value_date: DAY,
+        sealed: Some(vec![1, 2, 3]),
+        postings: vec![
+            leg(&books.dollars, -10_000),
+            leg(&trading_usd, 10_000),
+            leg(&trading_cop, -39_500_000),
+            leg(&books.bank, 39_500_000),
+        ],
+    }
+    .balance()
+    .expect("balances");
+    let empty_text = TransactionDraft {
+        sealed: Some(vec![]),
+        ..transfer(&books.card, &books.bank, 1, DAY)
+    }
+    .balance()
+    .expect("balances");
+
+    let mut work = store.unit_of_work(books.user).await.expect("begin");
+    for transaction in [&conversion, &empty_text] {
+        work.post(transaction.clone()).await.expect("post");
+    }
+    assert_eq!(work.last_sequence().await.expect("read"), 2);
+    let stored: Vec<_> = work
+        .transactions(0, 10)
+        .await
+        .expect("read")
+        .into_iter()
+        .map(|posted| posted.transaction)
+        .collect();
+    assert_eq!(stored, [conversion.clone(), empty_text]);
+    let balances = work.balances(DAY, 1).await.expect("read");
+    for posting in conversion.postings() {
+        let expected = Money::new(posting.amount_minor, posting.currency);
+        assert!(balances.contains(&(posting.account_id, expected)));
+    }
+    work.reverse(conversion.id(), DAY).await.expect("reverse");
+    assert_eq!(work.broken_link().await.expect("verify"), None);
+    work.commit().await.expect("the database agrees");
+}
+
+/// What `UnitOfWork::post` never does, tried in plain SQL.
+#[tokio::test]
+async fn the_database_keeps_numbers_and_reversals_honest() {
+    let (_container, admin, store) = ledger().await;
+    let books = books(&store).await;
+    let mut work = store.unit_of_work(books.user).await.expect("begin");
+    let mut posted = Vec::new();
+    for amount in [5, 7] {
+        let draft = transfer(&books.card, &books.bank, amount, DAY);
+        posted.push(
+            work.post(draft.balance().expect("balances"))
+                .await
+                .expect("post"),
+        );
+    }
+    work.reverse(posted[0].id, DAY).await.expect("reverse");
+    work.commit().await.expect("commit");
+
+    // Three are posted: 5, 7, and 3 undoes the first.
+    let api = pool_as(&admin, "app_api", 1).await;
+    let follows = "ledger_transaction_follows_the_last";
+    let reverses = "ledger_transaction_reverses_exactly";
+    for (case, sequence, recorded_at, undone, amount, rule) in [
+        ("a gap", 5_i64, "now", None, 7_i64, follows),
+        ("back in time", 4, "2026-01-01", None, 7, follows),
+        (
+            "never",
+            4,
+            "infinity",
+            None,
+            7,
+            "ledger_transaction_recorded_at_check",
+        ),
+        ("another amount", 4, "now", Some(2_i64), -8, reverses),
+        ("not the opposite", 4, "now", Some(2), 7, reverses),
+        ("a reversal undone", 4, "now", Some(3), 5, reverses),
+        (
+            "no opposite",
+            4,
+            "now",
+            None,
+            i64::MIN,
+            "posting_amount_minor_check",
+        ),
+    ] {
+        let mut tx = api.begin().await.expect("begin");
+        act_as(&mut tx, books.user).await;
+        let header = sqlx::query(
+            "INSERT INTO ledger_transaction (user_id, sequence, id, recorded_at, value_date, kind, reverses, hash) \
+             VALUES ($1, $2, uuidv7(), $3::text::timestamptz, $4, $5, $6, sha256('x'))",
+        )
+        .bind(books.user.as_uuid())
+        .bind(sequence)
+        .bind(recorded_at)
+        .bind(DAY)
+        .bind(if undone.is_some() { "reversal" } else { "standard" })
+        .bind(undone)
+        .execute(&mut *tx)
+        .await;
+        let error = if let Err(error) = header {
+            error
+        } else {
+            let legs = sqlx::query(
+                    "INSERT INTO posting (user_id, sequence, position, account_id, currency, amount_minor, value_date) \
+                     VALUES ($1, $2, 1, $3, 'COP', $5, $7), ($1, $2, 2, $4, 'COP', $6, $7)",
+                )
+                .bind(books.user.as_uuid())
+                .bind(sequence)
+                .bind(books.bank.id.as_uuid())
+                .bind(books.card.id.as_uuid())
+                .bind(amount)
+                .bind(amount.checked_neg().unwrap_or(i64::MAX))
+                .bind(DAY)
+                .execute(&mut *tx)
+                .await;
+            match legs {
+                Err(error) => error,
+                Ok(_) => tx.commit().await.expect_err(case),
+            }
+        };
+        let broken = error
+            .as_database_error()
+            .and_then(DatabaseError::constraint);
+        assert_eq!(broken, Some(rule), "{case}: {error}");
     }
 }
 

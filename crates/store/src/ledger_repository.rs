@@ -153,8 +153,20 @@ impl UnitOfWork {
             .await
     }
 
-    /// The number of the last transaction recorded by `instant`, 0 if none:
-    /// what [`UnitOfWork::balances`] takes to answer as of then.
+    /// The number of the person's last transaction, 0 if none. A figure read
+    /// up to it can be read again at any time.
+    pub async fn last_sequence(&mut self) -> Result<i64, StoreError> {
+        Ok(query_scalar!(
+            r#"SELECT coalesce(max(sequence), 0) AS "sequence!" FROM ledger_transaction WHERE user_id = $1"#,
+            self.user.as_uuid(),
+        )
+        .fetch_one(&mut *self.tx)
+        .await?)
+    }
+
+    /// The number of the last transaction recorded by `instant`, 0 if none.
+    /// Close to the present the answer can still grow: a transaction is seen
+    /// once its unit of work commits, some time after it was recorded.
     pub async fn sequence_at(&mut self, instant: OffsetDateTime) -> Result<i64, StoreError> {
         Ok(query_scalar!(
             r#"SELECT coalesce((SELECT sequence FROM ledger_transaction
@@ -265,6 +277,19 @@ impl UnitOfWork {
     /// The first number whose transaction is missing or is not what was
     /// posted, if any. It cannot tell that the last ones are missing.
     pub async fn broken_link(&mut self) -> Result<Option<i64>, StoreError> {
+        // Postings repeat the transaction's day, which the link covers once.
+        let misdated = query_scalar!(
+            "SELECT min(p.sequence) FROM posting p JOIN ledger_transaction t USING (user_id, sequence) \
+             WHERE p.user_id = $1 AND p.value_date <> t.value_date",
+            self.user.as_uuid(),
+        )
+        .fetch_one(&mut *self.tx)
+        .await?;
+        let unlinked = self.first_unlinked().await?;
+        Ok(misdated.into_iter().chain(unlinked).min())
+    }
+
+    async fn first_unlinked(&mut self) -> Result<Option<i64>, StoreError> {
         let (mut sequence, mut previous) = (0, [0; 32]);
         loop {
             let page = self.transactions(sequence, PAGE).await?;
