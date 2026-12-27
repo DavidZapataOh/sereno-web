@@ -412,8 +412,8 @@ case "$*" in
   *) cat "$OHA_LOAD" ;;
 esac
 EOF
-  # The drill's own wait is logged among the host's commands; ssm-run.sh's polls are not.
-  printf '#!/bin/sh\n[ "$1" != 15 ] || echo "sleep 15" >>"$COMMANDS"\n' >"$fakes/sleep"
+  # The drill's own waits are logged among the host's commands; ssm-run.sh's polls are not.
+  printf '#!/bin/sh\ncase "$1" in 15 | 240) echo "sleep $1" >>"$COMMANDS" ;; esac\n' >"$fakes/sleep"
   chmod +x "$FAKE_RUN" "$fakes/oha" "$fakes/sleep"
   export PGBENCH_FIXTURE="$fixtures/pgbench-passed.txt"
 }
@@ -433,6 +433,11 @@ EOF
   [[ "$(head -1 "$COMMANDS")" == "rm -rf $d && mkdir -m 700 $d && base64 -d <<'PAYLOAD' | tar -xz --no-same-owner -C $d" ]]
   grep -qx "$d/migration-drill-host.sh prepare" "$COMMANDS"
   grep -qx "$d/migration-drill-host.sh pgbench 600" "$COMMANDS"
+  # The seeded table settles before anything is measured.
+  seeded="$(grep -nx "$d/migration-drill-host.sh prepare" "$COMMANDS" | cut -d: -f1)"
+  settled="$(grep -nx 'sleep 240' "$COMMANDS" | cut -d: -f1)"
+  measured="$(grep -nx "$d/migration-drill-host.sh pgbench 600" "$COMMANDS" | cut -d: -f1)"
+  [ "$seeded" -lt "$settled" ] && [ "$settled" -lt "$measured" ]
   # The load opens its connections before the migrations start.
   waited="$(grep -nx 'sleep 15' "$COMMANDS" | cut -d: -f1)"
   migrated="$(grep -nx "$d/migration-drill-host.sh migrate" "$COMMANDS" | cut -d: -f1)"
