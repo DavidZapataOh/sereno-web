@@ -245,16 +245,12 @@ async fn the_person_confirms_and_changes_their_mind() {
     let mut ana = Books::open(&store, COP).await;
     let (left, arrived) = ana.transfer(None).await;
     let (left, arrived) = (left.sequence, arrived.sequence);
-    let backwards = ana.work.confirm_transfer(arrived, left).await;
-    assert!(matches!(backwards, Err(StoreError::NotATransfer)));
     ana.work
         .confirm_transfer(left, arrived)
         .await
         .expect("confirm");
     assert_eq!(ana.settle().await, []);
     assert_eq!(ana.unclassified_and_in_transit(MONDAY).await, (0, 500));
-    let twice = ana.work.confirm_transfer(left, arrived).await;
-    assert!(matches!(twice, Err(StoreError::NotATransfer)));
 
     ana.work
         .reject_transfer(left, arrived)
@@ -564,4 +560,52 @@ async fn an_identifier_is_theirs_alone_and_can_be_taken_back() {
         .expect("again");
     assert_eq!(beto.settle().await, []);
     assert_eq!(beto.unclassified_and_in_transit(MONDAY).await, (0, 500));
+}
+
+#[tokio::test]
+async fn a_half_read_late_puts_the_recorded_transfer_in_doubt() {
+    let (_container, _admin, store) = start().await;
+    for right in [false, true] {
+        let mut ana = Books::open(&store, COP).await;
+        ana.work
+            .identify_account(ana.bank.id, [3; 32])
+            .await
+            .expect("identify");
+        let (bank, nequi) = (ana.bank.clone(), ana.nequi.clone());
+        let purchase = ana.movement(&bank, MONDAY, -500, None).await.sequence;
+        let arrived = ana
+            .movement(&nequi, FRIDAY, 500, Some([3; 32]))
+            .await
+            .sequence;
+        assert_eq!(ana.settle().await, [], "nothing else explains it yet");
+        let left = ana.movement(&bank, FRIDAY, -500, None).await.sequence;
+        let doubt = Transfer {
+            left: purchase,
+            arrived,
+            certain: false,
+        };
+        assert_eq!(ana.settle().await, [doubt]);
+        assert_eq!(ana.settle().await, [doubt], "until they answer");
+        if right {
+            // In any order.
+            ana.work
+                .confirm_transfer(arrived, purchase)
+                .await
+                .expect("confirm");
+            assert_eq!(ana.settle().await, []);
+            assert_eq!(ana.unclassified_and_in_transit(MONDAY).await, (0, 500));
+        } else {
+            ana.work
+                .reject_transfer(purchase, arrived)
+                .await
+                .expect("reject");
+            assert_eq!(ana.settle().await, [Transfer { left, ..doubt }]);
+            ana.work
+                .confirm_transfer(left, arrived)
+                .await
+                .expect("confirm");
+            assert_eq!(ana.unclassified_and_in_transit(MONDAY).await, (500, 0));
+        }
+        assert_eq!(ana.unclassified_and_in_transit(END).await, (500, 0));
+    }
 }

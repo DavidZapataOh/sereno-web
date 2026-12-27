@@ -145,6 +145,38 @@ pub fn find_transfers(legs: &[Leg], rejected: &[Rejected]) -> Vec<Transfer> {
     transfers
 }
 
+/// Of the transfers `recorded` as certain, from what left and what arrived,
+/// those that something in `legs` could be half of instead: it was read later.
+#[must_use]
+pub fn doubtful_transfers(
+    recorded: &[(Leg, Leg)],
+    legs: &[Leg],
+    rejected: &[Rejected],
+) -> Vec<Transfer> {
+    let key = |leg: &Leg| {
+        let currency = leg.amount.currency().to_string();
+        (currency, leg.amount.amount_minor())
+    };
+    let mut by_amount: BTreeMap<_, Vec<&Leg>> = BTreeMap::new();
+    for leg in legs {
+        by_amount.entry(key(leg)).or_default().push(leg);
+    }
+    let given = |left, arrived| link(left, arrived, rejected) == Some(Link::Given);
+    let like = |leg| by_amount.get(&key(leg)).into_iter().flatten();
+    recorded
+        .iter()
+        .filter(|(left, arrived)| {
+            like(left).any(|other| given(other, arrived))
+                || like(arrived).any(|other| given(left, other))
+        })
+        .map(|(left, arrived)| Transfer {
+            left: left.sequence,
+            arrived: arrived.sequence,
+            certain: false,
+        })
+        .collect()
+}
+
 /// A departure, an arrival and how well they go together.
 type Linked = (usize, usize, Link);
 
@@ -357,6 +389,34 @@ mod tests {
             find_transfers(&anew, &rejected)[0].certain,
             "another month's"
         );
+    }
+
+    #[test]
+    fn a_recorded_transfer_is_doubted_when_another_half_fits_as_well() {
+        let purchase = leg(1, BANK, 0, -500, None);
+        let arrived = leg(2, NEQUI, 4, 500, Some(BANK));
+        let recorded = [(purchase, arrived)];
+        let doubts = |leg| doubtful_transfers(&recorded, &[leg], &[]);
+        let asked = Transfer {
+            left: 1,
+            arrived: 2,
+            certain: false,
+        };
+        assert_eq!(doubts(leg(3, BANK, 4, -500, None)), [asked]);
+        for unrelated in [
+            leg(3, BANK, 4, -501, None),
+            leg(3, NU, 4, -500, None),
+            leg(3, BANK, 9, -500, None),
+            leg(3, NEQUI, 4, 500, None),
+        ] {
+            assert_eq!(doubts(unrelated), []);
+        }
+        let recorded = [(
+            leg(1, BANK, 0, -500, Some(NEQUI)),
+            leg(2, NEQUI, 1, 500, None),
+        )];
+        let income_first = doubtful_transfers(&recorded, &[leg(3, NEQUI, 2, 500, None)], &[]);
+        assert_eq!(income_first, [asked]);
     }
 
     #[test]
