@@ -14,10 +14,11 @@ use aws_sdk_dynamodb::{
 };
 use common::UserId;
 use serde::{Serialize, de::DeserializeOwned};
+use zeroize::Zeroizing;
 
 use crate::{
     BoxError, VaultError,
-    sealing::{Place, Sealer, USER},
+    sealing::{Entity, Place, Sealer, USER},
 };
 
 const KEY_ID: &str = "branch-key-id";
@@ -198,6 +199,43 @@ impl Vault {
             Err(_) => return Err(VaultError::Rejected),
         };
         ciborium::from_reader(plaintext.as_slice()).map_err(|_| VaultError::Decode)
+    }
+
+    /// Makes the key behind the fingerprints of a new person, sealed for their
+    /// row in `person_key`. It is made once: with another one, all they have
+    /// would look new.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the person has no key to seal it with, or the keys
+    /// cannot be reached.
+    pub async fn make_fingerprint_key(&self, user: UserId) -> Result<Vec<u8>, VaultError> {
+        let mut key = Zeroizing::new([0; 32]);
+        aws_lc_rs::rand::fill(&mut *key).map_err(VaultError::unavailable)?;
+        self.seal(&fingerprint_key(user), &*key).await
+    }
+
+    /// Opens what [`Self::make_fingerprint_key`] sealed.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`Self::open`].
+    pub async fn open_fingerprint_key(
+        &self,
+        user: UserId,
+        sealed: &[u8],
+    ) -> Result<Zeroizing<[u8; 32]>, VaultError> {
+        self.open(&fingerprint_key(user), sealed)
+            .await
+            .map(Zeroizing::new)
+    }
+}
+
+const fn fingerprint_key(user: UserId) -> Place {
+    Place {
+        user,
+        entity: Entity::PersonKey,
+        row: *user.as_uuid(),
     }
 }
 

@@ -399,8 +399,13 @@ async fn transactions_posted_before_the_ledger_end_was_kept_have_one() {
     let store = Store::new(pool_as(&admin, "app_api", 1).await);
     let user = UserId::new(Uuid::now_v7());
     let day = date!(2026 - 03 - 15);
+    // Not `create_person`: it writes to tables that are not there yet.
+    sqlx::query("INSERT INTO person (user_id) VALUES ($1)")
+        .bind(user.as_uuid())
+        .execute(&admin)
+        .await
+        .expect("person");
     let mut work = store.unit_of_work(user).await.expect("begin");
-    work.create_person().await.expect("person");
     let cash = work
         .open_account(NewAccount {
             subtype: AccountSubtype::Cash,

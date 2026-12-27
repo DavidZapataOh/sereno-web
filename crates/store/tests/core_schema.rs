@@ -26,6 +26,7 @@ INSERT INTO business (user_id, id, kind) VALUES
 SELECT set_config('app.user_id', '01934f5e-0000-7000-8000-00000000000a', true);
 INSERT INTO person (user_id, document_type, document_number_hmac, nit_last_two) VALUES
   ('01934f5e-0000-7000-8000-00000000000a', 'cc', sha256('ana'), '07');
+INSERT INTO person_key (user_id, sealed) VALUES ('01934f5e-0000-7000-8000-00000000000a', 'sealed');
 INSERT INTO person_tax_profile (user_id, valid_from, tax_residence, regime, vat_responsible) VALUES
   ('01934f5e-0000-7000-8000-00000000000a', '2026-01-01', 'CO', 'ordinary', false);
 INSERT INTO business (user_id, id, kind) VALUES
@@ -165,6 +166,7 @@ async fn broken_rules_are_rejected_with_their_sqlstate() {
         // Only what can change may be updated, and services delete nothing.
         ("42501", "UPDATE account SET currency = 'USD' WHERE user_id = $A".into()),
         ("42501", "UPDATE payment SET amount_minor = 2 WHERE user_id = $A".into()),
+        ("42501", "UPDATE person_key SET sealed = 'other' WHERE user_id = $A".into()),
         ("42501", "DELETE FROM document".into()),
         ("42501", "INSERT INTO currency (code, minor_unit_exponent, name) VALUES ('EUR', 2, 'Euro')".into()),
     ];

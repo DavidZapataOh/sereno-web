@@ -34,6 +34,7 @@ const AT_ONCE: usize = 64;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Entity {
     Person,
+    PersonKey,
     Business,
     Account,
     Contract,
@@ -49,6 +50,7 @@ impl Entity {
     const fn as_str(self) -> &'static str {
         match self {
             Self::Person => "person",
+            Self::PersonKey => "person_key",
             Self::Business => "business",
             Self::Account => "account",
             Self::Contract => "contract",

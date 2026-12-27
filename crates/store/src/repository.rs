@@ -128,14 +128,31 @@ impl UnitOfWork {
         Ok(self.tx.commit().await?)
     }
 
-    pub async fn create_person(&mut self) -> Result<(), StoreError> {
+    /// Saves a new person, with the key of their fingerprints already sealed.
+    pub async fn create_person(&mut self, sealed_key: &[u8]) -> Result<(), StoreError> {
         query!(
             "INSERT INTO person (user_id) VALUES ($1)",
             self.user.as_uuid()
         )
         .execute(&mut *self.tx)
         .await?;
+        query!(
+            "INSERT INTO person_key (user_id, sealed) VALUES ($1, $2)",
+            self.user.as_uuid(),
+            sealed_key,
+        )
+        .execute(&mut *self.tx)
+        .await?;
         Ok(())
+    }
+
+    /// The key of the person's fingerprints, as it was sealed.
+    pub async fn sealed_key(&mut self) -> Result<Vec<u8>, StoreError> {
+        let row = query!(
+            "SELECT sealed FROM person_key WHERE user_id = $1",
+            self.user.as_uuid()
+        );
+        Ok(row.fetch_one(&mut *self.tx).await?.sealed)
     }
 
     pub async fn create_business(&mut self, new: NewBusiness) -> Result<Business, StoreError> {

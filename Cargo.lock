@@ -6184,16 +6184,22 @@ name = "vault"
 version = "0.0.0"
 dependencies = [
  "aws-esdk",
+ "aws-lc-rs",
  "aws-sdk-dynamodb",
  "aws-sdk-kms",
  "aws-smithy-mocks",
  "ciborium",
  "common",
+ "ledger",
  "serde",
+ "sqlx",
+ "store",
  "testcontainers",
  "thiserror",
+ "time",
  "tokio",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]

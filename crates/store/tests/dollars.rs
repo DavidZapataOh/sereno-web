@@ -62,7 +62,7 @@ impl Books {
     async fn open(store: &Store) -> Self {
         let user = UserId::new(Uuid::now_v7());
         let mut work = store.unit_of_work(user).await.expect("begin");
-        work.create_person().await.expect("person");
+        work.create_person(b"sealed").await.expect("person");
         let mut accounts = Vec::new();
         for (subtype, currency) in [
             (AccountSubtype::UsdWallet, USD),
