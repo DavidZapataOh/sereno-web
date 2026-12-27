@@ -211,6 +211,8 @@ async fn simultaneous_posts_get_consecutive_numbers() {
     assert!(posted.is_sorted_by_key(|posted| posted.recorded_at));
 }
 
+type Leg<'a> = (ledger::AccountId, &'a str, i64);
+
 #[tokio::test]
 async fn the_database_refuses_what_does_not_balance() {
     let (_container, admin, store) = ledger().await;
@@ -219,7 +221,7 @@ async fn the_database_refuses_what_does_not_balance() {
     let (bank, card) = (books.bank.id, books.card.id);
     let (dollars, envelope) = (books.dollars.id, books.envelope.id);
 
-    let cases: [(&str, Date, Vec<(ledger::AccountId, &str, i64)>); 7] = [
+    let cases: [(&str, Date, Vec<Leg>); 7] = [
         (
             "it does not sum zero",
             DAY,
@@ -499,14 +501,14 @@ fn every_past_state_is_reproduced() {
                         {
                             *expected.entry(*account.as_uuid()).or_insert(0) += amount;
                         }
-                        let read: std::collections::BTreeMap<Uuid, i64> = work
+                        let answer: std::collections::BTreeMap<Uuid, i64> = work
                             .balances(on(asked), known)
                             .await
                             .expect("read")
                             .into_iter()
                             .map(|(account, amount)| (*account.as_uuid(), amount.amount_minor()))
                             .collect();
-                        prop_assert_eq!(read, expected);
+                        prop_assert_eq!(answer, expected);
                     }
                     prop_assert_eq!(work.broken_link().await.expect("verify"), None);
                     Ok(())
