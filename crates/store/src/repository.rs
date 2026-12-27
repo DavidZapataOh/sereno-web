@@ -31,6 +31,10 @@ pub enum StoreError {
     /// valued. Another day's never stands in for it.
     #[error("there is no official rate for {day}")]
     RateMissing { day: Date },
+    /// A reading without facts, which would undo what others found in its
+    /// source, or of a source without an id.
+    #[error("nothing was read from a known source")]
+    NothingRead,
     #[error(transparent)]
     Ledger(#[from] LedgerError),
     #[error(transparent)]

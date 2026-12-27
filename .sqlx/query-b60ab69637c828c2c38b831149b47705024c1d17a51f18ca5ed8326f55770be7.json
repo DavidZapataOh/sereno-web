@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO source_reading (user_id, source_hmac, number, source, document_id, sealed_id, extractor_kind, extractor, extractor_version) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bytea",
+        "Int8",
+        "Text",
+        "Uuid",
+        "Bytea",
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b60ab69637c828c2c38b831149b47705024c1d17a51f18ca5ed8326f55770be7"
+}

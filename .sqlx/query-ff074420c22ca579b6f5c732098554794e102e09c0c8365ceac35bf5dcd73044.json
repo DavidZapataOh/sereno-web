@@ -1,0 +1,65 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT number, extractor_kind, extractor, extractor_version FROM source_reading WHERE user_id = $1 AND source_hmac = $2 ORDER BY number DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "number",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "source_reading",
+            "name": "number"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "extractor_kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "source_reading",
+            "name": "extractor_kind"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "extractor",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "source_reading",
+            "name": "extractor"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "extractor_version",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "source_reading",
+            "name": "extractor_version"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "ff074420c22ca579b6f5c732098554794e102e09c0c8365ceac35bf5dcd73044"
+}

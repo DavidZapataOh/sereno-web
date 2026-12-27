@@ -6,6 +6,7 @@ mod connect;
 mod exchange_repository;
 mod ledger_repository;
 pub mod migrate;
+mod origin_repository;
 mod rate_repository;
 mod repository;
 #[cfg(feature = "testing")]
@@ -16,6 +17,7 @@ pub use connect::{
 };
 
 pub use ledger_repository::Posted;
+pub use origin_repository::Recorded;
 pub use rate_repository::RateResponse;
 pub use repository::{NewAccount, NewBusiness, NewContract, Store, StoreError, UnitOfWork};
 
