@@ -5,6 +5,7 @@ use sqlx::{ConnectOptions as _, postgres::PgConnectOptions};
 mod connect;
 mod ledger_repository;
 pub mod migrate;
+mod rate_repository;
 mod repository;
 #[cfg(feature = "testing")]
 pub mod testing;
@@ -14,6 +15,7 @@ pub use connect::{
 };
 
 pub use ledger_repository::Posted;
+pub use rate_repository::RateResponse;
 pub use repository::{NewAccount, NewBusiness, NewContract, Store, StoreError, UnitOfWork};
 
 /// Schema migrations, in order.

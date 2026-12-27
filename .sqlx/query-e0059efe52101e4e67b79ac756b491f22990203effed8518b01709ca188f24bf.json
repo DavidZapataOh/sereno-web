@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO exchange_rate (base, quote, day, value_e8) SELECT base, quote, day, value_e8 FROM unnest($1::text[], $2::text[], $3::date[], $4::bigint[]) AS new (base, quote, day, value_e8) ORDER BY base, quote, day ON CONFLICT (base, quote, day) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "TextArray",
+        "DateArray",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e0059efe52101e4e67b79ac756b491f22990203effed8518b01709ca188f24bf"
+}
