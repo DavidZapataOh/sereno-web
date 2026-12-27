@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 
 use common::{Currency, Money, MoneyError};
 use ledger::{
-    AccountKind, AccountSubtype, BusinessId, Crossing, LineKind, Position, Rate, RateValue,
-    ResultLine, Results, Share,
+    AccountKind, AccountSubtype, BusinessId, Crossing, LineKind, Part, Position, Rate, RateValue,
+    Reported, ResultLine, Results, Share, share_out,
 };
 use sqlx::{query, query_scalar};
 use time::Date;
@@ -29,6 +29,23 @@ fn in_pesos(amount: Money, day: Date, value: Option<i64>) -> Result<Money, Store
         value: RateValue::from_e8(value).map_err(decode)?,
     };
     Ok(rate.convert(amount)?)
+}
+
+/// What the `dollars` of one movement are worth in pesos, each with the
+/// official rate of its day: what was given for them when they were exchanged
+/// for `pesos`.
+fn worth(dollars: &[(Money, Option<i64>)], day: Date, pesos: i64) -> Result<Vec<i64>, StoreError> {
+    let amounts: Vec<_> = dollars
+        .iter()
+        .map(|(each, _)| each.amount_minor())
+        .collect();
+    if pesos != 0 && amounts.iter().copied().map(i128::from).sum::<i128>() != 0 {
+        return Ok(share_out(-pesos, &amounts)?);
+    }
+    let official = dollars
+        .iter()
+        .map(|(each, rate)| in_pesos(*each, day, *rate));
+    official.map(|each| Ok(each?.amount_minor())).collect()
 }
 
 fn add(total: &mut i64, amount: Money) -> Result<(), StoreError> {
@@ -83,7 +100,7 @@ impl UnitOfWork {
         let rows = query!(
             r#"SELECT CASE WHEN a.subtype = 'unclassified' THEN coalesce(p.business_id, (SELECT qa.business_id FROM posting q JOIN account qa ON qa.user_id = q.user_id AND qa.id = q.account_id
                                  WHERE q.user_id = p.user_id AND q.sequence = p.sequence AND qa.kind IN ('asset', 'liability')
-                                 ORDER BY abs(q.amount_minor) DESC, q.position LIMIT 1))
+                                 ORDER BY q.currency = p.currency DESC, abs(q.amount_minor) DESC, q.position LIMIT 1))
                            ELSE p.business_id END AS business_id, a.kind AS "kind!", p.category, p.currency, p.amount_minor > 0 AS "debit!",
                       CASE WHEN p.currency <> $5 THEN p.sequence END AS sequence,
                       min(p.value_date) AS "day!", min(r.value_e8) AS value_e8, sum(p.amount_minor)::bigint AS "amount!"
@@ -178,7 +195,7 @@ impl UnitOfWork {
                         CASE WHEN a.kind IN ('asset', 'liability') THEN a.business_id
                              WHEN a.kind = 'equity' THEN coalesce(p.business_id, (SELECT qa.business_id FROM posting q JOIN account qa ON qa.user_id = q.user_id AND qa.id = q.account_id
                                  WHERE q.user_id = p.user_id AND q.sequence = p.sequence AND qa.kind IN ('asset', 'liability')
-                                 ORDER BY abs(q.amount_minor) DESC, q.position LIMIT 1))
+                                 ORDER BY q.currency = p.currency DESC, abs(q.amount_minor) DESC, q.position LIMIT 1))
                              ELSE p.business_id END AS of
                  FROM movement m
                  JOIN posting p ON p.user_id = $1 AND p.sequence = m.sequence
@@ -207,20 +224,23 @@ impl UnitOfWork {
             let (in_cop, foreign): (Vec<_>, Vec<_>) = movement
                 .iter()
                 .partition(|row| row.currency == PESOS.to_string());
+            let mut shares: BTreeMap<_, i64> = BTreeMap::new();
             let mut pesos = 0;
             for row in &in_cop {
                 add(&mut pesos, Money::new(row.amount, PESOS))?;
+                add(
+                    shares.entry(row.of).or_default(),
+                    Money::new(row.amount, PESOS),
+                )?;
             }
-            let mut shares: BTreeMap<_, i64> = BTreeMap::new();
-            for row in movement {
+            let dollars = foreign.iter().map(|row| {
                 let currency = row.currency.parse().map_err(decode)?;
-                // Dollars exchanged are worth what was given for them.
-                let amount = if currency != PESOS && foreign.len() == 1 && pesos != 0 {
-                    Money::new(-pesos, PESOS)
-                } else {
-                    in_pesos(Money::new(row.amount, currency), row.day, row.value_e8)?
-                };
-                add(shares.entry(row.of).or_default(), amount)?;
+                Ok((Money::new(row.amount, currency), row.value_e8))
+            });
+            let dollars = dollars.collect::<Result<Vec<_>, StoreError>>()?;
+            let values = worth(&dollars, movement[0].day, pesos)?;
+            for (row, value) in foreign.iter().zip(values) {
+                add(shares.entry(row.of).or_default(), Money::new(value, PESOS))?;
             }
             let shares: Vec<_> = shares
                 .into_iter()
@@ -242,5 +262,73 @@ impl UnitOfWork {
                 amount: Money::new(amount, PESOS),
             })
             .collect())
+    }
+
+    /// What banks and card issuers saw from `from` to `until`, both included.
+    /// Not what was in an account when it was opened in the ledger, nor what
+    /// was reversed.
+    pub async fn reported(
+        &mut self,
+        from: Date,
+        until: Date,
+        known: i64,
+    ) -> Result<Reported, StoreError> {
+        let rows = query!(
+            r#"SELECT p.sequence, p.value_date, p.category, p.currency, p.amount_minor, r.value_e8 AS "value_e8?",
+                      a.subtype, CASE WHEN a.subtype = 'unclassified' THEN
+                        (SELECT oa.subtype FROM posting o JOIN account oa ON oa.user_id = o.user_id AND oa.id = o.account_id
+                         WHERE o.user_id = p.user_id AND o.sequence = half.other_side AND oa.subtype = ANY($6)
+                           AND sign(o.amount_minor) = sign(p.amount_minor)
+                         ORDER BY abs(o.amount_minor) DESC, o.position LIMIT 1) END AS settled_with
+               FROM ledger_transaction t
+               JOIN posting p ON p.user_id = t.user_id AND p.sequence = t.sequence
+               JOIN account a ON a.user_id = p.user_id AND a.id = p.account_id AND a.kind <> 'memo'
+               LEFT JOIN classification half ON half.user_id = t.user_id AND half.about = t.sequence AND half.sequence <= $4
+                 AND NOT EXISTS (SELECT FROM ledger_transaction undo
+                                 WHERE undo.user_id = half.user_id AND undo.reverses = half.sequence AND undo.sequence <= $4)
+               LEFT JOIN exchange_rate r ON r.base = p.currency AND r.quote = $5 AND r.day = p.value_date
+               WHERE t.user_id = $1 AND t.sequence <= $4 AND t.kind <> 'reversal'
+                 AND NOT EXISTS (SELECT FROM ledger_transaction undo
+                                 WHERE undo.user_id = t.user_id AND undo.reverses = t.sequence AND undo.sequence <= $4)
+                 AND t.sequence IN (
+                   SELECT seen.sequence FROM account sa
+                   JOIN posting seen ON seen.user_id = sa.user_id AND seen.account_id = sa.id AND seen.currency = sa.currency
+                     AND seen.value_date BETWEEN $2 AND $3
+                     AND CASE WHEN sa.subtype = 'credit_card' THEN seen.amount_minor < 0 ELSE seen.amount_minor > 0 END
+                   WHERE sa.user_id = $1 AND sa.subtype IN ('bank_deposit', 'usd_wallet', 'credit_card'))
+               ORDER BY p.sequence, p.position"#,
+            self.user.as_uuid(),
+            from,
+            until,
+            known,
+            PESOS.to_string(),
+            &AccountSubtype::OWN.map(|subtype| subtype.as_str().to_owned()),
+        )
+        .fetch_all(&mut *self.tx)
+        .await?;
+        let mut reported = Reported::default();
+        for movement in rows.chunk_by(|one, other| one.sequence == other.sequence) {
+            let parts = movement
+                .iter()
+                .map(|row| {
+                    Ok(Part {
+                        account: row.subtype.parse().map_err(decode)?,
+                        settled_with: row
+                            .settled_with
+                            .as_deref()
+                            .map(str::parse)
+                            .transpose()
+                            .map_err(decode)?,
+                        category: row.category.clone(),
+                        amount: Money::new(row.amount_minor, row.currency.parse().map_err(decode)?),
+                    })
+                })
+                .collect::<Result<Vec<_>, StoreError>>()?;
+            let rate = movement.iter().find_map(|row| row.value_e8);
+            reported.count(&parts, |amount| {
+                in_pesos(amount, movement[0].value_date, rate)
+            })?;
+        }
+        Ok(reported)
     }
 }

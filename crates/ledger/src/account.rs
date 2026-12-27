@@ -17,6 +17,7 @@ text_enum! {
 }
 
 text_enum! {
+    #[derive(PartialOrd, Ord)]
     AccountSubtype {
         BankDeposit = "bank_deposit",
         UsdWallet = "usd_wallet",

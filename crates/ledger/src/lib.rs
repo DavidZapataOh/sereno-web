@@ -27,7 +27,10 @@ pub use origin::{
     SourceKind, compare,
 };
 pub use rate::{InvalidRate, Rate, RateSource, RateValue};
-pub use report::{Crossing, LineKind, Position, ResultLine, Results, Share};
+pub use report::{
+    Crossing, DepositSource, LineKind, Part, Position, Reported, ResultLine, Results, Share,
+    share_out,
+};
 pub use text_enum::UnknownValue;
 pub use transaction::{
     BalancedTransaction, LedgerError, PostedTransaction, Posting, TransactionDraft, TransactionKind,
