@@ -3,6 +3,7 @@
 //! encryption context it was made with.
 
 mod database;
+mod files;
 mod world;
 
 use std::{

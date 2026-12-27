@@ -4,9 +4,11 @@
 //! Built on the hierarchical keyring of the AWS Encryption SDK:
 //! <https://docs.aws.amazon.com/encryption-sdk/latest/developer-guide/use-hierarchical-keyring.html>.
 
+mod files;
 mod keys;
 mod sealing;
 
+pub use files::{Files, MAX_FILE_BYTES};
 pub use keys::{KeyAdmin, KeyStoreConfig, Vault};
 pub use sealing::{Entity, Place};
 
@@ -21,9 +23,13 @@ pub enum VaultError {
     /// Altered, sealed for another place, or under a key destroyed since.
     #[error("the sealed value does not belong here or was altered")]
     Rejected,
-    /// The key store or KMS did not answer. Trying again may work.
-    #[error("the keys cannot be reached")]
+    /// AWS did not answer, or not as it should. Trying again may work.
+    #[error("AWS cannot be reached")]
     Unavailable(#[source] BoxError),
+    #[error("there is no such file")]
+    Missing,
+    #[error("the file is larger than what is taken")]
+    TooLarge,
     #[error("the value cannot be encoded")]
     Encode,
     /// It opened, but it does not hold what was expected.
