@@ -35,7 +35,7 @@ setup() {
   cat >"$fakes/temporal" <<'EOF'
 #!/usr/bin/env bash
 arg() { local name="$1"; shift; while [ $# -gt 0 ]; do [ "$1" = "$name" ] && { echo "$2"; return; }; shift; done; }
-printf 'temporal %s [address=%s key=%s]\n' "$*" "${TEMPORAL_ADDRESS:-}" "${TEMPORAL_API_KEY:+set}" >>"$CALLS"
+printf 'temporal %s [address=%s key=%s]\n' "$*" "${TEMPORAL_ADDRESS:-}" "$([ "${TEMPORAL_API_KEY:-}" = head.payload.signature ] && echo set)" >>"$CALLS"
 if [ "$1 $2" = "workflow count" ]; then
   [ -z "${FAIL_count:-}" ] || { echo "Error: count failed" >&2; exit 1; }
   n=$(($(cat "$DEPLOYMENT.counted" 2>/dev/null || echo 0) + 1)) && echo "$n" >"$DEPLOYMENT.counted"
@@ -107,7 +107,7 @@ EOF
 echo "aws $*" >>"$CALLS"
 case "$*" in
   "secretsmanager get-secret-value --secret-id sereno/prod/temporal/api-key --query SecretString --output text")
-    echo "tmprl_apikey_0123456789abcdef" ;;
+    echo "${API_KEY_SECRET:-{\"key_id\":\"k1\",\"token\":\"head.payload.signature\",\"expires_at\":\"2027-01-26T00:00:00Z\"\}}" ;;
   "secretsmanager get-secret-value --secret-id sereno/prod/grafana/tokens --query SecretString --output text")
     echo '{"alerting_read_token": "glsa_readtoken0123456789abcdef"}' ;;
   *) exit 1 ;;
@@ -222,8 +222,19 @@ minutes() { grep -c '^sleep 60$' "$CALLS"; }
 
   [ "$status" -eq 0 ]
   [ -z "$(grep '^temporal' "$CALLS" | grep -v '\[address=us-east-1.aws.api.temporal.io:7233 key=set\]$')" ]
-  run ! grep -q tmprl_apikey "$CALLS"
+  run ! grep -q head.payload.signature "$CALLS"
   run ! grep -q glsa_readtoken "$CALLS"
+}
+
+@test "rollout: a secret without the key's token stops before anything ramps" {
+  for secret in '{"token":""}' '{"key_id":"k1"}' 'head.payload.signature'; do
+    API_KEY_SECRET="$secret" run --separate-stderr "$script" v2 b
+
+    [ "$status" -eq 1 ]
+    [[ "$stderr" == *"the Temporal API key secret holds no token"* ]]
+    [[ "$stderr" != *payload* ]]
+  done
+  run ! grep -q '^temporal' "$CALLS"
 }
 
 @test "rollout: an alert for the new build stops its ramp and its slot" {

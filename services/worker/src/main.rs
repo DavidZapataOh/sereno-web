@@ -7,7 +7,7 @@ use temporalio_sdk::{Runtime, Worker};
 use tokio::signal::unix::{SignalKind, signal};
 use worker::{
     codec::AesGcmCodec,
-    config::{Config, codec_key, keep_api_key_fresh, secret},
+    config::{Config, api_key, codec_key, keep_api_key_fresh, secret},
     official_rates::{
         DATOS_ABIERTOS, OfficialRatesActivities, SUPERFINANCIERA, Sources, ensure_schedule,
     },
@@ -45,7 +45,7 @@ async fn run() -> Result<(), BoxError> {
         codec_key(&secret(&secrets, &config.codec_key_secret_id).await?)?,
         config.codec_key_secret_id,
     );
-    let api_key = secret(&secrets, &config.api_key_secret_id).await?;
+    let api_key = api_key(&secret(&secrets, &config.api_key_secret_id).await?)?;
     let client = connect(&config.address, &config.namespace, Some(&api_key), codec).await?;
     tokio::spawn(keep_api_key_fresh(
         secrets,
