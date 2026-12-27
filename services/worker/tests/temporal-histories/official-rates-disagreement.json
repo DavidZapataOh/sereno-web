@@ -1,0 +1,384 @@
+{
+  "events": [
+    {
+      "event_id": 1,
+      "event_time": "2026-12-27T03:39:13.457014336Z",
+      "event_type": 1,
+      "version": 0,
+      "task_id": 1048606,
+      "worker_may_ignore": false,
+      "user_metadata": null,
+      "links": [],
+      "principal": null,
+      "event_group_markers": [],
+      "attributes": {
+        "WorkflowExecutionStartedEventAttributes": {
+          "workflow_type": { "name": "OfficialRates" },
+          "parent_workflow_namespace": "",
+          "parent_workflow_namespace_id": "",
+          "parent_workflow_execution": null,
+          "parent_initiated_event_id": 0,
+          "task_queue": { "name": "sereno", "kind": 1, "normal_name": "" },
+          "input": null,
+          "workflow_execution_timeout": null,
+          "workflow_run_timeout": null,
+          "workflow_task_timeout": "10.000000000s",
+          "continued_execution_run_id": "",
+          "initiator": 0,
+          "continued_failure": null,
+          "last_completion_result": null,
+          "original_execution_run_id": "01a2b594-bcb1-7037-b2b4-b188921572a1",
+          "identity": "temporal-scheduler-default-official-rates",
+          "first_execution_run_id": "01a2b594-bcb1-7037-b2b4-b188921572a1",
+          "retry_policy": null,
+          "attempt": 1,
+          "workflow_execution_expiration_time": null,
+          "cron_schedule": "",
+          "first_workflow_task_backoff": "0.000000000s",
+          "memo": null,
+          "search_attributes": {
+            "indexedFields": {
+              "TemporalScheduledStartTime": {
+                "metadata": {
+                  "type": "RGF0ZXRpbWU=",
+                  "encoding": "anNvbi9wbGFpbg=="
+                },
+                "data": "IjIwMjYtMTItMjdUMDM6Mzk6MTNaIg=="
+              },
+              "TemporalScheduledById": {
+                "metadata": {
+                  "encoding": "anNvbi9wbGFpbg==",
+                  "type": "S2V5d29yZA=="
+                },
+                "data": "Im9mZmljaWFsLXJhdGVzIg=="
+              }
+            }
+          },
+          "prev_auto_reset_points": null,
+          "header": null,
+          "parent_initiated_event_version": 0,
+          "workflow_id": "official-rates-2026-12-27T03:39:13Z",
+          "source_version_stamp": null,
+          "completion_callbacks": [],
+          "root_workflow_execution": null,
+          "inherited_build_id": "",
+          "versioning_override": null,
+          "parent_pinned_worker_deployment_version": "",
+          "priority": null,
+          "inherited_pinned_version": null,
+          "inherited_auto_upgrade_info": null,
+          "eager_execution_accepted": false,
+          "declined_target_version_upgrade": null,
+          "time_skipping_config": null,
+          "time_skipping_state_propagation": null
+        }
+      }
+    },
+    {
+      "event_id": 2,
+      "event_time": "2026-12-27T03:39:13.457042795Z",
+      "event_type": 5,
+      "version": 0,
+      "task_id": 1048607,
+      "worker_may_ignore": false,
+      "user_metadata": null,
+      "links": [],
+      "principal": null,
+      "event_group_markers": [],
+      "attributes": {
+        "WorkflowTaskScheduledEventAttributes": {
+          "task_queue": { "name": "sereno", "kind": 1, "normal_name": "" },
+          "start_to_close_timeout": "10.000000000s",
+          "attempt": 1
+        }
+      }
+    },
+    {
+      "event_id": 3,
+      "event_time": "2026-12-27T03:39:13.758509503Z",
+      "event_type": 6,
+      "version": 0,
+      "task_id": 1048635,
+      "worker_may_ignore": false,
+      "user_metadata": null,
+      "links": [],
+      "principal": null,
+      "event_group_markers": [],
+      "attributes": {
+        "WorkflowTaskStartedEventAttributes": {
+          "scheduled_event_id": 2,
+          "identity": "69123@MacBook-Air-de-David-2.local",
+          "request_id": "48923c99-265e-4556-a666-1c3946ae13a3",
+          "suggest_continue_as_new": false,
+          "suggest_continue_as_new_reasons": [],
+          "target_worker_deployment_version_changed": false,
+          "history_size_bytes": 422,
+          "worker_version": { "buildId": "8a76d55a" },
+          "build_id_redirect_counter": 0
+        }
+      }
+    },
+    {
+      "event_id": 4,
+      "event_time": "2026-12-27T03:39:13.766283628Z",
+      "event_type": 7,
+      "version": 0,
+      "task_id": 1048640,
+      "worker_may_ignore": false,
+      "user_metadata": null,
+      "links": [],
+      "principal": null,
+      "event_group_markers": [],
+      "attributes": {
+        "WorkflowTaskCompletedEventAttributes": {
+          "scheduled_event_id": 2,
+          "started_event_id": 3,
+          "identity": "69123@MacBook-Air-de-David-2.local",
+          "binary_checksum": "",
+          "worker_version": { "buildId": "8a76d55a" },
+          "sdk_metadata": {
+            "core_used_flags": [1, 2, 3],
+            "lang_used_flags": [],
+            "sdk_name": "temporal-rust",
+            "sdk_version": "1.1.2"
+          },
+          "metering_metadata": {},
+          "deployment": null,
+          "versioning_behavior": 0,
+          "worker_deployment_version": "",
+          "worker_deployment_name": "",
+          "deployment_version": null
+        }
+      }
+    },
+    {
+      "event_id": 5,
+      "event_time": "2026-12-27T03:39:13.766437670Z",
+      "event_type": 10,
+      "version": 0,
+      "task_id": 1048641,
+      "worker_may_ignore": false,
+      "user_metadata": null,
+      "links": [],
+      "principal": null,
+      "event_group_markers": [],
+      "attributes": {
+        "ActivityTaskScheduledEventAttributes": {
+          "activity_id": "1",
+          "activity_type": {
+            "name": "OfficialRatesActivities::load_official_rates"
+          },
+          "task_queue": { "name": "sereno", "kind": 1, "normal_name": "" },
+          "header": {},
+          "input": null,
+          "schedule_to_close_timeout": "0.000000000s",
+          "schedule_to_start_timeout": "0.000000000s",
+          "start_to_close_timeout": "600.000000000s",
+          "heartbeat_timeout": "0.000000000s",
+          "workflow_task_completed_event_id": 4,
+          "retry_policy": {
+            "initialInterval": "60.000000000s",
+            "backoffCoefficient": 2.0,
+            "maximumInterval": "6000.000000000s",
+            "maximumAttempts": 3
+          },
+          "use_workflow_build_id": true,
+          "priority": null
+        }
+      }
+    },
+    {
+      "event_id": 6,
+      "event_time": "2026-12-27T03:39:13.766731920Z",
+      "event_type": 11,
+      "version": 0,
+      "task_id": 1048645,
+      "worker_may_ignore": false,
+      "user_metadata": null,
+      "links": [],
+      "principal": null,
+      "event_group_markers": [],
+      "attributes": {
+        "ActivityTaskStartedEventAttributes": {
+          "scheduled_event_id": 5,
+          "identity": "69123@MacBook-Air-de-David-2.local",
+          "request_id": "59d5fb52-0333-4c45-a2fd-218e257201df",
+          "attempt": 1,
+          "last_failure": null,
+          "worker_version": { "buildId": "8a76d55a" },
+          "build_id_redirect_counter": 0
+        }
+      }
+    },
+    {
+      "event_id": 7,
+      "event_time": "2026-12-27T03:39:13.836661087Z",
+      "event_type": 13,
+      "version": 0,
+      "task_id": 1048646,
+      "worker_may_ignore": false,
+      "user_metadata": null,
+      "links": [],
+      "principal": null,
+      "event_group_markers": [],
+      "attributes": {
+        "ActivityTaskFailedEventAttributes": {
+          "failure": {
+            "message": "Encoded failure",
+            "encodedAttributes": {
+              "metadata": {
+                "encoding": "YmluYXJ5L2VuY3J5cHRlZA==",
+                "encryption-key-id": "c2VyZW5vL3Rlc3QvY29kZWMta2V5"
+              },
+              "data": "YYU5a2eA3FWVtRvBLHwHkrvCgSoIt/re3jte1HpYg0tizB5htjl/XRJC+E+hPDvSR3WLoDMKbFrfT0cnPjuiZshKFmCWrf1Nbf4uMZc1Mb+li3TPFuu0pMgmbmzjs19WBtWb9cQOpBMpr3XYGim00EdBESAxJOUMSCB1l3xgQzNi78xi1MrcYOD6"
+            },
+            "applicationFailureInfo": {
+              "nonRetryable": true,
+              "category": "APPLICATION_ERROR_CATEGORY_BENIGN"
+            }
+          },
+          "scheduled_event_id": 5,
+          "started_event_id": 6,
+          "identity": "69123@MacBook-Air-de-David-2.local",
+          "retry_state": 2,
+          "worker_version": null,
+          "cause": 0
+        }
+      }
+    },
+    {
+      "event_id": 8,
+      "event_time": "2026-12-27T03:39:13.836721420Z",
+      "event_type": 5,
+      "version": 0,
+      "task_id": 1048647,
+      "worker_may_ignore": false,
+      "user_metadata": null,
+      "links": [],
+      "principal": null,
+      "event_group_markers": [],
+      "attributes": {
+        "WorkflowTaskScheduledEventAttributes": {
+          "task_queue": {
+            "name": "69123@MacBook-Air-de-David-2.local-b99699b5c6474cdf8467e8865a55fd2c",
+            "kind": 2,
+            "normal_name": "sereno"
+          },
+          "start_to_close_timeout": "10.000000000s",
+          "attempt": 1
+        }
+      }
+    },
+    {
+      "event_id": 9,
+      "event_time": "2026-12-27T03:39:13.837993128Z",
+      "event_type": 6,
+      "version": 0,
+      "task_id": 1048651,
+      "worker_may_ignore": false,
+      "user_metadata": null,
+      "links": [],
+      "principal": null,
+      "event_group_markers": [],
+      "attributes": {
+        "WorkflowTaskStartedEventAttributes": {
+          "scheduled_event_id": 8,
+          "identity": "69123@MacBook-Air-de-David-2.local",
+          "request_id": "b8acb3a6-c5d7-4821-a373-0d0bd14c9ace",
+          "suggest_continue_as_new": false,
+          "suggest_continue_as_new_reasons": [],
+          "target_worker_deployment_version_changed": false,
+          "history_size_bytes": 1322,
+          "worker_version": { "buildId": "8a76d55a" },
+          "build_id_redirect_counter": 0
+        }
+      }
+    },
+    {
+      "event_id": 10,
+      "event_time": "2026-12-27T03:39:13.841174962Z",
+      "event_type": 7,
+      "version": 0,
+      "task_id": 1048655,
+      "worker_may_ignore": false,
+      "user_metadata": null,
+      "links": [],
+      "principal": null,
+      "event_group_markers": [],
+      "attributes": {
+        "WorkflowTaskCompletedEventAttributes": {
+          "scheduled_event_id": 8,
+          "started_event_id": 9,
+          "identity": "69123@MacBook-Air-de-David-2.local",
+          "binary_checksum": "",
+          "worker_version": { "buildId": "8a76d55a" },
+          "sdk_metadata": {
+            "core_used_flags": [],
+            "lang_used_flags": [],
+            "sdk_name": "",
+            "sdk_version": ""
+          },
+          "metering_metadata": {},
+          "deployment": null,
+          "versioning_behavior": 0,
+          "worker_deployment_version": "",
+          "worker_deployment_name": "",
+          "deployment_version": null
+        }
+      }
+    },
+    {
+      "event_id": 11,
+      "event_time": "2026-12-27T03:39:13.841225920Z",
+      "event_type": 3,
+      "version": 0,
+      "task_id": 1048656,
+      "worker_may_ignore": false,
+      "user_metadata": null,
+      "links": [],
+      "principal": null,
+      "event_group_markers": [],
+      "attributes": {
+        "WorkflowExecutionFailedEventAttributes": {
+          "failure": {
+            "message": "Encoded failure",
+            "encodedAttributes": {
+              "metadata": {
+                "encryption-key-id": "c2VyZW5vL3Rlc3QvY29kZWMta2V5",
+                "encoding": "YmluYXJ5L2VuY3J5cHRlZA=="
+              },
+              "data": "X7MIc2oubp2xI4H7aT+C/wJU5DNL4AvUA3MdULbpCLNcDl5iIOejqeBrj6RY5BGIhlWoNtrfU9Np6Srk7Za7ir8IL6A9TCKKxUuCIDPPTlo/C8SLDjbeIRzXC/r9Dq0a846gd32FgtSl"
+            },
+            "cause": {
+              "message": "Encoded failure",
+              "encodedAttributes": {
+                "metadata": {
+                  "encryption-key-id": "c2VyZW5vL3Rlc3QvY29kZWMta2V5",
+                  "encoding": "YmluYXJ5L2VuY3J5cHRlZA=="
+                },
+                "data": "D3t0zwFtvwSEqjepSvp+gKOgfws4tNOeUJcilWLHnX7KClyITzxvgQ2On2qvt6tiQ4l2iO8YtobSeOfdjOmmhYtp2QxdFflBRkc/GCL21H+vpieyMatk8rv80i+ZoXQqlaw+SQ=="
+              },
+              "applicationFailureInfo": {
+                "nonRetryable": true,
+                "category": "APPLICATION_ERROR_CATEGORY_BENIGN"
+              }
+            },
+            "activityFailureInfo": {
+              "scheduledEventId": "5",
+              "startedEventId": "6",
+              "identity": "69123@MacBook-Air-de-David-2.local",
+              "activityType": {
+                "name": "OfficialRatesActivities::load_official_rates"
+              },
+              "activityId": "1",
+              "retryState": "RETRY_STATE_NON_RETRYABLE_FAILURE"
+            }
+          },
+          "retry_state": 5,
+          "workflow_task_completed_event_id": 10,
+          "new_execution_run_id": ""
+        }
+      }
+    }
+  ]
+}

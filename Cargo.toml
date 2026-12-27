@@ -9,6 +9,7 @@ rust-version = "1.99"
 publish = false
 
 [workspace.dependencies]
+aes-gcm = { version = "=0.11.1", features = ["zeroize"] }
 aws-config = { version = "=1.13.0", default-features = false, features = ["behavior-version-latest", "default-https-client", "rt-tokio"] }
 aws-sdk-backup = { version = "=1.132.0", default-features = false, features = ["behavior-version-latest", "default-https-client", "rt-tokio"] }
 aws-sdk-rds = { version = "=1.160.0", default-features = false, features = ["behavior-version-latest", "default-https-client", "rt-tokio"] }
@@ -29,6 +30,7 @@ opentelemetry-otlp = { version = "=0.33.1", default-features = false, features =
 opentelemetry_sdk = "=0.33.1"
 regex = "=1.13.1"
 reqwest = { version = "=0.13.5", default-features = false, features = ["rustls"] }
+roxmltree = "=0.21.2"
 secrecy = { version = "=0.10.3", features = ["serde"] }
 sentry = { version = "=0.49.5", default-features = false, features = ["backtrace", "contexts", "panic", "reqwest", "rustls", "tracing"] }
 sentry-tower = { version = "=0.49.5", default-features = false }
@@ -55,6 +57,7 @@ url = "=2.5.9"
 uuid = { version = "=1.29.0", default-features = false, features = ["std", "serde"] }
 zeroize = "=1.9.1"
 proptest = "=1.12.0"
+prost = "=0.14.4"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

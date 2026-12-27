@@ -1,0 +1,43 @@
+[package]
+name = "worker"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+aes-gcm.workspace = true
+aws-config.workspace = true
+aws-sdk-secretsmanager.workspace = true
+base64.workspace = true
+common = { path = "../../crates/common" }
+futures = { workspace = true, features = ["std"] }
+ledger = { path = "../../crates/ledger" }
+opentelemetry.workspace = true
+prost.workspace = true
+reqwest = { workspace = true, features = ["query"] }
+roxmltree.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+store = { path = "../../crates/store" }
+telemetry = { path = "../../crates/telemetry", features = ["temporal"] }
+temporalio-client = { workspace = true, features = ["tls-aws-lc"] }
+temporalio-common = { workspace = true, features = ["otel"] }
+temporalio-macros.workspace = true
+temporalio-sdk = { workspace = true, features = ["otel"] }
+temporalio-workflow.workspace = true
+thiserror.workspace = true
+time.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+url.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+axum = { workspace = true, features = ["query"] }
+sqlx = { workspace = true, features = ["postgres"] }
+store = { path = "../../crates/store", features = ["testing"] }
+testcontainers.workspace = true
+
+[lints]
+workspace = true

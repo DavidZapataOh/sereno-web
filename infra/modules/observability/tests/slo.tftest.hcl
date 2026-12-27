@@ -120,8 +120,8 @@ run "six_slos_with_launch_objectives" {
   }
 
   assert {
-    condition     = toset([for r in grafana_rule_group.this["slo-extra"].rule : r.name]) == toset(["unverified-figures", "api-down", "worker-activity-failure-rate", "first-number-p50"])
-    error_message = "slo-extra holds the four contract rules."
+    condition     = toset([for r in grafana_rule_group.this["slo-extra"].rule : r.name]) == toset(["unverified-figures", "api-down", "worker-activity-failure-rate", "official-rate-missing", "first-number-p50"])
+    error_message = "slo-extra holds the five contract rules."
   }
 
   assert {
@@ -131,6 +131,7 @@ run "six_slos_with_launch_objectives" {
       "unverified-figures"           = [tomap({ severity = "page", sereno_env = "prod" }), "0s", false, "OK"]
       "api-down"                     = [tomap({ severity = "page", sereno_env = "prod" }), "2m", false, "OK"]
       "worker-activity-failure-rate" = [tomap({ severity = "notify", sereno_env = "prod" }), "0s", false, "OK"]
+      "official-rate-missing"        = [tomap({ severity = "notify", sereno_env = "prod" }), "10m", false, "OK"]
       "first-number-p50"             = [tomap({ severity = "notify", sereno_env = "prod" }), "15m", false, "OK"]
     }
     error_message = "Each rule has its severity, pending period and environment, and silence is not an alert."
@@ -143,6 +144,7 @@ run "six_slos_with_launch_objectives" {
       "unverified-figures"           = "sum(increase(unverified_figure_sent_total{deployment_environment_name=\"prod\"}[5m]))"
       "api-down"                     = "max(probe_success{job=\"api-readyz\",instance=\"https://api.sereno.finance/readyz\"})"
       "worker-activity-failure-rate" = "sum by (service_version) (rate(temporal_activity_execution_failed_total{deployment_environment_name=\"prod\",job=\"worker\"}[10m])) / sum by (service_version) (rate(temporal_activity_execution_latency_seconds_count{deployment_environment_name=\"prod\",job=\"worker\"}[10m]))"
+      "official-rate-missing"        = "max(last_over_time(official_rate_ends_seconds{deployment_environment_name=\"prod\"}[3d])) - time()"
       "first-number-p50"             = "histogram_quantile(0.5, sum by (le) (rate(first_number_latency_seconds_bucket{deployment_environment_name=\"prod\"}[1h])))"
     }
     error_message = "Each rule queries its own environment's signal."
@@ -158,9 +160,10 @@ run "six_slos_with_launch_objectives" {
       "unverified-figures"           = ["gt", 0]
       "api-down"                     = ["lt", 1]
       "worker-activity-failure-rate" = ["gt", 0.05]
+      "official-rate-missing"        = ["lt", 10800]
       "first-number-p50"             = ["gt", 180]
     }
-    error_message = "Zero unverified figures, both probes failing, more than 5 % failed activities, a median above 3 minutes."
+    error_message = "Zero unverified figures, both probes failing, more than 5 % failed activities, a rate missing 3 hours ahead, a median above 3 minutes."
   }
 
   assert {
@@ -254,7 +257,7 @@ run "dormant_environment_measures_without_alerting" {
 
   assert {
     condition = (
-      toset([for r in grafana_rule_group.this["slo-extra"].rule : r.name]) == toset(["unverified-figures", "worker-activity-failure-rate", "first-number-p50"])
+      toset([for r in grafana_rule_group.this["slo-extra"].rule : r.name]) == toset(["unverified-figures", "worker-activity-failure-rate", "official-rate-missing", "first-number-p50"])
       && alltrue([for r in grafana_rule_group.this["slo-extra"].rule : r.is_paused])
     )
     error_message = "A disabled environment has no api-down rule, and its other rules are paused."

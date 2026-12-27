@@ -36,6 +36,16 @@ locals {
       pending_period = "0s"
       severity       = "notify"
     }
+    # Tomorrow's rate is published the afternoon before, so with less than 3 hours left it is late and there is
+    # still time to load it. A worker that stopped keeps its last value for 3 days.
+    "official-rate-missing" = {
+      summary        = "The official dollar rate (TRM) of the next day is still missing 3 hours before it applies."
+      expr           = "max(last_over_time(official_rate_ends_seconds{${local.env_filter}}[3d])) - time()"
+      evaluator      = "lt"
+      threshold      = 10800
+      pending_period = "10m"
+      severity       = "notify"
+    }
     "first-number-p50" = {
       summary        = "The median first number took more than 3 minutes over the last hour."
       expr           = "histogram_quantile(0.5, sum by (le) (rate(first_number_latency_seconds_bucket{${local.env_filter}}[1h])))"

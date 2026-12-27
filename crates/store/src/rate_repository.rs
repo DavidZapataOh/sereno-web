@@ -45,6 +45,42 @@ impl Store {
         .transpose()
     }
 
+    /// The last day with an official rate, if there is any.
+    pub async fn last_official_rate_day(
+        &self,
+        base: Currency,
+        quote: Currency,
+    ) -> Result<Option<Date>, StoreError> {
+        Ok(query_scalar!(
+            "SELECT max(day) FROM exchange_rate WHERE base = $1 AND quote = $2",
+            base.to_string(),
+            quote.to_string(),
+        )
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
+    /// The days from `from` to `until`, both included, for which `source` has
+    /// given no dollar rate, in order.
+    pub async fn days_without_rate(
+        &self,
+        source: RateSource,
+        from: Date,
+        until: Date,
+    ) -> Result<Vec<Date>, StoreError> {
+        Ok(query_scalar!(
+            r#"SELECT day::date AS "day!" FROM generate_series($2::date, $3::date, '1 day') AS day
+               WHERE NOT EXISTS (SELECT FROM exchange_rate_source s
+                                 WHERE s.base = 'USD' AND s.quote = 'COP' AND s.day = day.day::date AND s.source = $1)
+               ORDER BY day"#,
+            source.as_str(),
+            from,
+            until,
+        )
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
     /// Saves `rates` as given by `response`, and returns for how many days its
     /// source had not said so before. A second source confirms a saved rate
     /// by giving the same value, then or later.
