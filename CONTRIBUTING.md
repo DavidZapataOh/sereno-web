@@ -97,6 +97,17 @@ The third-party budget of 3 counts hosts in the harness and requests in the Ligh
 
 `crates/store/tests/core_schema.rs` checks every table with a `user_id`, new ones included, and expects its seed to put one row in each.
 
+### The ledger
+
+`ledger_transaction` and `posting` hold double-entry transactions that are never edited: a mistake is reversed and posted again. `ledger` builds them (`TransactionDraft::balance`), `UnitOfWork::post` numbers and chains them, and the database refuses on its own what does not balance or changes what was posted.
+
+- Each currency sums zero, and memo accounts (money set aside) apart from the rest.
+- A person's transactions are numbered without gaps. A figure someone may dispute is kept with the number it was computed at, and `UnitOfWork::balances(day, number)` gives it again. An instant is less exact: a transaction is stamped just before it commits.
+- Each row carries the hash of the one before. `UnitOfWork::broken_link` finds the first altered or missing row; the encoding it depends on (`BalancedTransaction::link`) never changes, so a new kind of data needs a new encoding version.
+- Posting locks the person until the unit of work ends. Keep units short and post for one person at a time.
+
+Measured on 2026-12-27 against a local container without `fsync`: a transaction of four postings commits in 1.6 ms at the median and 8.7 ms at p99 with 8 clients; a balance over 50,000 postings takes 3.5 ms and 7.5 ms.
+
 Queries use `sqlx::query!`, checked at compile time against the metadata in `.sqlx`. After changing a query or a migration, update it with [sqlx-cli](https://github.com/launchbadge/sqlx/tree/main/sqlx-cli) 0.9.0:
 
 ```bash
