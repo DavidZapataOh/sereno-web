@@ -285,7 +285,7 @@ log "latest API release: $version"
 log "writing the probe document and key store item ($run_id)"
 printf 'region drill %s\n' "$run_id" | aws1 s3 cp - "s3://$documents/$probe_key" --only-show-errors
 aws1 dynamodb put-item --table-name sereno-keystore \
-  --item "{\"branch-key-id\":{\"S\":\"drill-$run_id\"},\"version\":{\"S\":\"drill\"}}"
+  --item "{\"branch-key-id\":{\"S\":\"drill-$run_id\"},\"type\":{\"S\":\"drill\"}}"
 
 # replicated: the probe document and every file sereno-deploy installs are in their us-east-2 replicas.
 replicated() {
@@ -375,7 +375,7 @@ document_replicated=false
 aws2 s3 cp "s3://$replica/$probe_key" - 2>/dev/null | grep -qx "region drill $run_id" && document_replicated=true
 keystore_restored=false
 [ "$(aws2 dynamodb get-item --table-name sereno-keystore \
-  --key "{\"branch-key-id\":{\"S\":\"drill-$run_id\"},\"version\":{\"S\":\"drill\"}}" \
+  --key "{\"branch-key-id\":{\"S\":\"drill-$run_id\"},\"type\":{\"S\":\"drill\"}}" \
   --query 'Item."branch-key-id".S' --output text 2>/dev/null)" = "drill-$run_id" ] && keystore_restored=true
 
 jq -n --arg env "$env_name" --arg point "$db_point" --arg taken "$db_taken" --arg table "$table_point" \
