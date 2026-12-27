@@ -30,6 +30,19 @@ const ROW: &str = "row";
 /// AWS need some of those too, to look up names.
 const AT_ONCE: usize = 64;
 
+/// The library goes one call deeper into the stack for each frame. With its own
+/// 4 KiB, a file of 25 MiB overflows it and takes the whole process down.
+const FRAME_BYTES: i64 = 1024 * 1024;
+
+/// Whether a message starts as ours do: version 2, our suite, a message id of 32
+/// bytes and no context stored. The library also goes deeper for each pair of a
+/// stored context, before it checks anything, so 24 KiB made up by somebody
+/// would take the process down.
+/// <https://docs.aws.amazon.com/encryption-sdk/latest/developer-guide/message-format.html>
+fn starts_as_ours(sealed: &[u8]) -> bool {
+    sealed.starts_with(&[2, 0x04, 0x78]) && sealed.get(35..37) == Some(&[0, 0])
+}
+
 /// What kind of row a sealed value belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Entity {
@@ -38,7 +51,9 @@ pub enum Entity {
     Business,
     Account,
     Contract,
+    /// The row of a document, apart from its [`File`](Self::File).
     Document,
+    File,
     Transaction,
     Purpose,
     Receivable,
@@ -55,6 +70,7 @@ impl Entity {
             Self::Account => "account",
             Self::Contract => "contract",
             Self::Document => "document",
+            Self::File => "file",
             Self::Transaction => "transaction",
             Self::Purpose => "purpose",
             Self::Receivable => "receivable",
@@ -185,6 +201,7 @@ impl Sealer {
                 .client
                 .encrypt()
                 .plaintext(plaintext)
+                .frame_length(FRAME_BYTES)
                 .materials_manager(vault.materials().await?)
                 .encryption_context(place.context())
                 // Whoever writes also reads: a signature would protect nothing.
@@ -197,6 +214,12 @@ impl Sealer {
     }
 
     pub(crate) async fn open(&self, place: Place, sealed: Vec<u8>) -> Result<Vec<u8>, Failure> {
+        if !starts_as_ours(&sealed) {
+            return Err(Failure {
+                outage: false,
+                error: "not a message of ours".into(),
+            });
+        }
         let vault = self.clone();
         self.apart(async move {
             let opened = vault

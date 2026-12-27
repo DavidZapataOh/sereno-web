@@ -179,7 +179,11 @@ impl Vault {
         self.seal_bytes(place, plaintext).await
     }
 
-    async fn seal_bytes(&self, place: &Place, plaintext: Vec<u8>) -> Result<Vec<u8>, VaultError> {
+    pub(crate) async fn seal_bytes(
+        &self,
+        place: &Place,
+        plaintext: Vec<u8>,
+    ) -> Result<Vec<u8>, VaultError> {
         match self.sealer.seal(*place, plaintext).await {
             Ok(sealed) => Ok(sealed),
             Err(_) if !self.store.has_key(place.user).await? => Err(VaultError::NoKey),
@@ -196,16 +200,16 @@ impl Vault {
         place: &Place,
         sealed: &[u8],
     ) -> Result<T, VaultError> {
-        let plaintext = self.open_bytes(place, sealed).await?;
+        let plaintext = self.open_bytes(place, sealed.to_vec()).await?;
         ciborium::from_reader(plaintext.as_slice()).map_err(|_| VaultError::Decode)
     }
 
-    async fn open_bytes(
+    pub(crate) async fn open_bytes(
         &self,
         place: &Place,
-        sealed: &[u8],
+        sealed: Vec<u8>,
     ) -> Result<Zeroizing<Vec<u8>>, VaultError> {
-        match self.sealer.open(*place, sealed.to_vec()).await {
+        match self.sealer.open(*place, sealed).await {
             Ok(plaintext) => Ok(Zeroizing::new(plaintext)),
             Err(_) if !self.store.has_key(place.user).await? => Err(VaultError::NoKey),
             Err(failure) if failure.outage => Err(VaultError::Unavailable(failure.error)),
@@ -237,7 +241,9 @@ impl Vault {
         user: UserId,
         sealed: &[u8],
     ) -> Result<Zeroizing<[u8; 32]>, VaultError> {
-        let opened = self.open_bytes(&fingerprint_key(user), sealed).await?;
+        let opened = self
+            .open_bytes(&fingerprint_key(user), sealed.to_vec())
+            .await?;
         let key = opened.as_slice().try_into();
         key.map(Zeroizing::new).map_err(|_| VaultError::Decode)
     }

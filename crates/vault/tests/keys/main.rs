@@ -3,6 +3,7 @@
 //! encryption context it was made with.
 
 mod database;
+mod files;
 mod world;
 
 use std::{
@@ -240,18 +241,49 @@ async fn a_sealed_value_shows_only_whose_it_is() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn values_of_any_size_come_back() {
+    // Around frames of 1 MiB; CBOR adds five bytes to a text this long.
+    const FRAME: usize = 1024 * 1024;
     let world = World::start().await;
     let ana = somebody();
     world.admin().create(ana.user).await.expect("a key");
     let vault = world.vault().await;
-    // Around the library's frames, of 4096 bytes.
-    for size in [0, 1, 4_092, 4_093, 4_094, 8_190, 300_000] {
-        let value = "a".repeat(size);
+    for size in [0, 1, FRAME - 6, FRAME - 5, FRAME - 4, 2 * FRAME - 5] {
+        let value: String = ('a'..='z').cycle().take(size).collect();
         let sealed = vault.seal(&ana, &value).await.expect("sealed");
         assert_eq!(
             vault.open::<String>(&ana, &sealed).await.expect("opened"),
             value
         );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_made_up_message_is_rejected() {
+    let world = World::start().await;
+    let ana = somebody();
+    world.admin().create(ana.user).await.expect("a key");
+    let vault = world.vault().await;
+    let sealed = vault.seal(&ana, &"x").await.expect("sealed");
+    // As many stored context pairs as fit, each a call deeper in the library.
+    let pairs: u16 = 10_000;
+    let mut context = pairs.to_be_bytes().to_vec();
+    for pair in 0..pairs {
+        context.extend([0, 2]);
+        // Different from each other, in order and in ASCII.
+        context.extend([pair >> 7, pair & 0x7f].map(|part| part.to_be_bytes()[1]));
+        context.extend([0, 0]);
+    }
+    let length = u16::try_from(context.len()).expect("it fits");
+    let made_up = [
+        &sealed[..35],
+        &length.to_be_bytes(),
+        &context,
+        &sealed[37..],
+    ]
+    .concat();
+    for message in [&made_up[..], &sealed[..36], &[]] {
+        let opened = vault.open::<String>(&ana, message).await;
+        assert!(matches!(opened, Err(VaultError::Rejected)), "{opened:?}");
     }
 }
 
