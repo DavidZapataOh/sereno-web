@@ -1,7 +1,9 @@
 //! What the database itself refuses, whoever asks. Postgres runs in a
 //! container (`store::testing`): needs a Docker daemon.
 
-use ledger::{AccountSubtype, BusinessKind, ContractStatus, WithholdingProfile};
+use std::collections::BTreeSet;
+
+use ledger::{AccountKind, AccountSubtype, BusinessKind, ContractStatus, WithholdingProfile};
 use sqlx::{AssertSqlSafe, PgConnection, PgPool, error::DatabaseError};
 use store::testing::{Container, database, pool_as};
 
@@ -21,16 +23,18 @@ INSERT INTO business (user_id, id, kind) VALUES
 SELECT set_config('app.user_id', '01934f5e-0000-7000-8000-00000000000a', true);
 INSERT INTO person (user_id, document_type, document_number_hmac, nit_last_two) VALUES
   ('01934f5e-0000-7000-8000-00000000000a', 'cc', sha256('ana'), '07');
-INSERT INTO person_tax_profile (user_id, valid_during, tax_residence, regime, vat_responsible) VALUES
-  ('01934f5e-0000-7000-8000-00000000000a', '[2026-01-01,)', 'CO', 'ordinary', false);
+INSERT INTO person_tax_profile (user_id, valid_from, tax_residence, regime, vat_responsible) VALUES
+  ('01934f5e-0000-7000-8000-00000000000a', '2026-01-01', 'CO', 'ordinary', false);
 INSERT INTO business (user_id, id, kind) VALUES
   ('01934f5e-0000-7000-8000-00000000000a', '01934f5e-0000-7000-8000-0000000000a1', 'ops_contracting');
 INSERT INTO account (user_id, id, subtype, currency, opened_on) VALUES
   ('01934f5e-0000-7000-8000-00000000000a', '01934f5e-0000-7000-8000-0000000000a2', 'purpose_envelope', 'COP', '2026-01-01');
+INSERT INTO account (user_id, id, subtype, currency, opened_on) VALUES
+  ('01934f5e-0000-7000-8000-00000000000a', '01934f5e-0000-7000-8000-0000000000ac', 'bank_deposit', 'COP', '2026-01-01');
 INSERT INTO contract (user_id, id, business_id, start_on, end_on) VALUES
   ('01934f5e-0000-7000-8000-00000000000a', '01934f5e-0000-7000-8000-0000000000a3', '01934f5e-0000-7000-8000-0000000000a1', '2026-01-15', '2026-12-15');
-INSERT INTO contract_term (user_id, contract_id, valid_during, currency, monthly_value_minor, withholding_profile, arl_risk_class) VALUES
-  ('01934f5e-0000-7000-8000-00000000000a', '01934f5e-0000-7000-8000-0000000000a3', '[2026-01-15,2026-12-15)', 'COP', 450000000, 'art_383', 1);
+INSERT INTO contract_term (user_id, contract_id, valid_from, currency, monthly_value_minor, withholding_profile, arl_risk_class) VALUES
+  ('01934f5e-0000-7000-8000-00000000000a', '01934f5e-0000-7000-8000-0000000000a3', '2026-01-15', 'COP', 450000000, 'art_383', 1);
 INSERT INTO document (user_id, id, kind, object_key, content_hmac, byte_size) VALUES
   ('01934f5e-0000-7000-8000-00000000000a', '01934f5e-0000-7000-8000-0000000000a4', 'bank_statement', 'documents/a4', sha256('statement'), 1);
 INSERT INTO purpose (user_id, id, kind, envelope_account_id) VALUES
@@ -100,7 +104,7 @@ async fn user_tables(admin: &PgPool) -> Vec<String> {
 async fn broken_rules_are_rejected_with_their_sqlstate() {
     let (_container, _admin, api) = seeded().await;
     let account = "INSERT INTO account (user_id, subtype, currency, opened_on, closed_on, business_id, institution_code)";
-    let term = "INSERT INTO contract_term (user_id, contract_id, valid_during, currency, monthly_value_minor, withholding_profile, arl_risk_class) \
+    let term = "INSERT INTO contract_term (user_id, contract_id, valid_from, currency, monthly_value_minor, withholding_profile, arl_risk_class) \
          VALUES ($A, '01934f5e-0000-7000-8000-0000000000a3',";
     let cases = [
         // Another user's row cannot be pointed at.
@@ -111,17 +115,25 @@ async fn broken_rules_are_rejected_with_their_sqlstate() {
         ("23502", format!("{account} VALUES ($A, 'piggy_bank', 'COP', '2026-01-01', NULL, NULL, NULL)")),
         // A card is a liability; nobody can file it as anything else.
         ("428C9", "INSERT INTO account (user_id, subtype, kind, currency, opened_on) VALUES ($A, 'credit_card', 'asset', 'COP', '2026-01-01')".into()),
-        ("23P01", format!("{term} '[2026-06-01,2026-07-01)', 'COP', 1, 'fees', 1)")),
-        ("23514", format!("{term} '[2027-06-01,2027-07-01)', 'COP', 0, 'fees', 1)")),
-        ("23514", format!("{term} '[2027-06-01,2027-07-01)', 'COP', 1, 'fees', 6)")),
-        ("23514", format!("{term} '[2027-06-01,2027-07-01)', 'COP', 1, 'other', 1)")),
-        ("23514", format!("{term} 'empty', 'COP', 1, 'fees', 1)")),
-        ("23P01", "INSERT INTO person_tax_profile (user_id, valid_during, tax_residence, regime, vat_responsible) VALUES ($A, '[2026-07-01,)', 'CO', 'simple', false)".into()),
+        ("23505", format!("{term} '2026-01-15', 'COP', 1, 'fees', 1)")),
+        ("23514", format!("{term} '2027-06-01', 'COP', 0, 'fees', 1)")),
+        ("23514", format!("{term} '2027-06-01', 'COP', 1, 'fees', 6)")),
+        ("23514", format!("{term} '2027-06-01', 'COP', 1, 'other', 1)")),
+        ("23514", format!("{account} VALUES ($A, 'usd_wallet', 'COP', '2026-01-01', NULL, NULL, NULL)")),
+        // Money is set aside in an envelope of its own, in its currency.
+        ("23503", "INSERT INTO purpose (user_id, kind, envelope_account_id) VALUES ($A, 'goal', '01934f5e-0000-7000-8000-0000000000ac')".into()),
+        ("23505", "INSERT INTO purpose (user_id, kind, envelope_account_id) VALUES ($A, 'goal', '01934f5e-0000-7000-8000-0000000000a2')".into()),
+        ("23503", "UPDATE purpose SET target_minor = 1, target_currency = 'USD' WHERE user_id = $A".into()),
         // The same file twice, and one identity document for two people.
         ("23505", "INSERT INTO document (user_id, kind, object_key, content_hmac, byte_size) VALUES ($A, 'e_invoice', 'documents/other', sha256('statement'), 1)".into()),
         ("23514", "INSERT INTO document (user_id, kind, object_key, content_hmac, byte_size) VALUES ($A, 'e_invoice', 'documents/other', 'short', 1)".into()),
         ("23514", "UPDATE person SET nit_last_two = '7' WHERE user_id = $A".into()),
         ("23514", "UPDATE finding SET status = 'confirmed' WHERE user_id = $A".into()),
+        ("23514", "UPDATE payment SET status = 'approved' WHERE user_id = $A".into()),
+        ("23514", "UPDATE refund SET status = 'executed' WHERE user_id = $A".into()),
+        ("23514", "UPDATE referral SET status = 'credited' WHERE user_id = $A".into()),
+        ("23514", "INSERT INTO obligation (user_id, kind, period, due_on) VALUES ($A, 'vat', 'empty', '2026-03-01')".into()),
+        ("23514", "INSERT INTO receivable (user_id, business_id, contract_id, amount_minor, currency, issued_on) VALUES ($A, '01934f5e-0000-7000-8000-0000000000a1', '01934f5e-0000-7000-8000-0000000000a3', 1, 'COP', '2026-01-01')".into()),
         ("23514", "UPDATE purpose SET target_minor = 1 WHERE user_id = $A".into()),
         ("23P01", "INSERT INTO pass (user_id, plan, valid_during) VALUES ($A, 'annual', '[2026-01-15 00:00-05,2027-01-15 00:00-05)')".into()),
         ("23505", "INSERT INTO payment (user_id, pass_id, gateway, gateway_reference, amount_minor, currency) VALUES ($A, '01934f5e-0000-7000-8000-0000000000a9', 'gateway', 'ref-1', 1, 'COP')".into()),
@@ -148,11 +160,20 @@ async fn broken_rules_are_rejected_with_their_sqlstate() {
 
     let mut tx = api.begin().await.expect("begin");
     act_as(&mut tx, BETO).await;
-    let error = sqlx::query("UPDATE person SET document_number_hmac = sha256('ana')")
+    let error =
+        sqlx::query("UPDATE person SET document_type = 'cc', document_number_hmac = sha256('ana')")
+            .execute(&mut *tx)
+            .await
+            .expect_err("one person per identity document");
+    assert_eq!(sqlstate(&error), "23505");
+    tx.rollback().await.expect("rollback");
+
+    let mut tx = api.begin().await.expect("begin");
+    act_as(&mut tx, BETO).await;
+    sqlx::query("UPDATE person SET document_type = 'ce', document_number_hmac = sha256('ana')")
         .execute(&mut *tx)
         .await
-        .expect_err("one person per identity document");
-    assert_eq!(sqlstate(&error), "23505");
+        .expect("a foreigner's card may carry the same number");
 }
 
 #[tokio::test]
@@ -177,7 +198,7 @@ async fn users_never_see_or_touch_each_others_rows() {
             .fetch_one(&mut *tx)
             .await
             .expect("count");
-        assert_eq!(own, 1, "{table}: the seed gives Ana one row");
+        assert!(own > 0, "{table}: the seed gives Ana a row");
 
         act_as(&mut tx, "01934f5e-0000-7000-8000-00000000000c").await;
         let others: i64 = sqlx::query_scalar(count())
@@ -272,14 +293,14 @@ async fn money_is_never_stored_as_a_fraction() {
 
 #[tokio::test]
 async fn the_database_accepts_exactly_the_domains_values() {
-    let (_container, _admin, api) = seeded().await;
+    let (_container, admin, api) = seeded().await;
+
     let mut tx = api.begin().await.expect("begin");
     act_as(&mut tx, ANA).await;
-
     for subtype in AccountSubtype::ALL {
         let kind: String = sqlx::query_scalar(
             "INSERT INTO account (user_id, subtype, currency, opened_on) \
-             VALUES ($1::uuid, $2, 'COP', '2026-01-01') RETURNING kind",
+             VALUES ($1::uuid, $2, 'USD', '2026-01-01') RETURNING kind",
         )
         .bind(ANA)
         .bind(subtype.as_str())
@@ -288,31 +309,46 @@ async fn the_database_accepts_exactly_the_domains_values() {
         .expect("a known subtype");
         assert_eq!(kind, subtype.kind().as_str(), "{subtype:?}");
     }
-    for kind in BusinessKind::ALL {
-        sqlx::query("INSERT INTO business (user_id, kind) VALUES ($1::uuid, $2)")
-            .bind(ANA)
-            .bind(kind.as_str())
-            .execute(&mut *tx)
+    tx.rollback().await.expect("rollback");
+
+    let kinds = AccountKind::ALL.iter().map(|kind| kind.as_str());
+    let listed = [
+        (
+            "SELECT pg_get_expr(adbin, adrelid) FROM pg_attrdef \
+             JOIN pg_attribute ON attrelid = adrelid AND attnum = adnum \
+             WHERE adrelid = 'account'::regclass AND attname = 'kind'",
+            AccountSubtype::ALL
+                .iter()
+                .map(|subtype| subtype.as_str())
+                .chain(kinds)
+                .collect::<BTreeSet<_>>(),
+        ),
+        (
+            "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'business_kind_check'",
+            BusinessKind::ALL.iter().map(|kind| kind.as_str()).collect(),
+        ),
+        (
+            "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'contract_status_check'",
+            ContractStatus::ALL
+                .iter()
+                .map(|status| status.as_str())
+                .collect(),
+        ),
+        (
+            "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'contract_term_withholding_profile_check'",
+            WithholdingProfile::ALL
+                .iter()
+                .map(|profile| profile.as_str())
+                .collect(),
+        ),
+    ];
+    for (definition, domain) in listed {
+        let definition: String = sqlx::query_scalar(definition)
+            .fetch_one(&admin)
             .await
-            .expect("a known kind");
-    }
-    for status in ContractStatus::ALL {
-        sqlx::query("UPDATE contract SET status = $1")
-            .bind(status.as_str())
-            .execute(&mut *tx)
-            .await
-            .expect("a known status");
-    }
-    for (year, profile) in (2030_i32..).zip(WithholdingProfile::ALL) {
-        sqlx::query(
-            "INSERT INTO contract_term (user_id, contract_id, valid_during, currency, monthly_value_minor, withholding_profile, arl_risk_class) \
-             VALUES ($1::uuid, '01934f5e-0000-7000-8000-0000000000a3', daterange(make_date($2, 1, 1), make_date($2, 2, 1)), 'COP', 1, $3, 1)",
-        )
-        .bind(ANA)
-        .bind(year)
-        .bind(profile.as_str())
-        .execute(&mut *tx)
-        .await
-        .expect("a known profile");
+            .expect("the list of values");
+        // Every other piece between quotes is a value.
+        let stored: BTreeSet<&str> = definition.split('\'').skip(1).step_by(2).collect();
+        assert_eq!(stored, domain);
     }
 }

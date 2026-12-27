@@ -1,6 +1,7 @@
 -- What the ledger stands on: people, their businesses, accounts and contracts, and what Sereno owes and charges them.
 --
--- user_id leads every key, so a foreign key cannot reach another user's row and one user's rows sit together.
+-- user_id leads every key between a user's tables, so those foreign keys cannot reach another user's row and one
+-- user's rows sit together.
 -- Amounts are integers in the currency's minor unit. `sealed` holds a row's sensitive fields (names, account
 -- numbers), encrypted by the application with the user's key; the *_hmac columns stand in for values that must be
 -- compared.
@@ -35,23 +36,28 @@ CREATE TABLE person (
   country text NOT NULL DEFAULT 'CO' CHECK (country ~ '^[A-Z]{2}$'),
   locale text NOT NULL DEFAULT 'es-CO',
   time_zone text NOT NULL DEFAULT 'America/Bogota',
-  document_type text CHECK (document_type IN ('cc', 'ce', 'ppt', 'nit', 'passport')),
-  document_number_hmac bytea UNIQUE CHECK (octet_length(document_number_hmac) = 32),
+  -- A person's NIT is their cédula, so it is not a type of its own.
+  document_type text CHECK (document_type IN ('cc', 'ce', 'ppt', 'passport')),
+  document_number_hmac bytea CHECK (octet_length(document_number_hmac) = 32),
   -- Without the verification digit: DIAN's calendar goes by these.
   nit_last_two text CHECK (nit_last_two ~ '^[0-9]{2}$'),
   sealed bytea,
-  created_at timestamptz NOT NULL DEFAULT now()
+  created_at timestamptz NOT NULL DEFAULT now(),
+  -- Different documents may share a number.
+  UNIQUE (document_type, document_number_hmac),
+  CHECK ((document_type IS NULL) = (document_number_hmac IS NULL))
 );
 
+-- Each profile applies from its day until the next one's.
 CREATE TABLE person_tax_profile (
   user_id uuid NOT NULL REFERENCES person ON DELETE CASCADE,
-  valid_during daterange NOT NULL,
+  valid_from date NOT NULL,
   tax_residence text NOT NULL CHECK (tax_residence ~ '^[A-Z]{2}$'),
   regime text NOT NULL CHECK (regime IN ('ordinary', 'simple')),
   vat_responsible boolean NOT NULL,
   ciiu_codes text[] NOT NULL DEFAULT '{}',
   created_at timestamptz NOT NULL DEFAULT now(),
-  PRIMARY KEY (user_id, valid_during WITHOUT OVERLAPS)
+  PRIMARY KEY (user_id, valid_from)
 );
 
 CREATE TABLE business (
@@ -90,8 +96,10 @@ CREATE TABLE account (
   sealed bytea,
   created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (user_id, id),
-  -- Lets a posting's foreign key require its account's currency.
+  -- Let a foreign key require the account's currency or subtype.
   UNIQUE (user_id, id, currency),
+  UNIQUE (user_id, id, subtype),
+  CHECK (subtype <> 'usd_wallet' OR currency = 'USD'),
   FOREIGN KEY (user_id, business_id) REFERENCES business
 );
 
@@ -101,7 +109,8 @@ CREATE TABLE contract (
   business_id uuid NOT NULL,
   contracting_party_nit_hmac bytea CHECK (octet_length(contracting_party_nit_hmac) = 32),
   start_on date NOT NULL,
-  end_on date NOT NULL CHECK (end_on >= start_on),
+  -- The last day of the contract; NULL while it has no end.
+  end_on date CHECK (end_on >= start_on),
   status text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended', 'ended')),
   sealed bytea,
   created_at timestamptz NOT NULL DEFAULT now(),
@@ -109,17 +118,20 @@ CREATE TABLE contract (
   FOREIGN KEY (user_id, business_id) REFERENCES business
 );
 
+-- What the contract pays from a day until its next term or its end. An amendment (otrosí) is a new term.
 CREATE TABLE contract_term (
   user_id uuid NOT NULL REFERENCES person ON DELETE CASCADE,
   contract_id uuid NOT NULL,
-  valid_during daterange NOT NULL,
+  valid_from date NOT NULL,
   currency text NOT NULL REFERENCES currency,
-  monthly_value_minor bigint NOT NULL CHECK (monthly_value_minor > 0),
+  -- NULL when it is paid by deliverable.
+  monthly_value_minor bigint CHECK (monthly_value_minor > 0),
   total_value_minor bigint CHECK (total_value_minor > 0),
   withholding_profile text NOT NULL CHECK (withholding_profile IN ('fees', 'services', 'art_383', 'none')),
-  arl_risk_class smallint NOT NULL CHECK (arl_risk_class BETWEEN 1 AND 5),
+  -- NULL without an occupational risk insurer (ARL).
+  arl_risk_class smallint CHECK (arl_risk_class BETWEEN 1 AND 5),
   created_at timestamptz NOT NULL DEFAULT now(),
-  PRIMARY KEY (user_id, contract_id, valid_during WITHOUT OVERLAPS),
+  PRIMARY KEY (user_id, contract_id, valid_from),
   FOREIGN KEY (user_id, contract_id) REFERENCES contract
 );
 
@@ -133,7 +145,7 @@ CREATE TABLE document (
   issuer_institution_code text REFERENCES institution,
   template_id text,
   template_version bigint,
-  period daterange,
+  period daterange CHECK (NOT isempty(period)),
   reconciliation_status text NOT NULL DEFAULT 'pending' CHECK (reconciliation_status IN ('pending', 'reconciled', 'needs_review', 'rejected')),
   -- When the user deleted the file; what was read from it keeps its source.
   raw_deleted_at timestamptz,
@@ -150,11 +162,15 @@ CREATE TABLE purpose (
   target_currency text REFERENCES currency,
   target_on date,
   envelope_account_id uuid NOT NULL,
+  envelope_subtype text NOT NULL GENERATED ALWAYS AS ('purpose_envelope') STORED,
   status text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'reached', 'archived')),
   sealed bytea,
   created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (user_id, id),
-  FOREIGN KEY (user_id, envelope_account_id) REFERENCES account,
+  -- An envelope of its own, in the target's currency.
+  UNIQUE (user_id, envelope_account_id),
+  FOREIGN KEY (user_id, envelope_account_id, envelope_subtype) REFERENCES account (user_id, id, subtype),
+  FOREIGN KEY (user_id, envelope_account_id, target_currency) REFERENCES account (user_id, id, currency),
   CHECK ((target_minor IS NULL) = (target_currency IS NULL))
 );
 
@@ -162,7 +178,7 @@ CREATE TABLE obligation (
   user_id uuid NOT NULL REFERENCES person ON DELETE CASCADE,
   id uuid NOT NULL DEFAULT uuidv7(),
   kind text NOT NULL CHECK (kind IN ('income_tax', 'social_security', 'vat', 'simple_regime', 'withholding')),
-  period daterange NOT NULL,
+  period daterange NOT NULL CHECK (NOT isempty(period)),
   due_on date NOT NULL,
   estimated_minor bigint CHECK (estimated_minor >= 0),
   currency text NOT NULL DEFAULT 'COP' REFERENCES currency,
@@ -188,7 +204,9 @@ CREATE TABLE receivable (
   created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (user_id, id),
   FOREIGN KEY (user_id, business_id) REFERENCES business,
-  FOREIGN KEY (user_id, contract_id) REFERENCES contract
+  FOREIGN KEY (user_id, contract_id) REFERENCES contract,
+  -- A contract already says whose business it is.
+  CHECK (business_id IS NULL OR contract_id IS NULL)
 );
 
 CREATE TABLE finding (
@@ -231,7 +249,8 @@ CREATE TABLE pass (
 CREATE TABLE payment (
   user_id uuid NOT NULL REFERENCES person ON DELETE CASCADE,
   id uuid NOT NULL DEFAULT uuidv7(),
-  pass_id uuid NOT NULL,
+  -- NULL until the payment is approved and its pass exists.
+  pass_id uuid,
   gateway text NOT NULL,
   gateway_reference text NOT NULL,
   amount_minor bigint NOT NULL CHECK (amount_minor > 0),
@@ -241,7 +260,8 @@ CREATE TABLE payment (
   created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (user_id, id),
   UNIQUE (gateway, gateway_reference),
-  FOREIGN KEY (user_id, pass_id) REFERENCES pass
+  FOREIGN KEY (user_id, pass_id) REFERENCES pass,
+  CHECK ((status IN ('approved', 'refunded')) = (paid_at IS NOT NULL))
 );
 
 CREATE TABLE refund (
@@ -255,7 +275,8 @@ CREATE TABLE refund (
   executed_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (user_id, id),
-  FOREIGN KEY (user_id, payment_id) REFERENCES payment
+  FOREIGN KEY (user_id, payment_id) REFERENCES payment,
+  CHECK ((status = 'executed') = (executed_at IS NOT NULL))
 );
 
 -- user_id is who referred; a person is referred once.
@@ -269,7 +290,8 @@ CREATE TABLE referral (
   credited_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (user_id, id),
-  CHECK (user_id <> referred_user_id)
+  CHECK (user_id <> referred_user_id),
+  CHECK ((status = 'credited') = (credited_at IS NOT NULL))
 );
 
 -- A session sees only the user it names in app.user_id, and naming none is an error, not an empty result.
@@ -291,20 +313,20 @@ END
 $$;
 
 GRANT SELECT ON currency, institution TO app_api, app_worker;
--- Only what changes in a row's life; the rest is written once.
+-- What changes in a row's life or a person may have typed wrong; the rest is written once.
 GRANT UPDATE (locale, time_zone, document_type, document_number_hmac, nit_last_two, sealed) ON person TO app_api, app_worker;
-GRANT UPDATE (valid_during) ON person_tax_profile TO app_api, app_worker;
-GRANT UPDATE (ciiu, issues_e_invoices, archived_on, sealed) ON business TO app_api, app_worker;
-GRANT UPDATE (business_id, closed_on, sealed) ON account TO app_api, app_worker;
-GRANT UPDATE (end_on, status, sealed) ON contract TO app_api, app_worker;
-GRANT UPDATE (valid_during) ON contract_term TO app_api, app_worker;
+GRANT UPDATE (tax_residence, regime, vat_responsible, ciiu_codes) ON person_tax_profile TO app_api, app_worker;
+GRANT UPDATE (kind, ciiu, issues_e_invoices, archived_on, sealed) ON business TO app_api, app_worker;
+GRANT UPDATE (business_id, institution_code, opened_on, closed_on, sealed) ON account TO app_api, app_worker;
+GRANT UPDATE (contracting_party_nit_hmac, start_on, end_on, status, sealed) ON contract TO app_api, app_worker;
+GRANT UPDATE (currency, monthly_value_minor, total_value_minor, withholding_profile, arl_risk_class) ON contract_term TO app_api, app_worker;
 GRANT UPDATE (issuer_institution_code, template_id, template_version, period, reconciliation_status, raw_deleted_at) ON document TO app_api, app_worker;
 GRANT UPDATE (target_minor, target_currency, target_on, status, sealed) ON purpose TO app_api, app_worker;
 GRANT UPDATE (due_on, estimated_minor, status, rule_package) ON obligation TO app_api, app_worker;
-GRANT UPDATE (status, sealed) ON receivable TO app_api, app_worker;
+GRANT UPDATE (debtor_nit_hmac, amount_minor, issued_on, due_on, status, sealed) ON receivable TO app_api, app_worker;
 GRANT UPDATE (status, confirmed_minor, confirmed_at) ON finding TO app_api, app_worker;
 GRANT UPDATE (valid_during, status, paused_at) ON pass TO app_api, app_worker;
-GRANT UPDATE (status, paid_at) ON payment TO app_api, app_worker;
+GRANT UPDATE (pass_id, status, paid_at) ON payment TO app_api, app_worker;
 GRANT UPDATE (status, executed_at) ON refund TO app_api, app_worker;
 GRANT UPDATE (status, credited_at) ON referral TO app_api, app_worker;
 
@@ -317,4 +339,4 @@ BEGIN
   END IF;
 END
 $$;
-GRANT SELECT, DELETE ON person TO erasure;
+GRANT SELECT (user_id), DELETE ON person TO erasure;

@@ -88,9 +88,10 @@ The third-party budget of 3 counts hosts in the harness and requests in the Ligh
 
 ## Tables with a user's data
 
-- `user_id` leads the primary key and every foreign key between user tables, so a row can never point at another user's. It references `person ON DELETE CASCADE`: erasing a person erases the rest.
+- `user_id` leads the primary key and every foreign key between a user's own tables, so such a key can never point at another user's row. It references `person ON DELETE CASCADE`: erasing a person erases the rest.
 - Row-level security is enabled and forced, with the `own_rows` policy of `0003_core_schema.up.sql`. Services open a transaction with `Store::unit_of_work(user)`; a query outside one fails instead of returning nothing. On 100,000 people the policy adds 0 to 2 % to the median read by user (2026-12-26, pgbench, 133 µs against 134 µs).
-- Services may insert and read, update only the columns that change in a row's life, and delete nothing.
+- Row-level security binds `migrator` too. A migration that reads or checks existing rows (a backfill, `VALIDATE CONSTRAINT` on a foreign key) runs `ALTER TABLE ... NO FORCE ROW LEVEL SECURITY` on the tables involved, does its work, and forces it again. Never set `app.user_id` to get past the error: the check then sees no rows and passes over bad ones.
+- Services may insert and read, update only the columns that change in a row's life or a person may need to correct, and delete nothing.
 - Money is `*_minor bigint` with a `currency`. Values from a fixed list are `text` with a `CHECK`.
 - Names, account numbers and other sensitive text go encrypted in `sealed`, never in a column of their own.
 

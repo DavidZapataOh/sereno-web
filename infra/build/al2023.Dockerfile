@@ -60,6 +60,8 @@ RUN test -n "${PACKAGE}" \
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
 COPY services services
+# sqlx checks queries against this instead of a database.
+COPY .sqlx .sqlx
 # Only the executable stays in this layer; target/ with the dependencies stays in the cooked one.
 RUN cargo build --locked --release -p "${PACKAGE}" ${FEATURES:+--features "${FEATURES}"} \
   && install -D -m 0755 "target/release/${PACKAGE}" /out/bin \

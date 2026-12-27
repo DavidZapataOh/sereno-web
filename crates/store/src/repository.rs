@@ -4,10 +4,10 @@
 use common::{Currency, UserId};
 use ledger::{
     Account, AccountId, AccountSubtype, Business, BusinessId, BusinessKind, Contract, ContractId,
-    ContractStatus, ContractTerm, DateRange,
+    ContractStatus, ContractTerm,
 };
-use sqlx::{PgPool, Postgres, Transaction, postgres::types::PgRange, query, query_scalar};
-use std::{error::Error as StdError, ops::Bound};
+use sqlx::{PgPool, Postgres, Transaction, query, query_scalar};
+use std::error::Error as StdError;
 use time::Date;
 
 #[derive(Debug, thiserror::Error)]
@@ -19,7 +19,7 @@ pub enum StoreError {
         sqlstate: String,
         constraint: Option<String>,
     },
-    #[error("cannot reach the database: {0}")]
+    #[error("database error: {0}")]
     Database(sqlx::Error),
     #[error("a stored value is not one this version knows: {0}")]
     Decode(Box<dyn StdError + Send + Sync>),
@@ -58,7 +58,7 @@ pub struct NewAccount {
 pub struct NewContract {
     pub business_id: BusinessId,
     pub start_on: Date,
-    pub end_on: Date,
+    pub end_on: Option<Date>,
 }
 
 /// Opens [`UnitOfWork`]s on a pool signed in as a service's database user.
@@ -253,51 +253,46 @@ impl UnitOfWork {
         .collect()
     }
 
-    /// Puts `term` in force from its first day. The term in force that day, if
-    /// any, now ends there and stays on record.
+    /// Puts `term` in force from its first day until the contract's next term.
+    /// A term that starts the day another did corrects it.
     pub async fn set_contract_term(
         &mut self,
         contract: ContractId,
         term: ContractTerm,
     ) -> Result<(), StoreError> {
-        let start = term.valid_during.start();
         query!(
-            "UPDATE contract_term SET valid_during = daterange(lower(valid_during), $3::date) \
-             WHERE user_id = $1 AND contract_id = $2 AND valid_during @> $3::date AND lower(valid_during) < $3",
-            self.user.as_uuid(),
-            contract.as_uuid(),
-            start,
-        )
-        .execute(&mut *self.tx)
-        .await?;
-        query!(
-            "INSERT INTO contract_term (user_id, contract_id, valid_during, currency, \
+            "INSERT INTO contract_term (user_id, contract_id, valid_from, currency, \
              monthly_value_minor, total_value_minor, withholding_profile, arl_risk_class) \
-             VALUES ($1, $2, daterange($3, $4), $5, $6, $7, $8, $9)",
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8) \
+             ON CONFLICT (user_id, contract_id, valid_from) DO UPDATE SET \
+             currency = EXCLUDED.currency, \
+             monthly_value_minor = EXCLUDED.monthly_value_minor, \
+             total_value_minor = EXCLUDED.total_value_minor, \
+             withholding_profile = EXCLUDED.withholding_profile, \
+             arl_risk_class = EXCLUDED.arl_risk_class",
             self.user.as_uuid(),
             contract.as_uuid(),
-            start,
-            term.valid_during.end(),
+            term.valid_from,
             term.currency.to_string(),
             term.monthly_value_minor,
             term.total_value_minor,
             term.withholding_profile.as_str(),
-            term.arl_risk_class as i16,
+            term.arl_risk_class.map(|class| class as i16),
         )
         .execute(&mut *self.tx)
         .await?;
         Ok(())
     }
 
-    /// The contract's terms, in the order they applied.
+    /// The contract's terms, in the order they apply.
     pub async fn contract_terms(
         &mut self,
         contract: ContractId,
     ) -> Result<Vec<ContractTerm>, StoreError> {
         query!(
-            r#"SELECT valid_during AS "valid_during: PgRange<Date>", currency, monthly_value_minor,
-                      total_value_minor, withholding_profile, arl_risk_class
-               FROM contract_term WHERE user_id = $1 AND contract_id = $2 ORDER BY valid_during"#,
+            "SELECT valid_from, currency, monthly_value_minor, total_value_minor, \
+             withholding_profile, arl_risk_class \
+             FROM contract_term WHERE user_id = $1 AND contract_id = $2 ORDER BY valid_from",
             self.user.as_uuid(),
             contract.as_uuid(),
         )
@@ -306,24 +301,18 @@ impl UnitOfWork {
         .into_iter()
         .map(|row| {
             Ok(ContractTerm {
-                valid_during: date_range(&row.valid_during)?,
+                valid_from: row.valid_from,
                 currency: row.currency.parse().map_err(decode)?,
                 monthly_value_minor: row.monthly_value_minor,
                 total_value_minor: row.total_value_minor,
                 withholding_profile: row.withholding_profile.parse().map_err(decode)?,
-                arl_risk_class: row.arl_risk_class.try_into().map_err(decode)?,
+                arl_risk_class: row
+                    .arl_risk_class
+                    .map(TryInto::try_into)
+                    .transpose()
+                    .map_err(decode)?,
             })
         })
         .collect()
     }
-}
-
-/// Postgres returns every `daterange` as `[start, end)`.
-fn date_range(range: &PgRange<Date>) -> Result<DateRange, StoreError> {
-    match (range.start, range.end) {
-        (Bound::Included(start), Bound::Excluded(end)) => DateRange::new(start, Some(end)),
-        (Bound::Included(start), Bound::Unbounded) => DateRange::new(start, None),
-        _ => return Err(decode(ledger::UnknownValue("range without a start"))),
-    }
-    .map_err(decode)
 }

@@ -1,16 +1,16 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT valid_during AS \"valid_during: PgRange<Date>\", currency, monthly_value_minor,\n                      total_value_minor, withholding_profile, arl_risk_class\n               FROM contract_term WHERE user_id = $1 AND contract_id = $2 ORDER BY valid_during",
+  "query": "SELECT valid_from, currency, monthly_value_minor, total_value_minor, withholding_profile, arl_risk_class FROM contract_term WHERE user_id = $1 AND contract_id = $2 ORDER BY valid_from",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "valid_during: PgRange<Date>",
-        "type_info": "DateRange",
+        "name": "valid_from",
+        "type_info": "Date",
         "origin": {
           "Table": {
             "table": "contract_term",
-            "name": "valid_during"
+            "name": "valid_from"
           }
         }
       },
@@ -79,11 +79,11 @@
     "nullable": [
       false,
       false,
-      false,
+      true,
       true,
       false,
-      false
+      true
     ]
   },
-  "hash": "8989f50ca9561928931a210ad41a6ae93b013d50e2d1598bc0f4fc54c0359936"
+  "hash": "bc2600314428eb1be416434a9e33c0ad03bd2730f8256fab7c0d505aec30c5f7"
 }

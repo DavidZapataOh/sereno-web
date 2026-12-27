@@ -1,7 +1,7 @@
 use common::Currency;
 use time::Date;
 
-use crate::{BusinessId, ContractId, DateRange, UnknownValue, text_enum::text_enum};
+use crate::{BusinessId, ContractId, UnknownValue, text_enum::text_enum};
 
 text_enum! {
     ContractStatus {
@@ -53,18 +53,21 @@ pub struct Contract {
     pub id: ContractId,
     pub business_id: BusinessId,
     pub start_on: Date,
-    pub end_on: Date,
+    /// Its last day; `None` while it has no end.
+    pub end_on: Option<Date>,
     pub status: ContractStatus,
 }
 
-/// What a contract pays while it is in force. An amendment (otrosí) is a new
-/// term, never an edit of the old one.
+/// What a contract pays from a day until its next term or its end. An
+/// amendment (otrosí) is a new term.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ContractTerm {
-    pub valid_during: DateRange,
+    pub valid_from: Date,
     pub currency: Currency,
-    pub monthly_value_minor: i64,
+    /// `None` when it is paid by deliverable.
+    pub monthly_value_minor: Option<i64>,
     pub total_value_minor: Option<i64>,
     pub withholding_profile: WithholdingProfile,
-    pub arl_risk_class: ArlRiskClass,
+    /// `None` without an occupational risk insurer.
+    pub arl_risk_class: Option<ArlRiskClass>,
 }
