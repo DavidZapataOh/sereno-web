@@ -1,0 +1,28 @@
+[package]
+name = "vault"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+aws-esdk.workspace = true
+aws-sdk-dynamodb.workspace = true
+aws-sdk-kms.workspace = true
+ciborium.workspace = true
+common = { path = "../common" }
+serde.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+aws-sdk-dynamodb = { workspace = true, features = ["test-util"] }
+aws-sdk-kms = { workspace = true, features = ["test-util"] }
+aws-smithy-mocks.workspace = true
+proptest.workspace = true
+testcontainers.workspace = true
+tokio.workspace = true
+uuid = { workspace = true, features = ["v7"] }
+
+[lints]
+workspace = true

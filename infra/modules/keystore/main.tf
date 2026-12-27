@@ -2,13 +2,13 @@ locals {
   prod = var.env == "prod"
 }
 
-# Schema required by the AWS Database Encryption SDK key store:
-# https://docs.aws.amazon.com/database-encryption-sdk/latest/devguide/keystores.html
+# Schema required by the key store of the hierarchical keyring:
+# https://github.com/awslabs/aws-encryption-sdk-specification/blob/master/framework/branch-key-store.md#keyschema
 resource "aws_dynamodb_table" "keystore" {
   name                        = "sereno-keystore"
   billing_mode                = "PAY_PER_REQUEST"
   hash_key                    = "branch-key-id"
-  range_key                   = "version"
+  range_key                   = "type"
   deletion_protection_enabled = local.prod
 
   attribute {
@@ -17,7 +17,7 @@ resource "aws_dynamodb_table" "keystore" {
   }
 
   attribute {
-    name = "version"
+    name = "type"
     type = "S"
   }
 
