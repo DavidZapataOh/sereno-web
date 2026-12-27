@@ -12,3 +12,4 @@ infra/smoke/latency/tests/fixtures
 
 # Results as the host prints them, one JSON document per line.
 scripts/deploy/test/fixtures
+.sqlx

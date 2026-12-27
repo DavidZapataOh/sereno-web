@@ -43,6 +43,15 @@ jobs:
       - run: cargo clippy -p api --all-targets --locked --features fault-injection -- -D warnings
       - run: cargo nextest run --workspace --locked --profile ci --features api/fault-injection
       - run: cargo deny check
+      # https://docs.rs/sqlx/0.9.0/sqlx/macro.query.html#offline-mode
+      - name: Check the saved query metadata against the schema
+        env:
+          DATABASE_URL: postgres://sereno:sereno@127.0.0.1:5432/sereno
+        run: |
+          cargo install sqlx-cli --version 0.9.0 --locked --no-default-features --features rustls,postgres
+          docker compose up --detach --wait postgres
+          cargo sqlx migrate run --source crates/store/migrations
+          cargo sqlx prepare --workspace --check
 
   # Scans the whole history, so a secret removed in a later commit still fails the build.
   secrets:
