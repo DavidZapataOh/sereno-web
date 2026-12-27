@@ -1,0 +1,68 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT crossed.\"from\", crossed.\"to\", crossed.value_date AS \"day!\", crossed.currency AS \"currency!\",\n                      crossed.amount AS \"amount!\", r.value_e8 AS \"value_e8?\"\n               FROM (\n                 SELECT ga.business_id AS \"from\", ca.business_id AS \"to\", gone.sequence, gone.value_date, gone.currency,\n                        -gone.amount_minor AS amount\n                 FROM account ga\n                 JOIN posting gone ON gone.user_id = ga.user_id AND gone.account_id = ga.id AND gone.currency = ga.currency\n                   AND gone.value_date BETWEEN $2 AND $3 AND gone.amount_minor < 0\n                 JOIN ledger_transaction t ON t.user_id = gone.user_id AND t.sequence = gone.sequence\n                 LEFT JOIN classification c ON c.user_id = gone.user_id AND c.about = gone.sequence AND c.sequence <= $4\n                   AND NOT EXISTS (SELECT FROM ledger_transaction undo\n                                   WHERE undo.user_id = c.user_id AND undo.reverses = c.sequence AND undo.sequence <= $4)\n                 JOIN posting came ON came.user_id = gone.user_id AND came.amount_minor > 0\n                   AND came.sequence = CASE WHEN t.kind IN ('internal_transfer', 'fx_conversion') THEN t.sequence ELSE c.other_side END\n                 JOIN account ca ON ca.user_id = came.user_id AND ca.id = came.account_id AND ca.subtype = ANY($6)\n                 WHERE ga.user_id = $1 AND ga.subtype = ANY($6)\n                 UNION ALL\n                 SELECT payer.business_id, e.business_id, e.sequence, e.value_date, e.currency, e.amount_minor\n                 FROM account ea\n                 JOIN posting e ON e.user_id = ea.user_id AND e.account_id = ea.id AND e.currency = ea.currency\n                   AND e.value_date BETWEEN $2 AND $3\n                 JOIN LATERAL (SELECT (array_agg(a.business_id))[1] AS business_id\n                               FROM posting p JOIN account a ON a.user_id = p.user_id AND a.id = p.account_id\n                               WHERE p.user_id = e.user_id AND p.sequence = e.sequence AND a.subtype = ANY($6)\n                               HAVING count(*) > 0 AND count(DISTINCT coalesce(a.business_id::text, '')) = 1) payer ON true\n                 WHERE ea.user_id = $1 AND ea.kind = 'expense'\n               ) crossed\n               JOIN ledger_transaction t ON t.user_id = $1 AND t.sequence = crossed.sequence AND t.kind <> 'reversal'\n               LEFT JOIN exchange_rate r ON r.base = crossed.currency AND r.quote = $5 AND r.day = crossed.value_date\n               WHERE crossed.\"from\" IS DISTINCT FROM crossed.\"to\" AND crossed.sequence <= $4\n                 AND NOT EXISTS (SELECT FROM ledger_transaction undo\n                                 WHERE undo.user_id = $1 AND undo.reverses = t.sequence AND undo.sequence <= $4)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "from",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "to",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "day!",
+        "type_info": "Date",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "currency!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "amount!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "value_e8?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "exchange_rate",
+            "name": "value_e8"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Date",
+        "Date",
+        "Int8",
+        "Text",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      false
+    ]
+  },
+  "hash": "66561fcc6516ae1bc3a510a51bb36484930c472f782eab397673d36d3362374a"
+}

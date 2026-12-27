@@ -130,7 +130,7 @@ What a source tells is posted against `unclassified`. `UnitOfWork::settle_transf
 - A rejected pair is not told again. If its source is read again and its movements get new numbers, it is asked, never recorded alone.
 - 1,000 new transfers take 7 s to record, with the person locked meanwhile; with nothing new, 50,000 transactions take 0.4 s (2026-12-27, local container, unoptimized build).
 - A fee goes in its own transaction or against its own category: a movement with two parts in `unclassified` is not paired.
-- Dollars that arrive as pesos, or the other way, are an exchange on the day the dollars moved, so settling never changes what `holding` tells. They are told by the official rate of that day: from a tenth less to 3 % more, a range we chose wide enough for what wallets keep. Without that rate they wait. Amounts that are only close prove little, so they are recorded without asking only when each side gives the other.
+- Dollars that arrive as pesos, or the other way, are an exchange on the day the dollars moved, so settling never changes what `holding` tells. They are told by the official rate of the day either side moved: from a tenth less to 3 % more, a range we chose wide enough for what wallets keep. Without a rate they wait. Amounts that are only close prove little, so they are recorded without asking only when each side gives the other.
 
 ### Exchange rates
 
@@ -159,6 +159,17 @@ export DATABASE_URL=postgres://sereno:sereno@127.0.0.1:5432/sereno
 cargo sqlx migrate run --source crates/store/migrations
 cargo sqlx prepare --workspace
 ```
+
+### What a person is told
+
+Every figure is worked out from the ledger when it is asked for and stored nowhere, so it cannot differ from it. Each takes the number the ledger had reached, and gives the same answer again for it.
+
+- `UnitOfWork::position` is what they have and owe on a day: money, on its way, set aside, receivable and debts. What is available is the money that is not set aside.
+- `UnitOfWork::results` is what each business, and the person apart from them, earned and spent. What is still unclassified is told beside it: it is neither yet.
+- `UnitOfWork::crossings` is what went from a business to the person or to another business, and back: moved between their accounts, or paid by one for the other.
+- In `results` and `crossings` a reversed transaction never happened, whatever the day of its reversal; in `position` a reversal is one more entry, as in `balances`.
+- All are in pesos. Dollars count at the official rate of their day, one transaction at a time, and a day without a rate is `RateMissing`.
+- For someone with 22,000 transactions in two years, a month takes 9 ms (`results`) and 21 ms (`crossings`), a whole year 27 ms and 73 ms, and `position` 9 ms (2026-12-27, local container, unoptimized build, tables analyzed). In tables just filled and not analyzed yet, `crossings` takes seconds.
 
 ## Database migrations
 

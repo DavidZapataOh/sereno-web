@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use common::{Currency, Money};
+use common::Money;
 use time::{Date, Duration};
 
 use crate::{AccountId, Rate};
@@ -111,7 +111,7 @@ fn link(left: &Leg, arrived: &Leg, rejected: &[Rejected]) -> Option<Link> {
 
 /// Pairs `legs` of the same amount, and those whose currencies differ and
 /// whose amounts are worth about the same at the official rate, in `rates`, of
-/// the day the dollars moved. Each is in one transfer at most, and the order
+/// the day either moved. Each is in one transfer at most, and the order
 /// given does not matter.
 ///
 /// A pair is certain when one side gives the other and neither goes with
@@ -164,18 +164,13 @@ pub fn find_transfers(
 }
 
 /// Whether one was exchanged for the other: for at most a tenth less than at
-/// the official rate, or 3 % more, since nobody pays the official rate exactly
-/// and it changes during the day.
+/// the official rate of the day either moved, or 3 % more, since nobody pays
+/// the official rate exactly and it changes during the day.
 fn worth_the_same(left: &Leg, arrived: &Leg, rates: &BTreeMap<Date, Rate>) -> bool {
-    let (sold, bought) = (left.amount.currency(), arrived.amount.currency());
-    if sold == bought {
+    if left.amount.currency() == arrived.amount.currency() {
         return false;
     }
-    let dollars = if sold == Currency::USD { left } else { arrived };
-    let Some(rate) = rates.get(&dollars.day) else {
-        return false;
-    };
-    let value = |leg: &Leg| {
+    let value = |leg: &Leg, rate: &Rate| {
         let amount = if leg.amount.currency() == rate.quote {
             leg.amount
         } else {
@@ -183,9 +178,12 @@ fn worth_the_same(left: &Leg, arrived: &Leg, rates: &BTreeMap<Date, Rate>) -> bo
         };
         Some(i128::from(amount.amount_minor()).abs())
     };
-    value(left)
-        .zip(value(arrived))
-        .is_some_and(|(gave, got)| (gave * 90..=gave * 103).contains(&(got * 100)))
+    [left.day, arrived.day].iter().any(|day| {
+        rates
+            .get(day)
+            .and_then(|rate| value(left, rate).zip(value(arrived, rate)))
+            .is_some_and(|(gave, got)| (gave * 90..=gave * 103).contains(&(got * 100)))
+    })
 }
 
 /// Pairs what `link` says goes together. Those of a group, legs linked to one
@@ -244,9 +242,10 @@ pub fn doubtful_transfers(
     for leg in legs {
         by_day.entry(leg.day).or_default().push(leg);
     }
-    let fits = |left: &Leg, arrived: &Leg| {
+    // An amount that is only close says nothing against one that is equal.
+    let fits = |left: &Leg, arrived: &Leg, close: bool| {
         let equal = left.amount.checked_neg() == Ok(arrived.amount);
-        (equal || worth_the_same(left, arrived, rates))
+        (equal || close && worth_the_same(left, arrived, rates))
             && link(left, arrived, rejected) >= Some(Link::Given)
     };
     let near = |day: Date, before: i64, after: i64| {
@@ -257,10 +256,11 @@ pub fn doubtful_transfers(
     recorded
         .iter()
         .filter(|(left, arrived)| {
+            let close = left.amount.currency() != arrived.amount.currency();
             near(arrived.day, ARRIVES_WITHIN, DATED_BEFORE)
-                .any(|other| other.amount.amount_minor() < 0 && fits(other, arrived))
+                .any(|other| other.amount.amount_minor() < 0 && fits(other, arrived, close))
                 || near(left.day, DATED_BEFORE, ARRIVES_WITHIN)
-                    .any(|other| other.amount.amount_minor() > 0 && fits(left, other))
+                    .any(|other| other.amount.amount_minor() > 0 && fits(left, other, close))
         })
         .map(|(left, arrived)| Transfer {
             left: left.sequence,
@@ -544,7 +544,6 @@ mod tests {
         };
         let wise = |sequence, day, other| dollars(sequence, NU, day, -10_000, other);
         let sold = |centavos, day| [wise(1, 0, None), leg(2, BANK, day, centavos, None)];
-        // It counts as of the day the dollars moved, the first.
         let bought = |centavos: i64| {
             [
                 leg(1, BANK, 1, -centavos, None),
@@ -569,8 +568,11 @@ mod tests {
             let found = find_transfers(&legs, &rates, &[]);
             assert_eq!(found, if fits { &asked[..] } else { &[] }, "{legs:?}");
         }
-        let other_day = BTreeMap::from([rate(1, "4000")]);
-        assert_eq!(find_transfers(&sold(39_000_000, 1), &other_day, &[]), []);
+        // The rate of either day will do, and none other.
+        for (day, found) in [(1, &asked[..]), (2, &[])] {
+            let rates = BTreeMap::from([rate(day, "4000")]);
+            assert_eq!(find_transfers(&sold(39_000_000, 1), &rates, &[]), found);
+        }
     }
 
     #[test]
@@ -622,6 +624,12 @@ mod tests {
             0,
             "the bank gives Wise"
         );
+        let equal = [(
+            leg(1, NEQUI, 0, -39_000_000, Some(BANK)),
+            bank(2, 39_000_000, None),
+        )];
+        let close = wise(3, 0, Some(BANK));
+        assert_eq!(doubtful_transfers(&equal, &[close], &rates, &[]), []);
         let one_sided = [(wise(1, 0, Some(BANK)), bank(2, 39_000_000, None))];
         let exact = leg(3, NEQUI, 0, -39_000_000, Some(BANK));
         assert_eq!(

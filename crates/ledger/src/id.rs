@@ -3,7 +3,7 @@ use uuid::Uuid;
 /// Ids are `UUIDv7`, made here so that they are known before the row is written.
 macro_rules! id {
     ($($name:ident),+) => {$(
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
         pub struct $name(Uuid);
 
         impl $name {
