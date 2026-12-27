@@ -3,20 +3,23 @@
 use std::{
     collections::BTreeMap,
     sync::{Arc, Mutex},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use aws_sdk_s3::{
     Client,
+    config::{BehaviorVersion, Credentials, Region},
     operation::{
         delete_object::DeleteObjectOutput,
         get_object::{GetObjectError, GetObjectOutput},
         put_object::{PutObjectError, PutObjectOutput},
     },
-    primitives::ByteStream,
+    primitives::{ByteStream, SdkBody},
     types::error::NoSuchKey,
 };
 use aws_smithy_mocks::{MockResponse, RuleMode, mock, mock_client};
+use aws_smithy_runtime_api::{client::orchestrator::HttpResponse, http::StatusCode};
+use common::UserId;
 use uuid::Uuid;
 use vault::{Entity, Files, MAX_FILE_BYTES, Place, VaultError};
 
@@ -50,6 +53,7 @@ fn bucket() -> (Client, Objects) {
             {
                 Some(body) => MockResponse::Output(
                     GetObjectOutput::builder()
+                        .content_length(i64::try_from(body.len()).expect("a length"))
                         .body(ByteStream::from(body.clone()))
                         .build(),
                 ),
@@ -164,6 +168,80 @@ async fn a_removed_file_is_missing_and_a_large_one_is_not_taken() {
     let large = files.put(ana, id, vec![7; MAX_FILE_BYTES + 1]).await;
     assert!(matches!(large, Err(VaultError::TooLarge)));
     assert!(objects.lock().expect("objects").is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failure_of_the_bucket_is_told_as_one() {
+    let world = World::start().await;
+    let ana = somebody().user;
+    world.admin().create(ana).await.expect("a key");
+    let vault = world.vault().await;
+    for status in [403, 503] {
+        let answer = move || {
+            let status = StatusCode::try_from(status).expect("a status");
+            HttpResponse::new(status, SdkBody::empty())
+        };
+        let put = mock!(Client::put_object).then_http_response(answer);
+        let get = mock!(Client::get_object).then_http_response(answer);
+        let delete = mock!(Client::delete_object).then_http_response(answer);
+        let s3 = mock_client!(aws_sdk_s3, RuleMode::MatchAny, [&put, &get, &delete]);
+        let files = Files::new(&s3, "documents".to_owned(), vault.clone());
+        assert_unavailable(&files, ana).await;
+    }
+}
+
+#[tokio::test]
+async fn a_bucket_that_never_answers_is_given_up() {
+    let world = World::start().await;
+    let ana = somebody().user;
+    world.admin().create(ana).await.expect("a key");
+    let silent = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+    let s3 = Client::from_conf(
+        aws_sdk_s3::Config::builder()
+            .behavior_version(BehaviorVersion::latest())
+            .region(Region::from_static("us-east-1"))
+            .credentials_provider(Credentials::for_tests())
+            .force_path_style(true)
+            .endpoint_url(format!(
+                "http://{}",
+                silent.local_addr().expect("its address")
+            ))
+            .build(),
+    );
+    let files = Files::new(&s3, "documents".to_owned(), world.vault().await);
+    // Time jumps ahead whenever all that is left is to wait.
+    tokio::time::pause();
+    let given_up = tokio::time::timeout(Duration::from_secs(200), assert_unavailable(&files, ana));
+    given_up.await.expect("each in a minute");
+}
+
+async fn assert_unavailable(files: &Files, user: UserId) {
+    let id = Uuid::now_v7();
+    let put = files.put(user, id, b"x".to_vec()).await;
+    assert!(matches!(put, Err(VaultError::Unavailable(_))), "{put:?}");
+    let get = files.get(user, id).await;
+    assert!(matches!(get, Err(VaultError::Unavailable(_))), "{get:?}");
+    let remove = files.remove(id).await;
+    assert!(
+        matches!(remove, Err(VaultError::Unavailable(_))),
+        "{remove:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_object_too_large_to_be_ours_is_not_read() {
+    let world = World::start().await;
+    let get = mock!(Client::get_object).then_output(|| {
+        GetObjectOutput::builder()
+            .content_length(400 * 1024 * 1024)
+            .body(ByteStream::from_static(b"never read"))
+            .build()
+    });
+    let s3 = mock_client!(aws_sdk_s3, [&get]);
+    let files = Files::new(&s3, "documents".to_owned(), world.vault().await);
+    // Nobody has a key here: reading it would end in `NoKey`.
+    let got = files.get(somebody().user, Uuid::now_v7()).await;
+    assert!(matches!(got, Err(VaultError::Rejected)), "{got:?}");
 }
 
 /// Prints how long a statement of 5 MB takes, and the largest file.

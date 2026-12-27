@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use aws_sdk_s3::{Client, config::timeout::TimeoutConfig, primitives::ByteStream};
 use common::UserId;
+use tokio::time::timeout;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -12,7 +13,14 @@ use crate::{Entity, Place, Vault, VaultError};
 /// The largest file taken: it is encrypted whole, in memory.
 pub const MAX_FILE_BYTES: usize = 25 * 1024 * 1024;
 
-/// Keeps files in a bucket, by the id of their document.
+/// What encryption adds to the largest file, with room to spare.
+const MAX_OVERHEAD: usize = 64 * 1024;
+
+/// How long one file may take, its body included.
+const PATIENCE: Duration = Duration::from_secs(60);
+
+/// Keeps files in a bucket, by the id of their document. It does not know whose
+/// a document is: check that before.
 #[derive(Clone)]
 pub struct Files {
     s3: Client,
@@ -24,8 +32,8 @@ impl Files {
     #[must_use]
     pub fn new(s3: &Client, bucket: String, vault: Vault) -> Self {
         let patience = TimeoutConfig::builder()
-            .operation_attempt_timeout(Duration::from_secs(15))
-            .operation_timeout(Duration::from_secs(40))
+            .operation_attempt_timeout(Duration::from_secs(30))
+            .operation_timeout(PATIENCE)
             .build();
         let s3 = s3.config().to_builder().timeout_config(patience);
         Self {
@@ -36,7 +44,8 @@ impl Files {
     }
 
     /// Saves a file, before the row that tells about it: a row without its file
-    /// would be a promise, and a file without its row is only space.
+    /// would be a promise, and a file without its row is only space. It replaces
+    /// what the document had, whoever it belonged to.
     ///
     /// # Errors
     ///
@@ -67,6 +76,13 @@ impl Files {
         user: UserId,
         document: Uuid,
     ) -> Result<Zeroizing<Vec<u8>>, VaultError> {
+        // The client's own timeout ends when the body starts.
+        let sealed = timeout(PATIENCE, self.download(document)).await;
+        let sealed = sealed.map_err(VaultError::unavailable)??;
+        self.vault.open_bytes(&place(user, document), sealed).await
+    }
+
+    async fn download(&self, document: Uuid) -> Result<Vec<u8>, VaultError> {
         let found = self
             .s3
             .get_object()
@@ -78,9 +94,12 @@ impl Files {
                 Some(service) if service.is_no_such_key() => VaultError::Missing,
                 _ => VaultError::unavailable(error),
             })?;
-        let sealed = found.body.collect().await;
-        let sealed = sealed.map_err(VaultError::unavailable)?.to_vec();
-        self.vault.open_bytes(&place(user, document), sealed).await
+        let length = found.content_length().map(usize::try_from);
+        if !matches!(length, Some(Ok(length)) if length <= MAX_FILE_BYTES + MAX_OVERHEAD) {
+            return Err(VaultError::Rejected);
+        }
+        let body = found.body.collect().await;
+        Ok(body.map_err(VaultError::unavailable)?.to_vec())
     }
 
     /// Nobody finds the file from then on. The bucket keeps what it was for 35

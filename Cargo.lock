@@ -6278,6 +6278,7 @@ dependencies = [
  "aws-sdk-kms",
  "aws-sdk-s3",
  "aws-smithy-mocks",
+ "aws-smithy-runtime-api",
  "ciborium",
  "common",
  "ledger",

@@ -20,6 +20,7 @@ aws-sdk-rds = { version = "=1.160.0", default-features = false, features = ["beh
 aws-sdk-s3 = { version = "=1.165.0", default-features = false, features = ["behavior-version-latest", "default-https-client", "rt-tokio"] }
 aws-sdk-secretsmanager = { version = "=1.125.0", default-features = false, features = ["behavior-version-latest", "default-https-client", "rt-tokio"] }
 aws-smithy-mocks = "=0.3.0"
+aws-smithy-runtime-api = "=1.23.0"
 axum = { version = "=0.8.9", default-features = false, features = ["http1", "tokio"] }
 base64 = "=0.23.1"
 ciborium = "=0.2.2"
