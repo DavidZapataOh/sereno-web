@@ -131,7 +131,7 @@ data "aws_region" "current" {}
 resource "aws_security_group" "host" {
   #checkov:skip=CKV2_AWS_5:Attached to the instance and the database by the modules that consume the outputs
   name        = "${local.name}-host"
-  description = "Nitro Enclaves parent: HTTPS in, egress only to public AWS endpoints, Temporal Cloud and the database."
+  description = "Host: HTTPS in, egress only to public AWS endpoints, Temporal Cloud and the database."
   vpc_id      = aws_vpc.this.id
 
   tags = {

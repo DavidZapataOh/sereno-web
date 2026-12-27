@@ -73,7 +73,6 @@ run "ssm_contract_is_exact" {
       "keystore/table_arn",
       "keystore/table_name",
       "kms/db_key_arn",
-      "kms/enclave_key_arn",
       "kms/keystore_key_arn",
       "kms/objects_key_arn",
       "network/db_subnet_ids",
@@ -213,7 +212,7 @@ run "names_follow_stack" {
   }
 
   assert {
-    condition     = length(aws_ssm_parameter.this) == 27 && alltrue([for p in aws_ssm_parameter.this : startswith(p.name, "/sereno/staging/")])
+    condition     = length(aws_ssm_parameter.this) == 26 && alltrue([for p in aws_ssm_parameter.this : startswith(p.name, "/sereno/staging/")])
     error_message = "Every staging contract parameter must live under /sereno/staging/."
   }
 

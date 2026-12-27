@@ -28,8 +28,8 @@ pg18="$(aws rds describe-db-engine-versions --region "$region" \
   --engine postgres --engine-version 18 \
   --query 'DBEngineVersions[].EngineVersion' --output json)"
 
-nitro="$(aws ec2 describe-instance-type-offerings --region "$region" \
-  --filters Name=instance-type,Values=m7g.large \
+host_offered="$(aws ec2 describe-instance-type-offerings --region "$region" \
+  --filters Name=instance-type,Values=t4g.small \
   --query 'length(InstanceTypeOfferings) > `0`' --output json)"
 
 # Pinned to the newest 18.x so the answer is about PostgreSQL 18, not another major.
@@ -54,7 +54,7 @@ result="$(jq -n \
   --argjson available "$available" \
   --argjson required "$(jq -cn '$ARGS.positional' --args "${required[@]}")" \
   --argjson pg18 "$pg18" \
-  --argjson nitro "$nitro" \
+  --argjson host_offered "$host_offered" \
   --argjson db_offered "$db_offered" \
   --argjson models "$models" \
   --argjson local_zones "$local_zones" '
@@ -63,7 +63,7 @@ result="$(jq -n \
       region: $region,
       services: $services,
       rds_postgresql_18: $pg18,
-      nitro_instance_offered: $nitro,
+      host_instance_offered: $host_offered,
       db_instance_offered: $db_offered,
       bedrock_anthropic_models: $models,
       local_zones: $local_zones,

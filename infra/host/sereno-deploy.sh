@@ -43,7 +43,7 @@ if [ "$mode" = migrate ]; then
   [ -x "$binary" ] || { echo "api $version is not installed" >&2; exit 1; }
   exec 9>"${SERENO_DEPLOY_LOCK:-/run/sereno-deploy.lock}"
   flock -n 9 || { echo "another deploy is running" >&2; exit 5; }
-  # The env and sandbox of sereno-api@, without AF_VSOCK; --wait returns the exit status, holding the lock.
+  # The env and sandbox of sereno-api@; --wait returns the exit status, holding the lock.
   exec systemd-run --quiet --collect --wait --pipe --service-type=exec \
     --property=DynamicUser=yes --property=EnvironmentFile=/etc/sereno/env \
     --property=ProtectSystem=strict --property=ProtectHome=yes --property=PrivateTmp=yes \

@@ -48,7 +48,6 @@ locals {
     "kms/db_key_arn"                 = module.kms[0].key_arns["db"]
     "kms/objects_key_arn"            = module.kms[0].key_arns["objects"]
     "kms/keystore_key_arn"           = module.kms[0].key_arns["keystore"]
-    "kms/enclave_key_arn"            = module.kms[0].key_arns["enclave"]
     "keystore/table_name"            = module.keystore[0].table_name
     "keystore/table_arn"             = module.keystore[0].table_arn
     "host/instance_id"               = module.host[0].instance_id

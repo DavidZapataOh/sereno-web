@@ -111,8 +111,6 @@ locals {
   ))
 
   user_data = templatefile("${path.module}/cloud-init.yaml.tftpl", {
-    enclave_cpu_count    = var.enclave_cpu_count
-    enclave_memory_mib   = var.enclave_memory_mib
     caddy_version        = var.caddy_version
     caddy_sha256         = var.caddy_sha256
     otelcol_version      = var.otelcol_version
@@ -194,7 +192,6 @@ resource "aws_iam_role_policy_attachment" "ssm" {
   policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
 }
 
-# Nothing here names the enclave key: its key policy admits only the attested enclave (ADR 0002).
 resource "aws_iam_role_policy" "host" {
   name = "host"
   role = aws_iam_role.host.id
@@ -295,7 +292,6 @@ resource "aws_iam_instance_profile" "host" {
   }
 }
 
-# https://docs.aws.amazon.com/enclaves/latest/user/nitro-enclave-cli-install.html
 resource "aws_instance" "host" {
   #checkov:skip=CKV_AWS_88:The host is the public endpoint behind its Elastic IP; its security group admits only 443 (ADR 0011)
   #checkov:skip=CKV_AWS_126:Host metrics go to Grafana through the OpenTelemetry Collector (ADR 0009), not CloudWatch
@@ -309,8 +305,10 @@ resource "aws_instance" "host" {
   # Egress during boot (packages, Caddy) until the Elastic IP replaces this address.
   associate_public_ip_address = true
 
-  enclave_options {
-    enabled = true
+  # A boot or a deploy may burst past the CPU baseline; the surplus it does not earn back is billed.
+  # https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/burstable-performance-instances-unlimited-mode.html
+  credit_specification {
+    cpu_credits = "unlimited"
   }
 
   metadata_options {

@@ -10,12 +10,12 @@ variables {
   replicate            = true
 }
 
-run "four_keys_by_purpose_rotate" {
+run "three_keys_by_purpose_rotate" {
   command = plan
 
   assert {
-    condition     = sort(keys(aws_kms_key.this)) == tolist(["db", "enclave", "keystore", "objects"])
-    error_message = "There must be exactly one key per purpose: db, enclave, keystore and objects."
+    condition     = sort(keys(aws_kms_key.this)) == tolist(["db", "keystore", "objects"])
+    error_message = "There must be exactly one key per purpose: db, keystore and objects."
   }
 
   assert {
@@ -24,12 +24,12 @@ run "four_keys_by_purpose_rotate" {
   }
 }
 
-run "multi_region_only_for_recovery_keys" {
+run "every_key_is_multi_region" {
   command = plan
 
   assert {
-    condition     = [for p in ["db", "objects", "keystore"] : aws_kms_key.this[p].multi_region] == [true, true, true] && !aws_kms_key.this["enclave"].multi_region
-    error_message = "Only the db, objects and keystore keys may be Multi-Region; the enclave key stays in one region."
+    condition     = alltrue([for k in aws_kms_key.this : k.multi_region])
+    error_message = "Every prod key must be Multi-Region, so the recovery region can decrypt the copies."
   }
 
   assert {
@@ -70,35 +70,6 @@ run "prod_denies_key_deletion_except_break_glass" {
       s.Condition.ArnNotEquals["aws:PrincipalArn"] == var.break_glass_role_arn
     ])
     error_message = "The prod key policy must deny key deletion and disabling to every principal except the break-glass role."
-  }
-}
-
-run "enclave_key_has_no_crypto_grants_until_bound" {
-  command = plan
-
-  assert {
-    condition = alltrue([
-      for s in jsondecode(aws_kms_key.this["enclave"].policy).Statement :
-      length(setintersection(flatten([s.Action]), ["kms:*", "kms:Decrypt", "kms:GenerateDataKey"])) == 0 || s.Effect == "Deny"
-    ])
-    error_message = "The enclave key must allow no cryptographic operation until its attestation-bound statement is added."
-  }
-
-  assert {
-    condition = alltrue([
-      for s in jsondecode(aws_kms_key.this["enclave"].policy).Statement :
-      !anytrue([for p in flatten([s.Principal.AWS]) : endswith(p, ":root")])
-    ]) && !strcontains(aws_kms_key.this["enclave"].policy, "null")
-    error_message = "The enclave key policy must not delegate to IAM through the account root and must render no null members."
-  }
-
-  assert {
-    condition = alltrue([
-      for s in jsondecode(aws_kms_key.this["enclave"].policy).Statement :
-      alltrue([for a in flatten([s.Action]) : contains(["kms:Describe*", "kms:Get*", "kms:List*"], a)])
-      if s.Effect == "Allow" && contains(flatten([s.Principal.AWS]), "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/github-terraform-plan")
-    ])
-    error_message = "The CI plan role may only describe, get and list the enclave key."
   }
 }
 

@@ -25,27 +25,15 @@ variable "stack" {
 }
 
 variable "instance_type" {
-  description = "Instance type; m7g.large is the smallest Graviton size with Nitro Enclaves (ADR 0002)."
+  description = "Graviton instance type (ADR 0011)."
   type        = string
-  default     = "m7g.large"
+  default     = "t4g.small"
 }
 
 variable "root_volume_gb" {
   description = "Size of the encrypted gp3 root volume, in GiB."
   type        = number
   default     = 40
-}
-
-variable "enclave_cpu_count" {
-  description = "vCPUs the Nitro Enclaves allocator reserves for the enclave."
-  type        = number
-  default     = 1
-}
-
-variable "enclave_memory_mib" {
-  description = "Memory the Nitro Enclaves allocator reserves for the enclave, in MiB."
-  type        = number
-  default     = 4096
 }
 
 variable "caddy_version" {
@@ -247,7 +235,7 @@ variable "artifacts_bucket_arn" {
 }
 
 variable "kms_key_arns" {
-  description = "KMS key ARNs by purpose (kms.key_arns). The host uses objects and keystore; the enclave key is only for the attested enclave."
+  description = "KMS key ARNs by purpose (kms.key_arns). The host uses objects and keystore."
   type        = map(string)
 
   validation {

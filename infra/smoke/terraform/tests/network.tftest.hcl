@@ -65,12 +65,12 @@ run "host_requires_imdsv2" {
   }
 }
 
-run "host_has_enclaves_and_launch_shape" {
+run "host_has_the_launch_shape" {
   command = apply
 
   assert {
-    condition     = aws_instance.host[0].enclave_options[0].enabled && aws_instance.host[0].instance_type == "m7g.large"
-    error_message = "The host must be an m7g.large with Nitro Enclaves enabled."
+    condition     = aws_instance.host[0].instance_type == "t4g.small"
+    error_message = "The host must be a t4g.small, the launch size."
   }
 }
 

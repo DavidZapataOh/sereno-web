@@ -18,18 +18,10 @@ bootcmd:
     done
 
 packages:
-  - aws-nitro-enclaves-cli
   # Unpacks the host bundle; the deploy filters (sereno-canary, sereno-worker-rollout).
   - jq
 
 write_files:
-  # Deferred until after the package install, which ships its own allocator.yaml.
-  - path: /etc/nitro_enclaves/allocator.yaml
-    defer: true
-    content: |
-      ---
-      memory_mib: ${enclave_memory_mib}
-      cpu_count: ${enclave_cpu_count}
   - path: /etc/sereno/env
     permissions: "0600"
     content: |
@@ -111,6 +103,6 @@ runcmd:
     chown -R caddy:caddy /var/lib/caddy
 %{ endif ~}
     systemctl daemon-reload
-    systemctl enable --now nitro-enclaves-allocator.service caddy.service sereno-api@8081.service
+    systemctl enable --now caddy.service sereno-api@8081.service
     # Queued, never awaited: staging's secrets hold a value only after the apply, and otelcol-secrets retries.
     systemctl enable otelcol.service && systemctl start --no-block otelcol.service
