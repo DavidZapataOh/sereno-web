@@ -275,15 +275,12 @@ impl UnitOfWork {
     }
 
     /// The first number whose transaction is missing or is not what was
-    /// posted, if any.
+    /// posted, if any. Of a run rewritten with links of its own, the last.
     pub async fn broken_link(&mut self) -> Result<Option<i64>, StoreError> {
         // Read first: what is posted while the chain is read comes after it.
-        let end = query!(
-            "SELECT ledger_sequence, ledger_hash FROM person WHERE user_id = $1",
-            self.user.as_uuid()
-        )
-        .fetch_one(&mut *self.tx)
-        .await?;
+        let Some(end) = self.ledger_end().await? else {
+            return Ok(None);
+        };
         // Postings repeat the transaction's day, which the link covers once.
         let misdated = query_scalar!(
             "SELECT min(p.sequence) FROM posting p JOIN ledger_transaction t USING (user_id, sequence) \
@@ -292,21 +289,36 @@ impl UnitOfWork {
         )
         .fetch_one(&mut *self.tx)
         .await?;
-        let end_hash = end.ledger_hash.map(hash).transpose()?;
-        let unlinked = self.first_unlinked(end.ledger_sequence, end_hash).await?;
+        let unlinked = self.first_unlinked(end).await?;
+        // A person erased meanwhile has no ledger left to be broken.
+        if self.ledger_end().await?.is_none() {
+            return Ok(None);
+        }
         Ok(misdated.into_iter().chain(unlinked).min())
     }
 
-    async fn first_unlinked(
-        &mut self,
-        end: i64,
-        end_hash: Option<[u8; 32]>,
-    ) -> Result<Option<i64>, StoreError> {
+    /// The number and hash of the person's last transaction, as recorded when
+    /// it was posted. `None` when there is no such person.
+    async fn ledger_end(&mut self) -> Result<Option<(i64, [u8; 32])>, StoreError> {
+        query!(
+            "SELECT ledger_sequence, ledger_hash FROM person WHERE user_id = $1",
+            self.user.as_uuid()
+        )
+        .fetch_optional(&mut *self.tx)
+        .await?
+        .map(|end| {
+            let last = end.ledger_hash.map(hash).transpose()?;
+            Ok((end.ledger_sequence, last.unwrap_or_default()))
+        })
+        .transpose()
+    }
+
+    async fn first_unlinked(&mut self, end: (i64, [u8; 32])) -> Result<Option<i64>, StoreError> {
         let (mut sequence, mut previous) = (0, [0; 32]);
         loop {
             let page = self.transactions(sequence, PAGE).await?;
             if page.is_empty() {
-                return Ok((sequence < end).then_some(sequence + 1));
+                break;
             }
             for posted in page {
                 sequence += 1;
@@ -316,12 +328,18 @@ impl UnitOfWork {
                         .link(self.user, sequence, posted.recorded_at, &previous);
                 if posted.sequence != sequence
                     || posted.hash != link
-                    || (sequence == end && end_hash != Some(link))
+                    || (sequence == end.0 && end.1 != link)
                 {
                     return Ok(Some(sequence));
                 }
                 previous = link;
             }
         }
+        if sequence < end.0 {
+            return Ok(Some(sequence + 1));
+        }
+        // What came after the end must have moved it.
+        let end = self.ledger_end().await?.map_or(sequence, |end| end.0);
+        Ok((sequence > end).then_some(end + 1))
     }
 }
