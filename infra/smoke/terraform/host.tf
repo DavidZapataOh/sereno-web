@@ -54,21 +54,15 @@ resource "aws_iam_instance_profile" "host" {
   role = aws_iam_role.host[0].name
 }
 
-# m7g.large is the smallest Graviton with Nitro Enclaves; the allocator reserves the launch enclave shape.
-# https://docs.aws.amazon.com/enclaves/latest/user/nitro-enclave-cli-install.html
 resource "aws_instance" "host" {
   count = var.enable_host ? 1 : 0
 
   ami                         = data.aws_ssm_parameter.al2023_arm64[0].insecure_value
-  instance_type               = "m7g.large"
+  instance_type               = "t4g.small"
   subnet_id                   = aws_subnet.public.id
   vpc_security_group_ids      = [aws_security_group.host.id]
   iam_instance_profile        = aws_iam_instance_profile.host[0].name
   associate_public_ip_address = true
-
-  enclave_options {
-    enabled = true
-  }
 
   metadata_options {
     http_endpoint               = "enabled"
@@ -86,13 +80,8 @@ resource "aws_instance" "host" {
   user_data                   = <<-EOF
     #!/bin/bash
     set -euo pipefail
-    dnf install -y aws-nitro-enclaves-cli aws-nitro-enclaves-cli-devel docker
-    cat > /etc/nitro_enclaves/allocator.yaml <<'YAML'
-    ---
-    memory_mib: 4096
-    cpu_count: 1
-    YAML
-    systemctl enable --now nitro-enclaves-allocator.service docker
+    dnf install -y docker
+    systemctl enable --now docker
   EOF
 
   tags = {

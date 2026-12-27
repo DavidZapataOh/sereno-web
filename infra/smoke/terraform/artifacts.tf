@@ -1,4 +1,4 @@
-# Carries images and enclave files to the host without a container registry.
+# Carries images to the host without a container registry.
 resource "aws_s3_bucket" "artifacts" {
   bucket        = "smoke-artifacts-${var.staging_account_id}"
   force_destroy = true

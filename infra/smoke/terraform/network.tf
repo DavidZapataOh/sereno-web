@@ -1,5 +1,5 @@
 locals {
-  # Both zones offer m7g.large and db.t4g.micro in the staging account (describe-instance-type-offerings, 2026-11-17).
+  # Both zones offer t4g.small and db.t4g.micro in the staging account (describe-instance-type-offerings, 2026-12-27).
   host_az = "us-east-1a"
   # RDS requires a subnet group spanning two zones even for a single-AZ instance.
   db_subnets = {
@@ -100,7 +100,7 @@ resource "aws_vpc_endpoint" "s3" {
 # Rules stay inline so that no separate ingress rule resource can attach to this group.
 resource "aws_security_group" "host" {
   name        = "smoke-host"
-  description = "Nitro Enclaves parent: no ingress, egress only to public AWS endpoints, Temporal Cloud and the database."
+  description = "Host: no ingress, egress only to public AWS endpoints, Temporal Cloud and the database."
   vpc_id      = aws_vpc.this.id
 
   ingress = []

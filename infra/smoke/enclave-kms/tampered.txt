@@ -1,1 +1,0 @@
-Extra file that makes this enclave image differ from the genuine one.

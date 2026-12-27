@@ -96,7 +96,6 @@ jobs:
               - rust-toolchain.toml
               - infra/smoke/Cargo.*
               - infra/smoke/deny.toml
-              - infra/smoke/enclave-kms/**
               - infra/smoke/latency/**
               - infra/smoke/temporal/**
               - scripts/deploy/temporal-rollout.sh
