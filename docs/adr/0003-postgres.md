@@ -90,13 +90,13 @@ Alternatives, USD per month:
 | Supabase Pro + 7-day PITR                                                       | 125.00 | 125.00 |       125.00 |
 | Aurora Serverless v2, writer and reader at 0.5 ACU minimum (enterprise profile) |  87.71 | 105.92 | not modelled |
 
-Adding a second zone (Multi-AZ database plus a second host and a load balancer) costs USD 119.54 more per month at 100 users, 120.44 at 1,000 and 264.97 at 5,000.
+Adding a second zone (Multi-AZ database plus a second host and a load balancer) costs USD 70.64 more per month at 100 users, 71.53 at 1,000 and 200.81 at 5,000.
 
 Neon is cheaper at launch and at 5,000 users. According to the launch cost review, however, its Launch plan has no private networking and no SOC 2, Neon holds the encryption key at rest, and it adds another data processor under Ley 1581. Supabase charges USD 100 a month for PITR alone. A self-managed PostgreSQL on EC2 was not priced: it would need its own backups, PITR, patching and failover.
 
 ## Upgrade Triggers
 
-- Move to Multi-AZ at 600 paying users or before 2027-07-01 (start of the income-tax filing season), whichever comes first.
+- Move to Multi-AZ at 360 paying users or before 2027-07-01 (start of the income-tax filing season), whichever comes first.
 - Move to `db.t4g.medium` at 2,434 users and `db.t4g.large` at 4,867.
 - Move to Aurora only when a feature needs storage-level cloning or a global database.
 

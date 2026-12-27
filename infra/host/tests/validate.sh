@@ -107,8 +107,8 @@ grep -qx 'EnvironmentFile=-/etc/sereno/drill.env' "$host/sereno-api@.service"
 # Each instance runs the version its own link names, so a reboot starts what was serving.
 grep -qx 'ExecStart=/opt/sereno/api/%i/api' "$host/sereno-api@.service"
 grep -qx 'ExecStart=/opt/sereno/worker/%i/worker' "$host/sereno-worker@.service"
-# The worst overlap, two API instances and two workers during deploys beside the Collector (320M), stays
-# within the 1,840 MiB of a t4g.small less about 370 for the system, Caddy and the SSM agent.
+# The worst overlap, two API instances and two workers during deploys beside the Collector (320M), adds
+# up to 1,472 MiB of the 1,840 a t4g.small has; the rest is for the system, Caddy and the SSM agent.
 grep -qx 'MemoryMax=256M' "$host/sereno-api@.service"
 grep -qx 'MemoryMax=320M' "$host/sereno-worker@.service"
 if grep -q '^IPAddressDeny' "$host/otelcol-secrets.service"; then echo "otelcol-secrets.service must reach instance metadata" >&2; exit 1; fi

@@ -63,7 +63,7 @@ The services do not process documents yet, so these figures do not cover that wo
 - Bad, because all services share the server's instance role, so the isolation boundary for secrets and AWS permissions is the host, not the service (ADR 0006).
 - Bad, because there is no load balancer: no WAF in front of the API, and the server holds its own TLS private key.
 - Bad, because the server's outbound traffic to AWS services and third parties crosses the public internet, protected by TLS but not by a private network.
-- Bad, because the GuardDuty bill is not modelled beyond the foundational USD 6.20 a month: EC2 Runtime Monitoring is published at USD 1.50 per monitored vCPU a month for the first 500 vCPUs, about USD 3.00 for the 2 vCPUs of the server, and S3 protection at USD 0.80 per million S3 data events for the first 500 million a month. The published rate for RDS protection login events was not read. These are estimates from published rates, not modelled, and expected to be small at launch volumes.
+- Bad, because GuardDuty costs USD 6.20 a month before any user, about half as much as the server: USD 3.00 for Runtime Monitoring of its 2 vCPUs, 2.00 for the database, 1.00 for flow and DNS logs and 0.20 for CloudTrail events. The volumes are estimates.
 - Bad, because the Runtime Monitoring agent's connectivity is not confirmed until the first apply: with automated agent management GuardDuty connects new enablements over a link-local address or a GuardDuty-managed `guardduty-data` endpoint, at no extra charge, and the host's security group admits outbound 443 only. The agent's coverage status must read healthy after the first deploy (accessed 2026-11-17, see More Information).
 
 ### Confirmation

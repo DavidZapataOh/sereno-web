@@ -30,7 +30,7 @@ Keys, all symmetric with `AWS_KMS` origin and automatic rotation enabled:
 
 - The primary keys live in us-east-1 (ADR 0001). The replicas exist so that the backups copied to us-east-2 stay decryptable if us-east-1 is lost. Rotation is set on the primary key and KMS copies it to the replicas.
 - Secrets use the AWS managed key `aws/secretsmanager`, which costs nothing and AWS rotates every year. CloudWatch Logs uses its default server-side encryption (AES-256-GCM at rest), with no KMS key; associating a KMS key with a log group is optional.
-- Secrets Manager holds the third-party credentials: 5 secrets per stack (the Temporal API key and codec key, the WhatsApp system user token and app secret, and the Grafana tokens) plus the Temporal rotator's key in the bootstrap configuration, 6 per account. At launch the API, the worker and the Collector run on one server and share its instance role (ADR 0011), so the isolation boundary for secrets is the host: the role may read only the secrets that host needs, and every service on it can read all of them. Each service re-reads its secrets at least every hour, so a rotated Temporal API key reaches it while the previous key is still valid. At most two valid Temporal API keys are stored, plus at most one unrecorded key per crashed rotation that expires on its own within 75 days (ADR 0005). The key of the Temporal rotator (ADR 0005) is a separate secret in the bootstrap configuration, read only by the rotation function; the instance role is never granted it.
+- Secrets Manager holds the third-party credentials: 7 secrets per stack (the Temporal API key and codec key, the WhatsApp system user token and app secret, the Grafana tokens, the telemetry keys and the key that hashes user ids in telemetry) plus the Temporal rotator's key in the bootstrap configuration, 8 per account. At launch the API, the worker and the Collector run on one server and share its instance role (ADR 0011), so the isolation boundary for secrets is the host: the role may read only the secrets that host needs, and every service on it can read all of them. Each service re-reads its secrets at least every hour, so a rotated Temporal API key reaches it while the previous key is still valid. At most two valid Temporal API keys are stored, plus at most one unrecorded key per crashed rotation that expires on its own within 75 days (ADR 0005). The key of the Temporal rotator (ADR 0005) is a separate secret in the bootstrap configuration, read only by the rotation function; the instance role is never granted it.
 - RDS manages the master user password in Secrets Manager and rotates it every 7 days by default. The API and the workers do not use that password: they sign in with IAM database authentication over TLS, proven in ADR 0003.
 - Staging has its own `db`, `objects` and `keystore` keys, without replicas, created with each staging session and scheduled for deletion when it ends, so a staging image never uses a production key.
 
@@ -54,13 +54,13 @@ Keys, all symmetric with `AWS_KMS` origin and automatic rotation enabled:
 
 ## Cost
 
-Keys and secrets per scenario, lean profile, us-east-1, USD per month (cost model of 2026-12-27). The KMS line is 6 keys (3 primary keys and 3 replicas) at USD 1 each plus requests; the Secrets Manager line is 4 secrets at USD 0.40 each plus API calls. Prod holds 6, so its 2 extra secrets, USD 0.80 a month, are not modelled; nor are staging's 6 secrets, at most USD 2.40 a month. The staging keys are counted with staging.
+Keys and secrets per scenario, lean profile, us-east-1, USD per month (cost model of 2026-12-27). The KMS line is 6 keys (3 primary keys and 3 replicas) at USD 1 each plus requests; the Secrets Manager line is prod's 7 secrets at USD 0.40 each plus API calls. The rotator's key, USD 0.40 a month, is not modelled; nor are staging's 8 secrets, at most USD 3.20 a month. The staging keys are counted with staging.
 
 | Users | KMS (prod) | Secrets Manager | Staging keys | Total |
 | ----- | ---------: | --------------: | -----------: | ----: |
-| 0     |       7.00 |            2.10 |         2.00 | 11.10 |
-| 1,000 |       7.30 |            2.10 |         2.00 | 11.40 |
-| 5,000 |       8.50 |            2.10 |         2.00 | 12.60 |
+| 0     |       6.00 |            3.30 |         2.00 | 11.30 |
+| 1,000 |       6.30 |            3.30 |         2.00 | 11.60 |
+| 5,000 |       7.50 |            3.30 |         2.00 | 12.80 |
 
 The staging column is the cost model's 2 keys for a full month. Staging actually creates 3 keys per session and KMS bills a key by the hour only until it is scheduled for deletion, so at most 40 staging hours a month cost about USD 0.16; the column is an upper bound.
 
