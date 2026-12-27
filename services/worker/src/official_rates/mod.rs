@@ -1,11 +1,12 @@
 //! Keeps the official dollar rates complete: each run fetches what is
 //! missing, so the first loads the whole history and one after an outage
-//! catches up.
+//! catches up. Each day is judged apart: a doubtful one is left out and asked
+//! for again, and does not hold back the others.
 
 mod sources;
 mod workflow;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use common::Currency;
 use ledger::{RateSource, RateValue};
@@ -17,8 +18,8 @@ pub use workflow::{OfficialRates, OfficialRatesActivities, SCHEDULE_ID, ensure_s
 
 /// The first day with an official rate.
 const FIRST_DAY: Date = date!(1991 - 12 - 02);
-/// How far back a day is still taken to the Superfinanciera, which answers
-/// for one day at a time.
+/// How far back a saved day is still confirmed with the Superfinanciera, which
+/// answers for one day at a time. A missing one always is.
 const RECENT: Duration = Duration::days(6);
 /// A larger daily change needs both sources. It has happened five times since
 /// 1991, the largest 6.1 %.
@@ -29,76 +30,125 @@ pub enum LoadError {
     /// Worth trying again. What the other source gave is saved.
     #[error(transparent)]
     Source(#[from] SourceError),
-    #[error("the sources disagree on {day}: {datos_abiertos} and {superfinanciera}")]
+    /// Between the sources, or with the rate already saved.
+    #[error("there are two rates for {day}: {one} and {other}")]
     Disagreement {
         day: Date,
-        datos_abiertos: RateValue,
-        superfinanciera: RateValue,
+        one: RateValue,
+        other: RateValue,
     },
+    /// The authority was asked and has no rate for that day.
+    #[error("the Superfinanciera does not certify the rate that datos.gov.co gives for {day}")]
+    Uncertified { day: Date },
     #[error("the rate of {day} went from {before} to {after}, and only one source says so")]
     UnconfirmedJump {
         day: Date,
         before: RateValue,
         after: RateValue,
     },
-    #[error("there is no rate for the day before {day} to compare with")]
+    #[error(
+        "only one source gives the rate of {day}, and there is none the day before to compare with"
+    )]
     Unanchored { day: Date },
     #[error(transparent)]
     Store(#[from] StoreError),
 }
 
-/// Fetches the rates missing up to the day after `today`. Rates are published the afternoon before they apply, so
+type Values = BTreeMap<Date, RateValue>;
+
+/// Fetches the rates missing up to the day after `today`, the last one that
+/// can be needed. They are published the afternoon before they apply, so
 /// tomorrow's may not be there yet.
 ///
 /// # Errors
 /// Returns [`LoadError`] when a source fails or a rate is not to be trusted.
-/// Nothing doubtful is saved.
+/// Every other rate is saved.
 pub async fn load(store: &Store, sources: &Sources, today: Date) -> Result<(), LoadError> {
     let tomorrow = today + Duration::DAY;
+    let complete = store
+        .official_rates_complete_until(Currency::USD, Currency::COP)
+        .await?;
+    let recent = today - RECENT;
+    let unconfirmed = complete.map_or(recent, |day| recent.min(day + Duration::DAY));
     let (listed, certified) = tokio::try_join!(
         store.days_without_rate(RateSource::DatosAbiertos, FIRST_DAY, tomorrow),
-        store.days_without_rate(RateSource::Superfinanciera, today - RECENT, tomorrow),
+        store.days_without_rate(RateSource::Superfinanciera, unconfirmed, tomorrow),
     )?;
-    let (listed, certified) = tokio::join!(
+    let Some(first) = listed
+        .first()
+        .into_iter()
+        .chain(certified.first())
+        .min()
+        .copied()
+    else {
+        return Ok(());
+    };
+    let mut answers = Certified::default();
+    let (listed, ()) = tokio::join!(
         from_datos_abiertos(sources, listed.first().copied()),
-        from_superfinanciera(sources, &certified),
+        answers.ask(sources, certified),
     );
-    let (listed, listed_error) = split(listed);
-    let (mut certified, mut certified_error) = certified;
-
+    let (listed, listed_error) = match listed {
+        Ok(listed) => (listed, None),
+        Err(error) => (None, Some(error)),
+    };
+    let listed_values = values(&listed, tomorrow);
     // A large change in the list is taken to the other source, however old.
-    for day in jumps(listed.iter()) {
-        if value_on(&certified, day).is_none() {
-            match sources.superfinanciera(day).await {
-                Ok(published) => certified.extend(published),
-                Err(error) => certified_error = Some(error),
+    answers.ask(sources, jumps(&listed_values)).await;
+    let certified_values = values(&answers.published, tomorrow);
+
+    let mut known = store
+        .official_rates(Currency::USD, Currency::COP, first - Duration::DAY)
+        .await?;
+    let mut doubts = Vec::new();
+    let mut trusted = BTreeSet::new();
+    let days: BTreeSet<_> = listed_values
+        .keys()
+        .chain(certified_values.keys())
+        .collect();
+    for day in days {
+        let given = Given {
+            listed: listed_values.get(day).copied(),
+            certified: certified_values.get(day).copied(),
+            denied: answers.denied.contains(day),
+        };
+        match judge(*day, given, &known) {
+            Ok(value) => {
+                known.insert(*day, value);
+                trusted.insert(*day);
+            }
+            Err(doubt) => {
+                tracing::warn!(%doubt, "a rate was left out");
+                doubts.push(doubt);
             }
         }
     }
-    match (
-        check(store, listed.as_ref(), &certified).await,
-        certified_error,
-    ) {
-        // The source that failed may confirm it on the next try.
-        (Err(LoadError::UnconfirmedJump { .. }), Some(error)) => return Err(error.into()),
-        (checked, error) => {
-            checked?;
-            certified_error = error;
-        }
-    }
 
-    for published in listed.iter().chain(&certified) {
-        let rates: Vec<_> = published.periods.iter().flat_map(|p| p.rates()).collect();
+    for published in listed.iter().chain(&answers.published) {
+        let rates: Vec<_> = published
+            .periods
+            .iter()
+            .flat_map(|period| period.rates())
+            .filter(|rate| trusted.contains(&rate.day))
+            .collect();
         if !rates.is_empty() {
             store
                 .record_official_rates(&rates, &published.response)
                 .await?;
         }
     }
-    if let Some(error) = listed_error.or(certified_error) {
+    // Waiting does not settle a disagreement. The source that failed may
+    // settle any other doubt.
+    if let Some(at) = doubts
+        .iter()
+        .position(|doubt| matches!(doubt, LoadError::Disagreement { .. }))
+    {
+        return Err(doubts.swap_remove(at));
+    }
+    if let Some(error) = listed_error.or(answers.error) {
         return Err(error.into());
     }
-    Ok(())
+    doubts.into_iter().next().map_or(Ok(()), Err)
 }
 
 /// The list from the day before the first one missing, to compare with.
@@ -112,47 +162,56 @@ async fn from_datos_abiertos(
     }
 }
 
-/// What it certifies for `days`, up to its first failure.
-async fn from_superfinanciera(
-    sources: &Sources,
-    days: &[Date],
-) -> (Vec<Published>, Option<SourceError>) {
-    let mut certified = Vec::new();
-    for day in days {
-        if value_on(&certified, *day).is_none() {
-            match sources.superfinanciera(*day).await {
-                Ok(published) => certified.extend(published),
-                Err(error) => return (certified, Some(error)),
+/// What the Superfinanciera answers.
+#[derive(Default)]
+struct Certified {
+    published: Vec<Published>,
+    /// The days it has no rate for.
+    denied: BTreeSet<Date>,
+    error: Option<SourceError>,
+}
+
+impl Certified {
+    /// Asks for each of `days` not answered yet, up to the first failure.
+    async fn ask(&mut self, sources: &Sources, days: Vec<Date>) {
+        for day in days {
+            let answered = self
+                .published
+                .iter()
+                .flat_map(|published| &published.periods)
+                .any(|period| period.contains(day));
+            if answered || self.denied.contains(&day) || self.error.is_some() {
+                continue;
+            }
+            match sources.superfinanciera(day).await {
+                Ok(Some(published)) => self.published.push(published),
+                Ok(None) => {
+                    self.denied.insert(day);
+                }
+                Err(error) => self.error = Some(error),
             }
         }
     }
-    (certified, None)
 }
 
-fn split<T, E>(result: Result<Option<T>, E>) -> (Option<T>, Option<E>) {
-    match result {
-        Ok(value) => (value, None),
-        Err(error) => (None, Some(error)),
-    }
-}
-
-fn value_on<'a>(
-    published: impl IntoIterator<Item = &'a Published>,
-    day: Date,
-) -> Option<RateValue> {
+/// The rate of each day up to `last`.
+fn values<'a>(published: impl IntoIterator<Item = &'a Published>, last: Date) -> Values {
     published
         .into_iter()
         .flat_map(|published| &published.periods)
-        .find(|period| period.contains(day))
-        .map(|period| period.value)
+        .flat_map(|period| period.rates())
+        .filter(|rate| rate.day <= last)
+        .map(|rate| (rate.day, rate.value))
+        .collect()
 }
 
-/// The first days of the periods that change too much from the one before.
-fn jumps<'a>(published: impl Iterator<Item = &'a Published>) -> Vec<Date> {
-    published
-        .flat_map(|published| published.periods.windows(2))
-        .filter(|pair| is_jump(pair[0].value, pair[1].value))
-        .map(|pair| pair[1].from)
+/// The days that change too much from the one before.
+fn jumps(values: &Values) -> Vec<Date> {
+    values
+        .iter()
+        .zip(values.iter().skip(1))
+        .filter(|((_, before), (_, after))| is_jump(**before, **after))
+        .map(|(_, (day, _))| *day)
         .collect()
 }
 
@@ -161,54 +220,39 @@ fn is_jump(before: RateValue, after: RateValue) -> bool {
     (after - before).abs() * 100 > before * JUMP_PERCENT
 }
 
-/// Where both sources speak they must agree; where only one does, it must not
-/// jump.
-async fn check(
-    store: &Store,
-    listed: Option<&Published>,
-    certified: &[Published],
-) -> Result<(), LoadError> {
-    let mut values: BTreeMap<Date, RateValue> = BTreeMap::new();
-    for period in certified.iter().flat_map(|published| &published.periods) {
-        for rate in period.rates() {
-            if let Some(datos_abiertos) = value_on(listed, rate.day)
-                && datos_abiertos != rate.value
-            {
-                return Err(LoadError::Disagreement {
-                    day: rate.day,
-                    datos_abiertos,
-                    superfinanciera: rate.value,
-                });
-            }
-        }
-        values.insert(period.from, period.value);
+/// What the sources say of a day.
+#[derive(Clone, Copy)]
+struct Given {
+    listed: Option<RateValue>,
+    certified: Option<RateValue>,
+    denied: bool,
+}
+
+/// The rate of `day`, when it can be trusted: everyone who gives one gives
+/// the same, and one that only one source gives does not jump.
+fn judge(day: Date, given: Given, known: &Values) -> Result<RateValue, LoadError> {
+    let saved = known.get(&day).copied();
+    let mut all = [saved, given.certified, given.listed].into_iter().flatten();
+    let one = all.next().ok_or(LoadError::Unanchored { day })?;
+    if let Some(other) = all.find(|other| *other != one) {
+        return Err(LoadError::Disagreement { day, one, other });
     }
-    let certified_days = values.clone();
-    values.extend(
-        listed
-            .iter()
-            .flat_map(|published| &published.periods)
-            .map(|period| (period.from, period.value)),
-    );
-    for (day, after) in values {
-        let both = certified_days.contains_key(&day) && value_on(listed, day).is_some();
-        if both || day == FIRST_DAY {
-            continue;
-        }
-        let eve = day - Duration::DAY;
-        let before = match value_on(listed.into_iter().chain(certified), eve) {
-            Some(value) => value,
-            None => {
-                store
-                    .official_rate(Currency::USD, Currency::COP, eve)
-                    .await?
-                    .ok_or(LoadError::Unanchored { day })?
-                    .value
-            }
-        };
-        if is_jump(before, after) {
-            return Err(LoadError::UnconfirmedJump { day, before, after });
-        }
+    let both = given.certified.is_some() && given.listed.is_some();
+    if saved.is_some() || both || day == FIRST_DAY {
+        return Ok(one);
     }
-    Ok(())
+    if given.denied {
+        return Err(LoadError::Uncertified { day });
+    }
+    let before = *known
+        .get(&(day - Duration::DAY))
+        .ok_or(LoadError::Unanchored { day })?;
+    if is_jump(before, one) {
+        return Err(LoadError::UnconfirmedJump {
+            day,
+            before,
+            after: one,
+        });
+    }
+    Ok(one)
 }

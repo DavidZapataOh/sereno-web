@@ -3,7 +3,7 @@
 use std::{sync::Arc, time::Duration};
 
 use common::Currency;
-use store::Store;
+use store::{Store, StoreError};
 use telemetry::metrics;
 use temporalio_client::{
     Client, RpcOptions,
@@ -27,6 +27,7 @@ use super::{LoadError, SourceError, Sources, load};
 use crate::temporal::TASK_QUEUE;
 
 pub const SCHEDULE_ID: &str = "official-rates";
+const OVERLAP: ScheduleOverlapPolicy = ScheduleOverlapPolicy::TerminateOther;
 /// Colombia has no daylight saving time.
 const COLOMBIA: UtcOffset = offset!(-5);
 
@@ -71,12 +72,12 @@ impl OfficialRatesActivities {
     ) -> Result<(), ActivityError> {
         let today = OffsetDateTime::now_utc().to_offset(COLOMBIA).date();
         let loaded = load(&self.store, &self.sources, today).await;
-        let last = self
+        let complete = self
             .store
-            .last_official_rate_day(Currency::USD, Currency::COP)
+            .official_rates_complete_until(Currency::USD, Currency::COP)
             .await
             .map_err(|error| failure(error.into()))?;
-        if let Some(day) = last {
+        if let Some(day) = complete {
             metrics::official_rate_ends().record(end_of(day), &[]);
         }
         loaded.map_err(failure)
@@ -98,6 +99,15 @@ fn failure(error: LoadError) -> ActivityError {
         LoadError::Source(SourceError::Unreachable { .. } | SourceError::Refused { .. }) => {
             tracing::warn!(%error, "official rates not loaded");
             (true, true)
+        }
+        // Tomorrow's rate can reach the list before the authority's service.
+        LoadError::Uncertified { .. } => {
+            tracing::warn!(%error, "official rates not loaded");
+            (false, true)
+        }
+        LoadError::Store(StoreError::RateConflict { .. }) => {
+            tracing::error!(%error, "official rates not loaded");
+            (false, true)
         }
         LoadError::Store(_) => {
             tracing::error!(%error, "official rates not loaded");
@@ -121,7 +131,9 @@ fn failure(error: LoadError) -> ActivityError {
     )
 }
 
-/// Creates the hourly schedule, or brings the one there is up to date.
+/// Creates the hourly schedule, or brings the one there is up to date. A run
+/// still open an hour later is replaced: it may be waiting for a build that
+/// no longer runs, and loading again does no harm.
 ///
 /// # Errors
 /// Returns an error when Temporal refuses it.
@@ -139,22 +151,36 @@ pub async fn ensure_schedule(client: &Client) -> Result<(), ScheduleError> {
             CreateScheduleOptions::builder()
                 .action(action.clone())
                 .spec(spec.clone())
-                .overlap_policy(ScheduleOverlapPolicy::Skip)
+                .overlap_policy(OVERLAP)
                 .trigger_immediately(true)
                 .build(),
         )
         .await;
     match created {
         Err(ScheduleError::Rpc(status)) if status.code() == Code::AlreadyExists => {
-            client
-                .get_schedule_handle(SCHEDULE_ID)
-                .update(
-                    |schedule| {
-                        schedule.set_spec(spec).set_action(action);
-                    },
-                    RpcOptions::default(),
-                )
-                .await
+            let schedule = client.get_schedule_handle(SCHEDULE_ID);
+            let mut attempts = 0;
+            loop {
+                let (spec, action) = (spec.clone(), action.clone());
+                let updated = schedule
+                    .update(
+                        |schedule| {
+                            schedule
+                                .set_spec(spec)
+                                .set_action(action)
+                                .set_overlap_policy(OVERLAP);
+                        },
+                        RpcOptions::default(),
+                    )
+                    .await;
+                attempts += 1;
+                match updated {
+                    // Another process updated it since it was read.
+                    Err(ScheduleError::Rpc(status))
+                        if status.code() == Code::FailedPrecondition && attempts < 5 => {}
+                    updated => return updated,
+                }
+            }
         }
         created => created.map(drop),
     }

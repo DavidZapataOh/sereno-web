@@ -1,5 +1,6 @@
 use std::process::ExitCode;
 
+use aws_sdk_secretsmanager::error::DisplayErrorContext;
 use store::Store;
 use telemetry::TelemetryConfig;
 use temporalio_sdk::{Runtime, Worker};
@@ -21,7 +22,7 @@ async fn main() -> ExitCode {
     match run().await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("worker: {error}");
+            eprintln!("worker: {}", DisplayErrorContext(&*error));
             ExitCode::FAILURE
         }
     }

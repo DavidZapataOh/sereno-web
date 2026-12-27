@@ -108,8 +108,7 @@ pub fn worker_options(
 }
 
 /// The SDK's own metrics, sent to the Collector `every` so often beside the
-/// service's. The
-/// alert `worker-activity-failure-rate` reads them by build.
+/// service's. The alert `worker-activity-failure-rate` reads them by build.
 ///
 /// # Errors
 /// Returns an error when the exporter cannot be built.

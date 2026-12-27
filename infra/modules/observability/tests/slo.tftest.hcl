@@ -144,7 +144,7 @@ run "six_slos_with_launch_objectives" {
       "unverified-figures"           = "sum(increase(unverified_figure_sent_total{deployment_environment_name=\"prod\"}[5m]))"
       "api-down"                     = "max(probe_success{job=\"api-readyz\",instance=\"https://api.sereno.finance/readyz\"})"
       "worker-activity-failure-rate" = "sum by (service_version) (rate(temporal_activity_execution_failed_total{deployment_environment_name=\"prod\",job=\"worker\"}[10m])) / sum by (service_version) (rate(temporal_activity_execution_latency_seconds_count{deployment_environment_name=\"prod\",job=\"worker\"}[10m]))"
-      "official-rate-missing"        = "max(last_over_time(official_rate_ends_seconds{deployment_environment_name=\"prod\"}[3d])) - time()"
+      "official-rate-missing"        = "(max(last_over_time(official_rate_ends_seconds{deployment_environment_name=\"prod\"}[10d])) or vector(0)) - time()"
       "first-number-p50"             = "histogram_quantile(0.5, sum by (le) (rate(first_number_latency_seconds_bucket{deployment_environment_name=\"prod\"}[1h])))"
     }
     error_message = "Each rule queries its own environment's signal."

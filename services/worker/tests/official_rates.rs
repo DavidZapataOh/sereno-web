@@ -32,6 +32,7 @@ fn history() -> Periods {
 }
 const WEDNESDAY: Date = date!(2026 - 12 - 23);
 const THURSDAY: Date = date!(2026 - 12 - 24);
+const FRIDAY: Date = date!(2026 - 12 - 25);
 
 impl Test {
     async fn start() -> Self {
@@ -53,7 +54,7 @@ impl Test {
 
     async fn load(&self, today: Date) -> Result<Option<Date>, LoadError> {
         load(&self.store, &self.sources, today).await?;
-        Ok(self.store.last_official_rate_day(USD, COP).await?)
+        Ok(self.store.official_rates_complete_until(USD, COP).await?)
     }
 
     /// The rate of `day` and how many sources gave it.
@@ -145,7 +146,7 @@ async fn nothing_is_saved_while_the_sources_disagree() {
     let error = test.load(WEDNESDAY).await.expect_err("they disagree");
     assert_eq!(
         error.to_string(),
-        "the sources disagree on 2026-12-24: 3450.9 and 3450.91"
+        "there are two rates for 2026-12-24: 3450.91 and 3450.9"
     );
     assert_eq!(test.saved(THURSDAY).await, None);
 }
@@ -158,21 +159,18 @@ async fn a_large_change_needs_both_sources() {
 
     // 5.1 % up, from either source alone.
     let jump = then(THURSDAY, "3650");
-    for (listed, certified) in [
-        (Some(jump.clone()), Some(history())),
-        (Some(history()), Some(jump.clone())),
-    ] {
-        test.publish(listed, certified);
-        let error = test.load(WEDNESDAY).await.expect_err("only one says so");
-        assert_eq!(
-            error.to_string(),
-            "the rate of 2026-12-24 went from 3472.7 to 3650, and only one source says so"
-        );
-    }
+    test.publish(Some(history()), Some(jump.clone()));
+    let error = test.load(WEDNESDAY).await.expect_err("only one says so");
+    assert_eq!(
+        error.to_string(),
+        "the rate of 2026-12-24 went from 3472.7 to 3650, and only one source says so"
+    );
     // While the other is down it is worth another try.
-    test.publish(Some(jump.clone()), None);
-    let error = test.load(WEDNESDAY).await.expect_err("one is down");
-    assert!(matches!(error, LoadError::Source(_)), "{error}");
+    for (listed, certified) in [(Some(jump.clone()), None), (None, Some(jump.clone()))] {
+        test.publish(listed, certified);
+        let error = test.load(WEDNESDAY).await.expect_err("one is down");
+        assert!(matches!(error, LoadError::Source(_)), "{error}");
+    }
     assert_eq!(test.saved(THURSDAY).await, None);
 
     test.publish(Some(jump.clone()), Some(jump));
@@ -196,6 +194,69 @@ async fn an_old_large_change_is_confirmed_on_the_first_run() {
     );
 }
 
+#[tokio::test]
+async fn a_disagreement_holds_back_only_its_day_and_time_does_not_settle_it() {
+    let test = Test::start().await;
+    test.publish(Some(history()), Some(history()));
+    test.load(WEDNESDAY).await.expect("load");
+    let (mut listed, mut certified) = (then(THURSDAY, "3450.9"), then(THURSDAY, "3465"));
+    for periods in [&mut listed, &mut certified] {
+        periods.push((FRIDAY, date!(2027 - 01 - 20), "3460"));
+    }
+    test.publish(Some(listed), Some(certified.clone()));
+    for today in [THURSDAY, date!(2026 - 12 - 31), date!(2027 - 01 - 15)] {
+        let error = test.load(today).await.expect_err("they disagree");
+        assert!(matches!(error, LoadError::Disagreement { .. }), "{error}");
+        assert_eq!(test.saved(THURSDAY).await, None);
+        let tomorrow = today.next_day().expect("a day");
+        assert_eq!(test.saved(tomorrow).await, Some(rate("3460", 2)));
+        // The alert reads this one: the hole keeps it firing.
+        let complete = test.store.official_rates_complete_until(USD, COP).await;
+        assert_eq!(complete.expect("read"), Some(WEDNESDAY));
+    }
+    test.publish(Some(certified.clone()), Some(certified));
+    let complete = test.load(date!(2027 - 01 - 15)).await.expect("corrected");
+    assert_eq!(complete, Some(date!(2027 - 01 - 16)));
+    assert_eq!(test.saved(THURSDAY).await, Some(rate("3465", 2)));
+}
+
+#[tokio::test]
+async fn a_disagreement_with_a_saved_rate_does_not_stop_the_next_ones() {
+    let test = Test::start().await;
+    test.publish(Some(history()), Some(history()));
+    test.load(WEDNESDAY).await.expect("load");
+    test.publish(None, Some(then(THURSDAY, "3450.9")));
+    test.load(WEDNESDAY).await.expect_err("one is down");
+
+    let (mut listed, mut certified) = (then(THURSDAY, "3465"), then(THURSDAY, "3450.9"));
+    for periods in [&mut listed, &mut certified] {
+        periods.push((FRIDAY, FRIDAY, "3460"));
+    }
+    test.publish(Some(listed), Some(certified));
+    let error = test.load(THURSDAY).await.expect_err("they disagree");
+    assert!(matches!(error, LoadError::Disagreement { .. }), "{error}");
+    assert_eq!(test.saved(THURSDAY).await, Some(rate("3450.9", 1)));
+    assert_eq!(test.saved(FRIDAY).await, Some(rate("3460", 2)));
+}
+
+#[tokio::test]
+async fn a_rate_said_to_last_too_long_is_not_believed() {
+    let test = Test::start().await;
+    test.publish(Some(history()), Some(history()));
+    test.load(WEDNESDAY).await.expect("load");
+    let mut listed = history();
+    listed.push((THURSDAY, date!(2027 - 12 - 24), "3450.9"));
+    test.publish(Some(listed), Some(then(THURSDAY, "3450.9")));
+    let complete = test.load(WEDNESDAY).await.expect("tomorrow's is right");
+    assert_eq!(complete, Some(THURSDAY));
+    let error = test.load(THURSDAY).await.expect_err("not certified");
+    assert!(
+        matches!(error, LoadError::Uncertified { day: FRIDAY }),
+        "{error}"
+    );
+    assert_eq!(test.saved(FRIDAY).await, None);
+}
+
 /// Asks the real sources for the whole history. Runs once a week, not on
 /// every change (`.github/workflows/official-rates.yml`).
 #[tokio::test]
@@ -207,7 +268,7 @@ async fn the_real_sources_answer_as_expected() {
     let today = OffsetDateTime::now_utc().date();
     load(&store, &sources, today).await.expect("load");
     let last = store
-        .last_official_rate_day(USD, COP)
+        .official_rates_complete_until(USD, COP)
         .await
         .expect("read")
         .expect("rates");

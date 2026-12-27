@@ -13,9 +13,11 @@ use store::{
 };
 use temporalio_client::{
     Client, RpcOptions, UntypedWorkflow, WorkflowFetchHistoryOptions, WorkflowHistory,
+    schedules::ScheduleOverlapPolicy,
 };
-use temporalio_common::protos::temporal::api::history::v1::{
-    History, HistoryEvent, history_event::Attributes,
+use temporalio_common::protos::temporal::api::{
+    enums::v1::ScheduleOverlapPolicy as OverlapPolicy,
+    history::v1::{History, HistoryEvent, history_event::Attributes},
 };
 use temporalio_sdk::{Runtime, Worker, runtime::RuntimeOptions};
 use time::{Date, OffsetDateTime, macros::date};
@@ -61,7 +63,10 @@ async fn scheduled_run(listed: Periods, certified: Periods) -> (Option<Date>, Ve
     };
     let (ran, events) = tokio::join!(worker.run(), events);
     ran.expect("worker run");
-    let last = store.last_official_rate_day(USD, COP).await.expect("read");
+    let last = store
+        .official_rates_complete_until(USD, COP)
+        .await
+        .expect("read");
     (last, events)
 }
 
@@ -154,4 +159,32 @@ async fn a_disagreement_fails_once_and_its_details_are_sealed() {
         );
     }
     assert_eq!(last, None);
+}
+
+/// Under the default policy, a run pinned to a build that was rolled back
+/// would keep every later one from starting.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_schedule_from_an_older_build_replaces_a_stranded_run_too() {
+    let (_temporal, client) = temporal_server().await;
+    ensure_schedule(&client).await.expect("create");
+    let schedule = client.get_schedule_handle(SCHEDULE_ID);
+    let policy = async || {
+        let description = schedule.describe(RpcOptions::default()).await;
+        let update = description.expect("describe").into_update();
+        let policies = update.raw().policies.expect("policies");
+        policies.overlap_policy()
+    };
+    assert_eq!(policy().await, OverlapPolicy::TerminateOther);
+    schedule
+        .update(
+            |schedule| {
+                schedule.set_overlap_policy(ScheduleOverlapPolicy::Skip);
+            },
+            RpcOptions::default(),
+        )
+        .await
+        .expect("an older build's policy");
+    assert_eq!(policy().await, OverlapPolicy::Skip);
+    ensure_schedule(&client).await.expect("update");
+    assert_eq!(policy().await, OverlapPolicy::TerminateOther);
 }

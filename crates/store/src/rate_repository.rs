@@ -1,5 +1,7 @@
 //! Official exchange rates, shared by everyone.
 
+use std::collections::BTreeMap;
+
 use common::Currency;
 use ledger::{Rate, RateSource, RateValue};
 use sqlx::{query, query_scalar};
@@ -45,18 +47,41 @@ impl Store {
         .transpose()
     }
 
-    /// The last day with an official rate, if there is any.
-    pub async fn last_official_rate_day(
+    /// The official rates from `day` on.
+    pub async fn official_rates(
+        &self,
+        base: Currency,
+        quote: Currency,
+        day: Date,
+    ) -> Result<BTreeMap<Date, RateValue>, StoreError> {
+        query!(
+            "SELECT day, value_e8 FROM exchange_rate WHERE base = $1 AND quote = $2 AND day >= $3",
+            base.to_string(),
+            quote.to_string(),
+            day,
+        )
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(|row| Ok((row.day, RateValue::from_e8(row.value_e8).map_err(decode)?)))
+        .collect()
+    }
+
+    /// The day before the first one missing after the oldest rate. `None`
+    /// when there is no rate.
+    pub async fn official_rates_complete_until(
         &self,
         base: Currency,
         quote: Currency,
     ) -> Result<Option<Date>, StoreError> {
         Ok(query_scalar!(
-            "SELECT max(day) FROM exchange_rate WHERE base = $1 AND quote = $2",
+            "SELECT day FROM (SELECT day, lead(day) OVER (ORDER BY day) AS next FROM exchange_rate \
+                              WHERE base = $1 AND quote = $2) AS rate \
+             WHERE next IS DISTINCT FROM day + 1 ORDER BY day LIMIT 1",
             base.to_string(),
             quote.to_string(),
         )
-        .fetch_one(&self.pool)
+        .fetch_optional(&self.pool)
         .await?)
     }
 
