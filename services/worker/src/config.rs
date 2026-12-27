@@ -6,6 +6,7 @@ use aws_sdk_secretsmanager::{
     Client, error::SdkError, operation::get_secret_value::GetSecretValueError,
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+use serde::Deserialize;
 use temporalio_client::Client as TemporalClient;
 use tokio::time::sleep;
 use zeroize::Zeroizing;
@@ -41,6 +42,8 @@ pub enum ConfigError {
     CodecKeyIdIsArn,
     #[error("the codec key must be 32 bytes in standard base64")]
     InvalidCodecKey,
+    #[error("the API key secret must be the JSON the rotation stores, with its token")]
+    InvalidApiKey,
     #[error("cannot read the secret {id}")]
     Secret {
         id: String,
@@ -102,6 +105,23 @@ pub async fn secret(client: &Client, id: &str) -> Result<Zeroizing<String>, Conf
     Ok(value)
 }
 
+/// The token inside the JSON that the rotation function stores.
+///
+/// # Errors
+/// Returns an error when `stored` is not that JSON or its token is empty.
+pub fn api_key(stored: &str) -> Result<Zeroizing<String>, ConfigError> {
+    #[derive(Deserialize)]
+    struct Stored {
+        token: String,
+    }
+    // The parser's error is dropped: it could quote the secret.
+    serde_json::from_str::<Stored>(stored)
+        .ok()
+        .map(|stored| Zeroizing::new(stored.token))
+        .filter(|token| !token.is_empty())
+        .ok_or(ConfigError::InvalidApiKey)
+}
+
 /// # Errors
 /// Returns an error when `base64` does not hold exactly 32 bytes.
 pub fn codec_key(base64: &str) -> Result<Zeroizing<[u8; 32]>, ConfigError> {
@@ -124,7 +144,10 @@ pub fn codec_key(base64: &str) -> Result<Zeroizing<[u8; 32]>, ConfigError> {
 pub async fn keep_api_key_fresh(secrets: Client, id: String, temporal: TemporalClient) {
     loop {
         sleep(API_KEY_REFRESH).await;
-        match secret(&secrets, &id).await {
+        match secret(&secrets, &id)
+            .await
+            .and_then(|stored| api_key(&stored))
+        {
             Ok(key) => temporal.connection().set_api_key(Some(key.to_string())),
             Err(error) => tracing::warn!(%error, "keeping the Temporal API key in use"),
         }
@@ -175,6 +198,23 @@ mod tests {
             with(("TEMPORAL_CODEC_KEY_SECRET_ID", Some(arn))),
             Err(ConfigError::CodecKeyIdIsArn)
         ));
+    }
+
+    #[test]
+    fn the_api_key_is_the_token_the_rotation_stores() {
+        let stored = r#"{"key_id":"k1","token":"head.payload.signature","expires_at":"2027-01-26T00:00:00Z"}"#;
+        assert_eq!(
+            *api_key(stored).expect("the rotation's format"),
+            "head.payload.signature"
+        );
+        for other in [
+            "head.payload.signature",
+            r#"{"key_id":"k1"}"#,
+            r#"{"token":""}"#,
+        ] {
+            let error = api_key(other).expect_err("no token");
+            assert!(!error.to_string().contains("payload"));
+        }
     }
 
     #[test]

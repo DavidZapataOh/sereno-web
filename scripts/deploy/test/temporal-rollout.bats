@@ -35,7 +35,7 @@ setup() {
   cat >"$fakes/temporal" <<'EOF'
 #!/usr/bin/env bash
 arg() { local name="$1"; shift; while [ $# -gt 0 ]; do [ "$1" = "$name" ] && { echo "$2"; return; }; shift; done; }
-printf 'temporal %s [address=%s key=%s]\n' "$*" "${TEMPORAL_ADDRESS:-}" "${TEMPORAL_API_KEY:+set}" >>"$CALLS"
+printf 'temporal %s [address=%s key=%s]\n' "$*" "${TEMPORAL_ADDRESS:-}" "$([ "${TEMPORAL_API_KEY:-}" = head.payload.signature ] && echo set)" >>"$CALLS"
 if [ "$1 $2" = "workflow count" ]; then
   [ -z "${FAIL_count:-}" ] || { echo "Error: count failed" >&2; exit 1; }
   n=$(($(cat "$DEPLOYMENT.counted" 2>/dev/null || echo 0) + 1)) && echo "$n" >"$DEPLOYMENT.counted"
@@ -107,7 +107,7 @@ EOF
 echo "aws $*" >>"$CALLS"
 case "$*" in
   "secretsmanager get-secret-value --secret-id sereno/prod/temporal/api-key --query SecretString --output text")
-    echo "tmprl_apikey_0123456789abcdef" ;;
+    echo '{"key_id":"k1","token":"head.payload.signature","expires_at":"2027-01-26T00:00:00Z"}' ;;
   "secretsmanager get-secret-value --secret-id sereno/prod/grafana/tokens --query SecretString --output text")
     echo '{"alerting_read_token": "glsa_readtoken0123456789abcdef"}' ;;
   *) exit 1 ;;

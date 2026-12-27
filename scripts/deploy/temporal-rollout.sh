@@ -88,7 +88,7 @@ fi
 # The CLI takes host:port; the workers' address may carry a scheme.
 export TEMPORAL_ADDRESS="${TEMPORAL_ADDRESS#*://}" TEMPORAL_NAMESPACE
 if [ -n "$TEMPORAL_API_KEY_SECRET_ID" ]; then
-  TEMPORAL_API_KEY="$(aws secretsmanager get-secret-value --secret-id "$TEMPORAL_API_KEY_SECRET_ID" --query SecretString --output text)"
+  TEMPORAL_API_KEY="$(aws secretsmanager get-secret-value --secret-id "$TEMPORAL_API_KEY_SECRET_ID" --query SecretString --output text | jq -er '.token | strings')"
   export TEMPORAL_API_KEY
 fi
 

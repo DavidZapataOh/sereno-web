@@ -337,7 +337,7 @@ infra/scripts/in-account.sh staging -- aws secretsmanager tag-resource --secret-
 rm value
 ```
 
-Every day `infra.yml` opens an issue for the manual secrets that expire within 14 days or have no `expires-at` tag: all of prod's while prod is enabled, and in staging only bootstrap's (the rotator key). Staging's session secrets (`temporal/codec-key`, `whatsapp/*`, `grafana/tokens`, `telemetry/*`) are created empty with each session and deleted with it. `up` loads the telemetry ones; how a session loads the others is defined when the worker needs them.
+Every day `infra.yml` opens an issue for the manual secrets that expire within 14 days or have no `expires-at` tag: all of prod's while prod is enabled, and in staging only bootstrap's (the rotator key). Staging's session secrets (`temporal/codec-key`, `whatsapp/*`, `grafana/tokens`, `telemetry/*`) are created empty with each session and deleted with it. `up` loads the telemetry ones and a new codec key; the WhatsApp ones stay empty until a service needs them.
 
 ### Web traces
 

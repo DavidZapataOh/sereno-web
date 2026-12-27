@@ -207,9 +207,10 @@ jobs:
         run: infra/scripts/db-bootstrap.sh staging
       # Session secrets are created empty by the apply. Values go to the CLI on stdin, never in argv. The
       # bearer token must equal the Vercel preview's OTEL_EXPORTER_OTLP_HEADERS, so it comes from a
-      # repository secret; the user hash key is new each session, since staging's hashes need not outlive it.
+      # repository secret; the user hash key and the codec key are new each session, since staging's hashes and
+      # workflow histories need not outlive it.
       # The canary's Grafana read token rides in grafana/tokens too; without it a canary refuses to start.
-      - name: Load the session's telemetry secrets
+      - name: Load the session's secrets
         env:
           GRAFANA_OTLP_TOKEN: ${{ secrets.GRAFANA_OTLP_TOKEN }}
           GRAFANA_ALERTING_READ_TOKEN: ${{ secrets.GRAFANA_ALERTING_READ_TOKEN }}
@@ -225,6 +226,7 @@ jobs:
             echo "::warning::GRAFANA_OTLP_TOKEN or OTLP_BEARER_TOKEN_STAGING is not set: staging exports no telemetry this session."
           fi
           openssl rand -base64 32 | tr -d '\n' | put telemetry/user-hash-key
+          openssl rand -base64 32 | tr -d '\n' | put temporal/codec-key
       # The latest release is the newest releases/api/<commit>/api; drill builds never count.
       - name: Deploy the latest API release
         id: deploy
