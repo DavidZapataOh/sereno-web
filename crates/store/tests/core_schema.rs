@@ -176,6 +176,22 @@ async fn broken_rules_are_rejected_with_their_sqlstate() {
         .expect("a foreigner's card may carry the same number");
 }
 
+/// Without a row in a table, the tests below would prove nothing about it.
+/// `schema-compat.sh` skips this one: a seed cannot know tables added later.
+#[tokio::test]
+async fn the_seed_covers_every_table() {
+    let (_container, admin, api) = seeded().await;
+    let mut tx = api.begin().await.expect("begin");
+    act_as(&mut tx, ANA).await;
+    for table in user_tables(&admin).await {
+        let own: i64 = sqlx::query_scalar(AssertSqlSafe(format!("SELECT count(*) FROM {table}")))
+            .fetch_one(&mut *tx)
+            .await
+            .expect("count");
+        assert!(own > 0, "{table}: the seed gives Ana a row");
+    }
+}
+
 #[tokio::test]
 async fn users_never_see_or_touch_each_others_rows() {
     let (_container, admin, api) = seeded().await;
@@ -193,13 +209,6 @@ async fn users_never_see_or_touch_each_others_rows() {
     for table in user_tables(&admin).await {
         let count = || AssertSqlSafe(format!("SELECT count(*) FROM {table}"));
         let mut tx = api.begin().await.expect("begin");
-        act_as(&mut tx, ANA).await;
-        let own: i64 = sqlx::query_scalar(count())
-            .fetch_one(&mut *tx)
-            .await
-            .expect("count");
-        assert!(own > 0, "{table}: the seed gives Ana a row");
-
         act_as(&mut tx, "01934f5e-0000-7000-8000-00000000000c").await;
         let others: i64 = sqlx::query_scalar(count())
             .fetch_one(&mut *tx)
