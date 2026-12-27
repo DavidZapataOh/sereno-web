@@ -30,7 +30,9 @@ The class was `db.t4g.micro` until 2026-12-26. That day a drill applied an addit
 | Swap used                       | about 375 MB           | 0 MB                   |
 | Free memory under load          | about 80 MB            | about 560 MB           |
 
-Performance Insights was off in both runs, and production turns it on, so the memory it takes on `db.t4g.small` is still to be measured. Between the two runs the drill also changed to open its connections before the migrations; that explains the client timeouts of the first run, not its errors.
+Performance Insights was off in both runs. With it on, as in production, the same drill on `db.t4g.small` answered all 120,002 requests, used no swap, left 550 MB free at its lowest and held no write for a second. Between the first two runs the drill also changed to open its connections before the migrations; that explains the client timeouts of the first run, not its errors.
+
+Bulk writes have a cost of their own on two vCPUs: every two minutes a task of RDS's own takes the CPU, for about a second at a steady pace and for four to six right after a million rows were written at once, with or without Performance Insights. Some writes then waited over a second. So the drill lets its seeded table settle before it measures, and an import of that size runs in small, paced batches or outside busy hours.
 
 Production settings: storage encrypted with Sereno's own KMS key, forced RLS on every user table, PITR with 7 days of retention, and automated backups copied to a second region. The waitlist table moves from Neon later.
 

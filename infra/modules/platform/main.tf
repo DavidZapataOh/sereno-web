@@ -330,7 +330,7 @@ resource "aws_cloudwatch_metric_alarm" "db_freeable_memory" {
   count = local.prod_instances
 
   alarm_name          = "sereno-${local.stack}-db-freeable-memory"
-  alarm_description   = "Database freeable memory below 25 % of 2 GiB for 15 minutes"
+  alarm_description   = "Database freeable memory below 384 MiB of 2 GiB for 15 minutes"
   namespace           = "AWS/RDS"
   metric_name         = "FreeableMemory"
   dimensions          = { DBInstanceIdentifier = module.database[0].identifier }
@@ -339,9 +339,10 @@ resource "aws_cloudwatch_metric_alarm" "db_freeable_memory" {
   evaluation_periods  = 15
   datapoints_to_alarm = 15
   comparison_operator = "LessThanThreshold"
-  threshold           = 536870912
-  alarm_actions       = [aws_sns_topic.alerts[0].arn]
-  ok_actions          = [aws_sns_topic.alerts[0].arn]
+  # The migration drill leaves 550 MB at its lowest (ADR 0003).
+  threshold     = 402653184
+  alarm_actions = [aws_sns_topic.alerts[0].arn]
+  ok_actions    = [aws_sns_topic.alerts[0].arn]
 
   tags = {
     component = "platform"
