@@ -35,6 +35,10 @@ pub enum StoreError {
     /// source, or of a source without an id.
     #[error("nothing was read from a known source")]
     NothingRead,
+    #[error("the two transactions are not a transfer")]
+    NotATransfer,
+    #[error("the transaction is half of a transfer and cannot be reversed alone")]
+    HalfATransfer,
     #[error(transparent)]
     Ledger(#[from] LedgerError),
     #[error(transparent)]

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE account_identifier SET removed_at = now() WHERE user_id = $1 AND identifier_hmac = $2 AND account_id = $3 AND removed_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bytea",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e365e73f7ac00164574e430b3023b857ef704b18d5339ce25b2587db93fce30b"
+}

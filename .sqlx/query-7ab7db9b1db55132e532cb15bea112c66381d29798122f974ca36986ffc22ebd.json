@@ -1,0 +1,72 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT u.sequence, u.value_date, u.currency, -u.amount_minor AS \"amount!\", p.account_id\n               FROM posting u\n               JOIN account ua ON ua.user_id = u.user_id AND ua.id = u.account_id AND ua.subtype = 'unclassified'\n               JOIN posting p ON p.user_id = u.user_id AND p.sequence = u.sequence AND p.currency = u.currency\n               JOIN account a ON a.user_id = p.user_id AND a.id = p.account_id AND a.subtype = ANY($2)\n               WHERE u.user_id = $1 AND u.sequence IN (\n                 SELECT unnest(ARRAY[left_sequence, arrived_sequence]) FROM rejected_transfer WHERE user_id = $1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "sequence",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "posting",
+            "name": "sequence"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "value_date",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "posting",
+            "name": "value_date"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "currency",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "posting",
+            "name": "currency"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "amount!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "account_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "posting",
+            "name": "account_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null,
+      false
+    ]
+  },
+  "hash": "7ab7db9b1db55132e532cb15bea112c66381d29798122f974ca36986ffc22ebd"
+}

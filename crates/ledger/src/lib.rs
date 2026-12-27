@@ -13,6 +13,7 @@ mod origin;
 mod rate;
 mod text_enum;
 mod transaction;
+mod transfer;
 
 pub use account::{Account, AccountKind, AccountSubtype};
 pub use business::{Business, BusinessKind};
@@ -29,3 +30,4 @@ pub use text_enum::UnknownValue;
 pub use transaction::{
     BalancedTransaction, LedgerError, PostedTransaction, Posting, TransactionDraft, TransactionKind,
 };
+pub use transfer::{Leg, OtherSide, Rejected, Transfer, find_transfers};

@@ -67,6 +67,17 @@ INSERT INTO source_reading (user_id, source_hmac, number, source, document_id, e
   ('01934f5e-0000-7000-8000-00000000000a', sha256('source'), 1, 'document', '01934f5e-0000-7000-8000-0000000000a4', 'parser', 'nequi', 1);
 INSERT INTO origin (user_id, sequence, source_hmac, reading, page, line, content_hmac) VALUES
   ('01934f5e-0000-7000-8000-00000000000a', 1, sha256('source'), 1, 1, 1, sha256('content'));
+INSERT INTO ledger_transaction (user_id, sequence, id, recorded_at, value_date, kind, hash) VALUES
+  ('01934f5e-0000-7000-8000-00000000000a', 2, '01934f5e-0000-7000-8000-0000000000ae', now(), '2026-01-02', 'standard', sha256('link')),
+  ('01934f5e-0000-7000-8000-00000000000a', 3, '01934f5e-0000-7000-8000-0000000000af', now(), '2026-01-02', 'internal_transfer', sha256('link'));
+INSERT INTO posting (user_id, sequence, position, account_id, currency, amount_minor, value_date) VALUES
+  ('01934f5e-0000-7000-8000-00000000000a', 2, 1, '01934f5e-0000-7000-8000-0000000000ac', 'COP', 1, '2026-01-02'),
+  ('01934f5e-0000-7000-8000-00000000000a', 2, 2, '01934f5e-0000-7000-8000-0000000000ac', 'COP', -1, '2026-01-02'),
+  ('01934f5e-0000-7000-8000-00000000000a', 3, 1, '01934f5e-0000-7000-8000-0000000000ac', 'COP', 1, '2026-01-02'),
+  ('01934f5e-0000-7000-8000-00000000000a', 3, 2, '01934f5e-0000-7000-8000-0000000000ac', 'COP', -1, '2026-01-02');
+INSERT INTO classification (user_id, sequence, about, other_side, decided_by) VALUES ('01934f5e-0000-7000-8000-00000000000a', 3, 1, 2, 'rule');
+INSERT INTO rejected_transfer (user_id, left_sequence, arrived_sequence) VALUES ('01934f5e-0000-7000-8000-00000000000a', 1, 2);
+INSERT INTO account_identifier (user_id, identifier_hmac, account_id) VALUES ('01934f5e-0000-7000-8000-00000000000a', sha256('phone'), '01934f5e-0000-7000-8000-0000000000ac');
 ";
 
 /// A seeded database: its superuser's pool, and one signed in as `app_api`.

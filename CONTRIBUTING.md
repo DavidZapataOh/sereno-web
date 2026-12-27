@@ -120,6 +120,17 @@ Measured on 2026-12-27 against a local container without `fsync`: a transaction 
 - The fingerprints are HMACs with a key of each person. Neither the key nor the encoding can ever change, or every source would be posted again. For the same reason, rolling back the migration that made these tables means losing track of what was read.
 - The same payment told by two sources, an email and a statement, is two facts here. Matching them is the job of whatever reads the sources.
 
+### Transfers between a person's own accounts
+
+What a source tells is posted against `unclassified`. `UnitOfWork::settle_transfers` pairs what left one of the person's accounts with what came into another (`ledger::find_transfers`) and takes both out of `unclassified` through `internal_transfer_clearing`, each on its own day, so between the two days the money is on its way. Paying their own card is a transfer too.
+
+- It is recorded without asking only when one side gives the other's number, phone or key, the other does not give someone else's, and neither could go with another movement. `account_identifier` keeps the fingerprints, made as `posting.counterparty_hmac` is; a phone may name several wallets. The same amount within a few days only looks like a transfer, and is returned to ask the person (`confirm_transfer`, `reject_transfer`). A name is never enough.
+- Only what is recorded can be weighed: if the true other side has not been read yet, an equal movement may take its place. Rejecting the pair corrects it.
+- The original transaction is not touched. `classification` tells what each classifying one is about, and reversing the original undoes the transfer first. A half is never reversed alone.
+- A rejected pair is not told again. If its source is read again and its movements get new numbers, it is asked, never recorded alone.
+- 1,000 new transfers take 7 s to record, with the person locked meanwhile; with nothing new, 50,000 transactions take 0.3 s (2026-12-27, local container, unoptimized build).
+- Only the same amount in the same currency is paired. Dollars that arrive as pesos are not yet.
+
 ### Exchange rates
 
 `exchange_rate` holds the official rate in force on each day, and `exchange_rate_source` which official sources gave it, each with its answer word for word (`rate_response`). A rate with two sources is confirmed. Rates are integers times 10^8 (`ledger::RateValue`), and `Rate::convert` rounds once, to the cent, halves away from zero. `Store::official_rate` answers `None` for a day it does not know; show it as pending, never with another day's rate. A saved rate never changes: a different value for the same day is a `RateConflict`.
