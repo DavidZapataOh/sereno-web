@@ -22,6 +22,8 @@ export async function captureServerEvent(
           ...properties,
           source: "server",
           $process_person_profile: false,
+          // The address is our server's, not the person's.
+          $geoip_disable: true,
         },
         timestamp: new Date().toISOString(),
       }),
