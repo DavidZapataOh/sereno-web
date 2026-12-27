@@ -110,7 +110,7 @@ Measured on 2026-12-27 against a local container without `fsync`: a transaction 
 
 ### Exchange rates
 
-`exchange_rate` holds the official rate in force on each day, with the answer it was read from in `rate_response`. Rates are integers times 10^8 (`ledger::RateValue`), and `Rate::convert` rounds once, to the cent, halves away from zero. `Store::official_rate` answers `None` for a day it does not know; show it as pending, never with another day's rate. A saved rate never changes: a different value for the same day is a `RateConflict` for a person to look at.
+`exchange_rate` holds the official rate in force on each day, and `exchange_rate_source` which official sources gave it, each with its answer word for word (`rate_response`). A rate with two sources is confirmed. Rates are integers times 10^8 (`ledger::RateValue`), and `Rate::convert` rounds once, to the cent, halves away from zero. `Store::official_rate` answers `None` for a day it does not know; show it as pending, never with another day's rate. A saved rate never changes: a different value for the same day is a `RateConflict` for a person to look at.
 
 Queries use `sqlx::query!`, checked at compile time against the metadata in `.sqlx`. After changing a query or a migration, update it with [sqlx-cli](https://github.com/launchbadge/sqlx/tree/main/sqlx-cli) 0.9.0:
 

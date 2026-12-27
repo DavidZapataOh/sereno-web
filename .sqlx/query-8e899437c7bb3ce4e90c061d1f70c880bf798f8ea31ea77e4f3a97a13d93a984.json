@@ -1,0 +1,50 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT day, exchange_rate.value_e8 AS saved, new.value_e8 AS \"given!\" FROM exchange_rate\n               JOIN unnest($1::text[], $2::text[], $3::date[], $4::bigint[]) AS new (base, quote, day, value_e8)\n                 USING (base, quote, day)\n               WHERE exchange_rate.value_e8 <> new.value_e8\n               ORDER BY day LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "day",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "exchange_rate",
+            "name": "day"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "saved",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "exchange_rate",
+            "name": "value_e8"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "given!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "TextArray",
+        "DateArray",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "8e899437c7bb3ce4e90c061d1f70c880bf798f8ea31ea77e4f3a97a13d93a984"
+}

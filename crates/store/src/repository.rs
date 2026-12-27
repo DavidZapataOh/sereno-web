@@ -4,7 +4,7 @@
 use common::{Currency, UserId};
 use ledger::{
     Account, AccountId, AccountSubtype, Business, BusinessId, BusinessKind, Contract, ContractId,
-    ContractStatus, ContractTerm, LedgerError,
+    ContractStatus, ContractTerm, LedgerError, RateValue,
 };
 use sqlx::{PgPool, Postgres, Transaction, query, query_scalar};
 use std::error::Error as StdError;
@@ -21,8 +21,12 @@ pub enum StoreError {
     },
     #[error("database error: {0}")]
     Database(sqlx::Error),
-    #[error("the official rate of {day} is saved with another value")]
-    RateConflict { day: Date },
+    #[error("two official rates for {day}: {saved} and {given}")]
+    RateConflict {
+        day: Date,
+        saved: RateValue,
+        given: RateValue,
+    },
     #[error(transparent)]
     Ledger(#[from] LedgerError),
     #[error("a stored value is not one this version knows: {0}")]

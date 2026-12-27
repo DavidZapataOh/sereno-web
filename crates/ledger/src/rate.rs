@@ -1,4 +1,4 @@
-use std::str::FromStr;
+use std::{fmt, str::FromStr};
 
 use common::{Currency, Money, MoneyError};
 use time::Date;
@@ -42,6 +42,13 @@ impl RateValue {
     #[must_use]
     pub const fn as_e8(self) -> i64 {
         self.0
+    }
+}
+
+impl fmt::Display for RateValue {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let text = format!("{}.{:08}", self.0 / SCALE, self.0 % SCALE);
+        f.write_str(text.trim_end_matches('0').trim_end_matches('.'))
     }
 }
 
@@ -90,8 +97,9 @@ impl Rate {
             });
         }
         let power = |currency: Currency| 10_i128.pow(currency.minor_unit_exponent().into());
-        let numerator =
-            i128::from(amount.amount_minor()) * i128::from(self.value.0) * power(self.quote);
+        let numerator = (i128::from(amount.amount_minor()) * i128::from(self.value.0))
+            .checked_mul(power(self.quote))
+            .ok_or(MoneyError::Overflow)?;
         let denominator = i128::from(SCALE) * power(self.base);
         // Division truncates, so half the divisor is added away from zero.
         let rounded = (numerator + numerator.signum() * denominator / 2) / denominator;
@@ -150,7 +158,16 @@ mod tests {
                 right: Currency::USD
             })
         );
-        for amount in [i64::MAX, i64::MIN] {
+        let largest = Rate {
+            value: RateValue(i64::MAX),
+            ..rate
+        };
+        for (rate, amount) in [
+            (rate, i64::MAX),
+            (rate, i64::MIN),
+            (largest, i64::MAX),
+            (largest, i64::MIN),
+        ] {
             assert_eq!(
                 rate.convert(Money::new(amount, Currency::USD)),
                 Err(MoneyError::Overflow)
@@ -167,6 +184,7 @@ mod tests {
             ("0.00000001", 1),
         ] {
             assert_eq!(text.parse().map(RateValue::as_e8), Ok(e8), "{text}");
+            assert_eq!(RateValue(e8).to_string(), text);
         }
         for text in [
             "",
