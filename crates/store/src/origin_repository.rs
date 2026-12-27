@@ -22,7 +22,7 @@ pub struct Recorded {
     /// Each fact posted, by its position in the reading.
     pub posted: Vec<(usize, Posted)>,
     /// The transactions reversed, each on its own day, because the reading
-    /// does not have them.
+    /// does not have them. Transfers they were half of are undone too.
     pub reversed: Vec<i64>,
     /// Facts not posted: the person removed something from this source and any
     /// of these may be it, read right. Only they can tell. Save the question

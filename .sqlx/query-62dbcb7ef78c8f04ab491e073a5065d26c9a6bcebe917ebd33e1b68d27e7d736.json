@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT left_sequence, arrived_sequence FROM rejected_transfer WHERE user_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "left_sequence",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rejected_transfer",
+            "name": "left_sequence"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "arrived_sequence",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rejected_transfer",
+            "name": "arrived_sequence"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "62dbcb7ef78c8f04ab491e073a5065d26c9a6bcebe917ebd33e1b68d27e7d736"
+}

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO account_identifier (user_id, identifier_hmac, account_id) VALUES ($1, $2, $3) ON CONFLICT (user_id, identifier_hmac, account_id) DO UPDATE SET removed_at = NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bytea",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5907e7b513511ff04cfd5696059a7c89aba86c535f335f54c60f290402b4914c"
+}

@@ -1,0 +1,42 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT t.sequence, t.value_date FROM classification c JOIN ledger_transaction t USING (user_id, sequence) WHERE c.user_id = $1 AND (c.about = $2 AND c.other_side = coalesce($3, c.other_side) OR c.other_side = $2 AND c.about = coalesce($3, c.about)) AND NOT EXISTS (SELECT FROM ledger_transaction undo WHERE undo.user_id = t.user_id AND undo.reverses = t.sequence) ORDER BY t.sequence",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "sequence",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ledger_transaction",
+            "name": "sequence"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "value_date",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "ledger_transaction",
+            "name": "value_date"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "b08e41e25c03e86e125c89fdbebf1191fcd66aa833bf5d24fb42933682295cdb"
+}

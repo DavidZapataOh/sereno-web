@@ -11,6 +11,7 @@ mod rate_repository;
 mod repository;
 #[cfg(feature = "testing")]
 pub mod testing;
+mod transfer_repository;
 
 pub use connect::{
     ConfigError, ConnectError, Rds, Target, connect_options_from_env, pool_from_env,

@@ -136,13 +136,19 @@ impl UnitOfWork {
         Ok(())
     }
 
-    /// Undoes a posted transaction as of `value_date` with its opposite. A
-    /// second reversal of the same transaction is rejected.
+    /// Undoes a posted transaction as of `value_date` with its opposite, and
+    /// before it the transfer it was half of, if any. A second reversal of the
+    /// same transaction is rejected.
+    ///
+    /// # Errors
+    /// [`StoreError::HalfATransfer`] for a transaction that classifies
+    /// another: [`UnitOfWork::reject_transfer`] undoes both halves.
     pub async fn reverse(
         &mut self,
         id: TransactionId,
         value_date: Date,
     ) -> Result<Posted, StoreError> {
+        self.lock_ledger().await?;
         let sequence = query_scalar!(
             "SELECT sequence FROM ledger_transaction WHERE user_id = $1 AND id = $2",
             self.user.as_uuid(),
@@ -150,6 +156,25 @@ impl UnitOfWork {
         )
         .fetch_one(&mut *self.tx)
         .await?;
+        let is_half = query_scalar!(
+            r#"SELECT EXISTS (SELECT FROM classification WHERE user_id = $1 AND sequence = $2) AS "is_half!""#,
+            self.user.as_uuid(),
+            sequence,
+        )
+        .fetch_one(&mut *self.tx)
+        .await?;
+        if is_half {
+            return Err(StoreError::HalfATransfer);
+        }
+        self.undo_transfer(sequence, None).await?;
+        self.reverse_number(sequence, value_date).await
+    }
+
+    pub(crate) async fn reverse_number(
+        &mut self,
+        sequence: i64,
+        value_date: Date,
+    ) -> Result<Posted, StoreError> {
         let original = self
             .transactions(sequence - 1, 1)
             .await?
