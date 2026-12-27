@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT min(p.sequence) FROM posting p JOIN ledger_transaction t USING (user_id, sequence) WHERE p.user_id = $1 AND p.value_date <> t.value_date",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "min",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "88ae564ffeb534636ad443fcb5a873ea6e18b3e1706ffe2673e9f19783feec8d"
+}

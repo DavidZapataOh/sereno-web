@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce((SELECT sequence FROM ledger_transaction\n                                WHERE user_id = $1 AND recorded_at <= $2\n                                ORDER BY sequence DESC LIMIT 1), 0) AS \"sequence!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "sequence!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "7ecf3916fdafbf836358de90019718d865466a8740fa81cd9a8ccdb12c6bd36e"
+}

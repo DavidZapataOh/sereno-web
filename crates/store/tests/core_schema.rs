@@ -3,7 +3,9 @@
 
 use std::collections::BTreeSet;
 
-use ledger::{AccountKind, AccountSubtype, BusinessKind, ContractStatus, WithholdingProfile};
+use ledger::{
+    AccountKind, AccountSubtype, BusinessKind, ContractStatus, TransactionKind, WithholdingProfile,
+};
 use sqlx::{AssertSqlSafe, PgConnection, PgPool, error::DatabaseError};
 use store::testing::{Container, database, pool_as};
 
@@ -55,6 +57,11 @@ INSERT INTO refund (user_id, payment_id, reason, amount_minor) VALUES
   ('01934f5e-0000-7000-8000-00000000000a', '01934f5e-0000-7000-8000-0000000000aa', 'user_request', 1);
 INSERT INTO referral (user_id, referred_user_id, code) VALUES
   ('01934f5e-0000-7000-8000-00000000000a', '01934f5e-0000-7000-8000-00000000000b', 'ANA');
+INSERT INTO ledger_transaction (user_id, sequence, id, recorded_at, value_date, kind, hash) VALUES
+  ('01934f5e-0000-7000-8000-00000000000a', 1, '01934f5e-0000-7000-8000-0000000000ad', now(), '2026-01-02', 'standard', sha256('link'));
+INSERT INTO posting (user_id, sequence, position, account_id, currency, amount_minor, value_date) VALUES
+  ('01934f5e-0000-7000-8000-00000000000a', 1, 1, '01934f5e-0000-7000-8000-0000000000ac', 'COP', 1, '2026-01-02'),
+  ('01934f5e-0000-7000-8000-00000000000a', 1, 2, '01934f5e-0000-7000-8000-0000000000ac', 'COP', -1, '2026-01-02');
 ";
 
 /// A seeded database: its superuser's pool, and one signed in as `app_api`.
@@ -348,6 +355,13 @@ async fn the_database_accepts_exactly_the_domains_values() {
             WithholdingProfile::ALL
                 .iter()
                 .map(|profile| profile.as_str())
+                .collect(),
+        ),
+        (
+            "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'ledger_transaction_kind_check'",
+            TransactionKind::ALL
+                .iter()
+                .map(|kind| kind.as_str())
                 .collect(),
         ),
     ];

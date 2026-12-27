@@ -4,7 +4,7 @@
 use common::{Currency, UserId};
 use ledger::{
     Account, AccountId, AccountSubtype, Business, BusinessId, BusinessKind, Contract, ContractId,
-    ContractStatus, ContractTerm,
+    ContractStatus, ContractTerm, LedgerError,
 };
 use sqlx::{PgPool, Postgres, Transaction, query, query_scalar};
 use std::error::Error as StdError;
@@ -21,6 +21,8 @@ pub enum StoreError {
     },
     #[error("database error: {0}")]
     Database(sqlx::Error),
+    #[error(transparent)]
+    Ledger(#[from] LedgerError),
     #[error("a stored value is not one this version knows: {0}")]
     Decode(Box<dyn StdError + Send + Sync>),
 }
@@ -37,7 +39,7 @@ impl From<sqlx::Error> for StoreError {
     }
 }
 
-fn decode(error: impl StdError + Send + Sync + 'static) -> StoreError {
+pub(crate) fn decode(error: impl StdError + Send + Sync + 'static) -> StoreError {
     StoreError::Decode(Box::new(error))
 }
 
@@ -96,8 +98,8 @@ impl Store {
 /// Every method returns [`StoreError::Rejected`] when a rule of the schema is
 /// broken; the transaction is then unusable, as in any Postgres session.
 pub struct UnitOfWork {
-    tx: Transaction<'static, Postgres>,
-    user: UserId,
+    pub(crate) tx: Transaction<'static, Postgres>,
+    pub(crate) user: UserId,
 }
 
 #[allow(clippy::missing_errors_doc)] // The same for all: see `UnitOfWork`.

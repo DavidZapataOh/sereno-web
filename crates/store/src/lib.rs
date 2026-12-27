@@ -3,6 +3,7 @@
 use sqlx::{ConnectOptions as _, postgres::PgConnectOptions};
 
 mod connect;
+mod ledger_repository;
 pub mod migrate;
 mod repository;
 #[cfg(feature = "testing")]
@@ -12,6 +13,7 @@ pub use connect::{
     ConfigError, ConnectError, Rds, Target, connect_options_from_env, pool_from_env,
 };
 
+pub use ledger_repository::Posted;
 pub use repository::{NewAccount, NewBusiness, NewContract, Store, StoreError, UnitOfWork};
 
 /// Schema migrations, in order.
