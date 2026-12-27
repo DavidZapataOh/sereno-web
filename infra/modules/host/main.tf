@@ -254,10 +254,16 @@ resource "aws_iam_role_policy" "host" {
           Resource = ["${var.artifacts_bucket_arn}/config/otelcol/*", "${var.artifacts_bucket_arn}/config/host/*"]
         },
         {
-          Sid      = "UseObjectAndKeystoreKeys"
+          Sid      = "UseObjectsKey"
           Effect   = "Allow"
           Action   = ["kms:Decrypt", "kms:GenerateDataKey"]
-          Resource = [var.kms_key_arns["objects"], var.kms_key_arns["keystore"]]
+          Resource = [var.kms_key_arns["objects"]]
+        },
+        {
+          Sid      = "OpenBranchKeys"
+          Effect   = "Allow"
+          Action   = ["kms:Decrypt"]
+          Resource = [var.kms_key_arns["keystore"]]
         },
         # The hierarchical keyring only reads branch keys; creating or versioning them is an administrator
         # operation: https://docs.aws.amazon.com/database-encryption-sdk/latest/devguide/keystore-least-privilege.html

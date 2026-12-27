@@ -204,6 +204,13 @@ run "role_least_privilege" {
   }
 
   assert {
+    condition = flatten([
+      for s in jsondecode(aws_iam_role_policy.host.policy).Statement : s.Resource if contains(flatten([s.Action]), "kms:GenerateDataKey")
+    ]) == [var.kms_key_arns["objects"]]
+    error_message = "The host makes data keys only for documents; the key store's key only opens branch keys."
+  }
+
+  assert {
     condition = toset(flatten([
       for s in jsondecode(aws_iam_role_policy.host.policy).Statement : s.Resource if contains(flatten([s.Action]), "secretsmanager:GetSecretValue")
     ])) == toset(values(var.secret_arns))

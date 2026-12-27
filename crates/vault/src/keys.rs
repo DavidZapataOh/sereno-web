@@ -1,0 +1,318 @@
+use std::{collections::HashMap, sync::Arc, time::Duration};
+
+use aws_esdk::key_store::{
+    client::Client as KeyStore,
+    types::{KmsConfiguration, key_store_config::KeyStoreConfig as Config},
+};
+use aws_sdk_dynamodb::{
+    config::{
+        ConfigBag, Intercept, RuntimeComponents,
+        interceptors::BeforeSerializationInterceptorContextMut, timeout::TimeoutConfig,
+    },
+    operation::get_item::GetItemInput,
+    types::AttributeValue,
+};
+use common::UserId;
+use serde::{Serialize, de::DeserializeOwned};
+
+use crate::{
+    BoxError, VaultError,
+    sealing::{Place, Sealer, USER},
+};
+
+const KEY_ID: &str = "branch-key-id";
+const KIND: &str = "type";
+const KMS_KEY: &str = "kms-arn";
+const ACTIVE: &str = "branch:ACTIVE";
+
+#[derive(Debug, Clone)]
+pub struct KeyStoreConfig {
+    pub table: String,
+    /// Part of what authenticates every key: it can never change, even when the
+    /// table is restored under another name.
+    pub logical_name: String,
+    /// In the region of the clients: a multi-Region key opens in any of its
+    /// regions what another sealed.
+    pub kms_key_arn: String,
+    /// How many keys stay in memory at once. A person takes one to seal and one
+    /// for each version of theirs that opened something.
+    pub keys_kept: u32,
+    /// How long a key is used from memory, and so how long a process may still
+    /// use a destroyed one. A second at least.
+    pub kept_for: Duration,
+}
+
+/// Reads the newest row always. The library does not ask for it, and a key just
+/// made or renewed would seem not to be there.
+#[derive(Debug)]
+struct NewestRow;
+
+impl Intercept for NewestRow {
+    fn name(&self) -> &'static str {
+        "NewestRow"
+    }
+
+    fn modify_before_serialization(
+        &self,
+        context: &mut BeforeSerializationInterceptorContextMut<'_>,
+        _: &RuntimeComponents,
+        _: &mut ConfigBag,
+    ) -> Result<(), BoxError> {
+        if let Some(input) = context.input_mut().downcast_mut::<GetItemInput>() {
+            input.consistent_read = Some(true);
+        }
+        Ok(())
+    }
+}
+
+/// The table of keys, seen through the library and directly.
+#[derive(Clone)]
+struct Store {
+    keys: KeyStore,
+    dynamodb: aws_sdk_dynamodb::Client,
+    table: Arc<str>,
+    kms_key_arn: Arc<str>,
+}
+
+impl Store {
+    fn new(
+        kms: &aws_sdk_kms::Client,
+        dynamodb: &aws_sdk_dynamodb::Client,
+        config: &KeyStoreConfig,
+    ) -> Result<Self, BoxError> {
+        let patience = TimeoutConfig::builder()
+            .operation_attempt_timeout(Duration::from_secs(3))
+            .operation_timeout(Duration::from_secs(8))
+            .build();
+        let kms = kms.config().to_builder().timeout_config(patience.clone());
+        let kms = aws_sdk_kms::Client::from_conf(kms.build());
+        let dynamodb = dynamodb
+            .config()
+            .to_builder()
+            .timeout_config(patience)
+            .interceptor(NewestRow)
+            .build();
+        let dynamodb = aws_sdk_dynamodb::Client::from_conf(dynamodb);
+        let library = Config::builder()
+            .kms_client(kms)
+            .ddb_client(dynamodb.clone())
+            .ddb_table_name(config.table.as_str())
+            .logical_key_store_name(config.logical_name.as_str())
+            .kms_configuration(KmsConfiguration::KmsMrKeyArn(config.kms_key_arn.clone()))
+            .build()?;
+        Ok(Self {
+            keys: KeyStore::from_conf(library)?,
+            dynamodb,
+            table: config.table.as_str().into(),
+            kms_key_arn: config.kms_key_arn.as_str().into(),
+        })
+    }
+
+    async fn has_key(&self, user: UserId) -> Result<bool, VaultError> {
+        let found = self
+            .dynamodb
+            .get_item()
+            .table_name(&*self.table)
+            .key(KEY_ID, AttributeValue::S(user.to_string()))
+            .key(KIND, AttributeValue::S(ACTIVE.to_owned()))
+            .send()
+            .await
+            .map_err(VaultError::unavailable)?;
+        let Some(row) = found.item else {
+            return Ok(false);
+        };
+        // The library refuses the row then, as it does when there is none.
+        let made_with = row.get(KMS_KEY).and_then(|arn| arn.as_s().ok());
+        if !made_with.is_some_and(|arn| is_same_key(arn, &self.kms_key_arn)) {
+            return Err(VaultError::unavailable("made with another KMS key"));
+        }
+        Ok(true)
+    }
+}
+
+/// Whether both name one key, maybe in two of its regions.
+fn is_same_key(one: &str, other: &str) -> bool {
+    let but_region = |arn: &str| {
+        let parts = arn.split(':').enumerate().filter(|(part, _)| *part != 3);
+        parts.map(|(_, text)| text.to_owned()).collect::<Vec<_>>()
+    };
+    but_region(one) == but_region(other)
+}
+
+/// Seals and opens values. It only reads keys, never makes nor destroys them.
+#[derive(Clone)]
+pub struct Vault {
+    sealer: Sealer,
+    store: Store,
+}
+
+impl Vault {
+    /// # Errors
+    ///
+    /// Returns an error when the configuration is not valid. It does not call
+    /// AWS.
+    pub async fn new(
+        kms: &aws_sdk_kms::Client,
+        dynamodb: &aws_sdk_dynamodb::Client,
+        config: &KeyStoreConfig,
+    ) -> Result<Self, BoxError> {
+        if config.kept_for < Duration::from_secs(1) {
+            return Err("a key is kept for a second at least".into());
+        }
+        let store = Store::new(kms, dynamodb, config)?;
+        let sealer = Sealer::new(store.keys.clone(), config.keys_kept, config.kept_for).await?;
+        Ok(Self { sealer, store })
+    }
+
+    /// # Errors
+    ///
+    /// Returns an error when the person has no key, the keys cannot be reached
+    /// or `value` cannot be encoded.
+    pub async fn seal<T: Serialize>(
+        &self,
+        place: &Place,
+        value: &T,
+    ) -> Result<Vec<u8>, VaultError> {
+        let mut plaintext = Vec::new();
+        ciborium::into_writer(value, &mut plaintext).map_err(|_| VaultError::Encode)?;
+        match self.sealer.seal(*place, plaintext).await {
+            Ok(sealed) => Ok(sealed),
+            Err(_) if !self.store.has_key(place.user).await? => Err(VaultError::NoKey),
+            Err(failure) => Err(VaultError::Unavailable(failure.error)),
+        }
+    }
+
+    /// # Errors
+    ///
+    /// Returns an error when the person has no key, `sealed` was altered or
+    /// belongs to another place, or the keys cannot be reached.
+    pub async fn open<T: DeserializeOwned>(
+        &self,
+        place: &Place,
+        sealed: &[u8],
+    ) -> Result<T, VaultError> {
+        let plaintext = match self.sealer.open(*place, sealed.to_vec()).await {
+            Ok(plaintext) => plaintext,
+            Err(_) if !self.store.has_key(place.user).await? => return Err(VaultError::NoKey),
+            Err(failure) if failure.outage => return Err(VaultError::Unavailable(failure.error)),
+            Err(_) => return Err(VaultError::Rejected),
+        };
+        ciborium::from_reader(plaintext.as_slice()).map_err(|_| VaultError::Decode)
+    }
+}
+
+/// Makes, renews and destroys keys. On the KMS key it needs
+/// `GenerateDataKeyWithoutPlaintext`, `ReEncryptFrom` and `ReEncryptTo`; on the
+/// table, `GetItem`, `PutItem`, `ConditionCheckItem`, `Query` and `DeleteItem`.
+#[derive(Clone)]
+pub struct KeyAdmin(Store);
+
+impl KeyAdmin {
+    /// # Errors
+    ///
+    /// Returns an error when the configuration is not valid. It does not call
+    /// AWS.
+    pub fn new(
+        kms: &aws_sdk_kms::Client,
+        dynamodb: &aws_sdk_dynamodb::Client,
+        config: &KeyStoreConfig,
+    ) -> Result<Self, BoxError> {
+        Ok(Self(Store::new(kms, dynamodb, config)?))
+    }
+
+    /// Makes the person's key, unless they already have one. Never for somebody
+    /// whose key was destroyed: a process that still had the old one would seal
+    /// with it, and nobody could open that later.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the store cannot be reached.
+    pub async fn create(&self, user: UserId) -> Result<(), VaultError> {
+        let id = user.to_string();
+        // A chosen id must come with some context of its own.
+        let context = HashMap::from([(USER.to_owned(), id.clone())]);
+        let create = self
+            .0
+            .keys
+            .create_key()
+            .branch_key_identifier(id)
+            .encryption_context(context);
+        match create.send().await {
+            Err(error) if !self.0.has_key(user).await? => Err(VaultError::unavailable(error)),
+            _ => Ok(()),
+        }
+    }
+
+    /// Seals under a new version from now on. What was sealed before still
+    /// opens.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when they have no key or the store cannot be reached.
+    pub async fn renew(&self, user: UserId) -> Result<(), VaultError> {
+        let renew = self
+            .0
+            .keys
+            .version_key()
+            .branch_key_identifier(user.to_string());
+        match renew.send().await {
+            Ok(_) => Ok(()),
+            Err(_) if !self.0.has_key(user).await? => Err(VaultError::NoKey),
+            Err(error) => Err(VaultError::unavailable(error)),
+        }
+    }
+
+    /// Destroys every version of the person's key and returns how many rows of
+    /// the store it took. A process that had it in memory stops using it
+    /// after [`KeyStoreConfig::kept_for`]; the store's own backups keep it until they expire.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the store cannot be reached. Calling it again
+    /// destroys what was left.
+    pub async fn destroy(&self, user: UserId) -> Result<usize, VaultError> {
+        let id = AttributeValue::S(user.to_string());
+        let mut destroyed = 0;
+        // Until nothing is left: a renewal may add a version meanwhile, but not
+        // once the active key is gone, and it comes before its versions.
+        loop {
+            let left = self
+                .0
+                .dynamodb
+                .query()
+                .table_name(&*self.0.table)
+                .key_condition_expression("#id = :id")
+                .expression_attribute_names("#id", KEY_ID)
+                .expression_attribute_values(":id", id.clone())
+                .consistent_read(true)
+                .send()
+                .await
+                .map_err(VaultError::unavailable)?;
+            if left.items().is_empty() {
+                return Ok(destroyed);
+            }
+            let kinds = left
+                .items()
+                .iter()
+                .filter_map(|item| item.get(KIND)?.as_s().ok());
+            for kind in kinds {
+                destroyed += usize::from(self.delete(&id, kind).await?);
+            }
+        }
+    }
+
+    async fn delete(&self, id: &AttributeValue, kind: &str) -> Result<bool, VaultError> {
+        let deleted = self
+            .0
+            .dynamodb
+            .delete_item()
+            .table_name(&*self.0.table)
+            .key(KEY_ID, id.clone())
+            .key(KIND, AttributeValue::S(kind.to_owned()))
+            .return_values(aws_sdk_dynamodb::types::ReturnValue::AllOld)
+            .send()
+            .await
+            .map_err(VaultError::unavailable)?;
+        Ok(deleted.attributes.is_some())
+    }
+}

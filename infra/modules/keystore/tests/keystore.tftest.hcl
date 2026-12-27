@@ -11,12 +11,12 @@ run "schema_matches_key_store_docs" {
   assert {
     condition = (
       aws_dynamodb_table.keystore.hash_key == "branch-key-id"
-      && aws_dynamodb_table.keystore.range_key == "version"
+      && aws_dynamodb_table.keystore.range_key == "type"
       && aws_dynamodb_table.keystore.billing_mode == "PAY_PER_REQUEST"
       && length(aws_dynamodb_table.keystore.attribute) == 2
       && alltrue([for a in aws_dynamodb_table.keystore.attribute : a.type == "S"])
     )
-    error_message = "The table must have string keys branch-key-id and version, billed on demand."
+    error_message = "The table must have string keys branch-key-id and type, billed on demand."
   }
 }
 
