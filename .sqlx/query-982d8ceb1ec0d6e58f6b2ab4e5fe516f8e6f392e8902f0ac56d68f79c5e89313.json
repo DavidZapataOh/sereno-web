@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT min(day) AS \"day\" FROM exchange_rate\n               JOIN unnest($1::text[], $2::text[], $3::date[], $4::bigint[]) AS new (base, quote, day, value_e8)\n                 USING (base, quote, day)\n               WHERE exchange_rate.value_e8 <> new.value_e8",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "day",
+        "type_info": "Date",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "TextArray",
+        "DateArray",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "982d8ceb1ec0d6e58f6b2ab4e5fe516f8e6f392e8902f0ac56d68f79c5e89313"
+}

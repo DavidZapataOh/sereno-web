@@ -108,6 +108,10 @@ The third-party budget of 3 counts hosts in the harness and requests in the Ligh
 
 Measured on 2026-12-27 against a local container without `fsync`: a transaction of four postings commits in 1.6 ms at the median and 2.6 ms at p99 with 8 clients; a balance over 50,000 postings takes 7.7 ms and 9.2 ms.
 
+### Exchange rates
+
+`exchange_rate` holds the official rate in force on each day, with the answer it was read from in `rate_response`. Rates are integers times 10^8 (`ledger::RateValue`), and `Rate::convert` rounds once, to the cent, halves away from zero. `Store::official_rate` answers `None` for a day it does not know; show it as pending, never with another day's rate. A saved rate never changes: a different value for the same day is a `RateConflict` for a person to look at.
+
 Queries use `sqlx::query!`, checked at compile time against the metadata in `.sqlx`. After changing a query or a migration, update it with [sqlx-cli](https://github.com/launchbadge/sqlx/tree/main/sqlx-cli) 0.9.0:
 
 ```bash

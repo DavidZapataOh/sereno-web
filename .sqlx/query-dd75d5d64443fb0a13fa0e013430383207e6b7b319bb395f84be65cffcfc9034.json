@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT value_e8 FROM exchange_rate WHERE base = $1 AND quote = $2 AND day = $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "value_e8",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "exchange_rate",
+            "name": "value_e8"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Date"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "dd75d5d64443fb0a13fa0e013430383207e6b7b319bb395f84be65cffcfc9034"
+}

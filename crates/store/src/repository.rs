@@ -21,6 +21,8 @@ pub enum StoreError {
     },
     #[error("database error: {0}")]
     Database(sqlx::Error),
+    #[error("the official rate of {day} is saved with another value")]
+    RateConflict { day: Date },
     #[error(transparent)]
     Ledger(#[from] LedgerError),
     #[error("a stored value is not one this version knows: {0}")]
@@ -66,7 +68,7 @@ pub struct NewContract {
 /// Opens [`UnitOfWork`]s on a pool signed in as a service's database user.
 #[derive(Clone)]
 pub struct Store {
-    pool: PgPool,
+    pub(crate) pool: PgPool,
 }
 
 impl Store {
