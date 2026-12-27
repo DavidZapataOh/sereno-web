@@ -14,10 +14,11 @@ use aws_sdk_dynamodb::{
 };
 use common::UserId;
 use serde::{Serialize, de::DeserializeOwned};
+use zeroize::Zeroizing;
 
 use crate::{
     BoxError, VaultError,
-    sealing::{Place, Sealer, USER},
+    sealing::{Entity, Place, Sealer, USER},
 };
 
 const KEY_ID: &str = "branch-key-id";
@@ -175,6 +176,10 @@ impl Vault {
     ) -> Result<Vec<u8>, VaultError> {
         let mut plaintext = Vec::new();
         ciborium::into_writer(value, &mut plaintext).map_err(|_| VaultError::Encode)?;
+        self.seal_bytes(place, plaintext).await
+    }
+
+    async fn seal_bytes(&self, place: &Place, plaintext: Vec<u8>) -> Result<Vec<u8>, VaultError> {
         match self.sealer.seal(*place, plaintext).await {
             Ok(sealed) => Ok(sealed),
             Err(_) if !self.store.has_key(place.user).await? => Err(VaultError::NoKey),
@@ -191,13 +196,58 @@ impl Vault {
         place: &Place,
         sealed: &[u8],
     ) -> Result<T, VaultError> {
-        let plaintext = match self.sealer.open(*place, sealed.to_vec()).await {
-            Ok(plaintext) => plaintext,
-            Err(_) if !self.store.has_key(place.user).await? => return Err(VaultError::NoKey),
-            Err(failure) if failure.outage => return Err(VaultError::Unavailable(failure.error)),
-            Err(_) => return Err(VaultError::Rejected),
-        };
+        let plaintext = self.open_bytes(place, sealed).await?;
         ciborium::from_reader(plaintext.as_slice()).map_err(|_| VaultError::Decode)
+    }
+
+    async fn open_bytes(
+        &self,
+        place: &Place,
+        sealed: &[u8],
+    ) -> Result<Zeroizing<Vec<u8>>, VaultError> {
+        match self.sealer.open(*place, sealed.to_vec()).await {
+            Ok(plaintext) => Ok(Zeroizing::new(plaintext)),
+            Err(_) if !self.store.has_key(place.user).await? => Err(VaultError::NoKey),
+            Err(failure) if failure.outage => Err(VaultError::Unavailable(failure.error)),
+            Err(_) => Err(VaultError::Rejected),
+        }
+    }
+
+    /// Makes the key behind the fingerprints of a new person, sealed for their
+    /// row in `person_key`. It is made once: with another one, all they have
+    /// would look new.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the person has no key to seal it with, or the keys
+    /// cannot be reached.
+    pub async fn make_fingerprint_key(&self, user: UserId) -> Result<Vec<u8>, VaultError> {
+        let mut key = Zeroizing::new([0; 32]);
+        aws_lc_rs::rand::fill(&mut *key).map_err(VaultError::unavailable)?;
+        self.seal_bytes(&fingerprint_key(user), key.to_vec()).await
+    }
+
+    /// Opens what [`Self::make_fingerprint_key`] sealed.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`Self::open`].
+    pub async fn open_fingerprint_key(
+        &self,
+        user: UserId,
+        sealed: &[u8],
+    ) -> Result<Zeroizing<[u8; 32]>, VaultError> {
+        let opened = self.open_bytes(&fingerprint_key(user), sealed).await?;
+        let key = opened.as_slice().try_into();
+        key.map(Zeroizing::new).map_err(|_| VaultError::Decode)
+    }
+}
+
+const fn fingerprint_key(user: UserId) -> Place {
+    Place {
+        user,
+        entity: Entity::PersonKey,
+        row: *user.as_uuid(),
     }
 }
 

@@ -70,7 +70,7 @@ impl Ana {
             .unit_of_work(UserId::new(Uuid::now_v7()))
             .await
             .expect("begin");
-        work.create_person().await.expect("person");
+        work.create_person(&[1; 33]).await.expect("person");
         let business = NewBusiness {
             kind: BusinessKind::Retail,
             ciiu: None,

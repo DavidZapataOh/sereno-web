@@ -959,6 +959,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d2f6c7dbe95a6ed67ad9f18e57daf93a2f034c524b99fd2b76d18fdfeb6660aa"
 dependencies = [
  "hybrid-array",
+ "zeroize",
 ]
 
 [[package]]
@@ -1681,6 +1682,7 @@ dependencies = [
  "const-oid",
  "crypto-common 0.2.2",
  "ctutils",
+ "zeroize",
 ]
 
 [[package]]
@@ -6184,16 +6186,22 @@ name = "vault"
 version = "0.0.0"
 dependencies = [
  "aws-esdk",
+ "aws-lc-rs",
  "aws-sdk-dynamodb",
  "aws-sdk-kms",
  "aws-smithy-mocks",
  "ciborium",
  "common",
+ "ledger",
  "serde",
+ "sqlx",
+ "store",
  "testcontainers",
  "thiserror",
+ "time",
  "tokio",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]
