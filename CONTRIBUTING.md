@@ -86,6 +86,25 @@ It exits with 1 when any Sereno flow could not be measured, when Sereno breaks a
 
 The third-party budget of 3 counts hosts in the harness and requests in the Lighthouse CI assertions of `apps/web/lighthouserc.json`.
 
+## Tables with a user's data
+
+- `user_id` leads the primary key and every foreign key between user tables, so a row can never point at another user's. It references `person ON DELETE CASCADE`: erasing a person erases the rest.
+- Row-level security is enabled and forced, with the `own_rows` policy of `0003_core_schema.up.sql`. Services open a transaction with `Store::unit_of_work(user)`; a query outside one fails instead of returning nothing. On 100,000 people the policy adds 0 to 2 % to the median read by user (2026-12-26, pgbench, 133 µs against 134 µs).
+- Services may insert and read, update only the columns that change in a row's life, and delete nothing.
+- Money is `*_minor bigint` with a `currency`. Values from a fixed list are `text` with a `CHECK`.
+- Names, account numbers and other sensitive text go encrypted in `sealed`, never in a column of their own.
+
+`crates/store/tests/core_schema.rs` checks every table with a `user_id`, new ones included, and expects its seed to put one row in each.
+
+Queries use `sqlx::query!`, checked at compile time against the metadata in `.sqlx`. After changing a query or a migration, update it with [sqlx-cli](https://github.com/launchbadge/sqlx/tree/main/sqlx-cli) 0.9.0:
+
+```bash
+docker compose up --detach --wait postgres
+export DATABASE_URL=postgres://sereno:sereno@127.0.0.1:5432/sereno
+cargo sqlx migrate run --source crates/store/migrations
+cargo sqlx prepare --workspace
+```
+
 ## Database migrations
 
 Migrations live in `crates/store/migrations` and are applied by `api migrate` (`store::migrate::run_migrations`) as the `migrator` database user, before a new version of the API serves. The previous version keeps serving while they run, and a deploy that fails is rolled back by running the previous binary, never by reverting the schema. So every migration must work with the version before it (N-1):

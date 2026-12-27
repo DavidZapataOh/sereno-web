@@ -23,16 +23,11 @@ tokio = { workspace = true, features = ["time"] }
 tracing.workspace = true
 
 [dev-dependencies]
-criterion.workspace = true
 store = { path = ".", features = ["testing"] }
 testcontainers.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 tracing-subscriber.workspace = true
 uuid = { workspace = true, features = ["v7"] }
-
-[[bench]]
-name = "row_security"
-harness = false
 
 [lints]
 workspace = true

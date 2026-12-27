@@ -4604,7 +4604,6 @@ dependencies = [
  "aws-config",
  "aws-sdk-rds",
  "common",
- "criterion",
  "ledger",
  "sqlx",
  "store",
