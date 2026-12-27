@@ -20,6 +20,8 @@ uuid.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+aws-config.workspace = true
+aws-credential-types = { workspace = true, features = ["hardcoded-credentials"] }
 aws-sdk-dynamodb = { workspace = true, features = ["test-util"] }
 aws-sdk-kms = { workspace = true, features = ["test-util"] }
 aws-sdk-s3 = { workspace = true, features = ["test-util"] }

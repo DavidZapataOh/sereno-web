@@ -2,6 +2,7 @@
 //! local and a KMS that, like the real one, only gives a key back with the
 //! encryption context it was made with.
 
+mod aws;
 mod database;
 mod files;
 mod world;
