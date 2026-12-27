@@ -73,7 +73,13 @@ pub async fn load(store: &Store, sources: &Sources, today: Date) -> Result<(), L
         store.days_without_rate(RateSource::Superfinanciera, today - RECENT, tomorrow),
         store.disputed_rate_days(Currency::USD, Currency::COP),
     )?;
-    let certified: BTreeSet<_> = recent.iter().chain(&disputed).copied().collect();
+    // The day after a disputed one has none before to be compared with, so it
+    // needs both sources too.
+    let certified: BTreeSet<_> = disputed
+        .iter()
+        .flat_map(|day| [*day, *day + Duration::DAY])
+        .chain(recent)
+        .collect();
     let Some(first) = listed.first().into_iter().chain(&certified).min().copied() else {
         return Ok(());
     };
@@ -114,10 +120,13 @@ pub async fn load(store: &Store, sources: &Sources, today: Date) -> Result<(), L
             }
             Err(doubt) => {
                 tracing::warn!(%doubt, "a rate was left out");
-                if matches!(
-                    doubt,
-                    LoadError::Disagreement { .. } | LoadError::Uncertified { .. }
-                ) {
+                let disputed = match doubt {
+                    LoadError::Disagreement { .. } => true,
+                    // Tomorrow's may only be late.
+                    LoadError::Uncertified { day } => day <= today,
+                    _ => false,
+                };
+                if disputed {
                     store
                         .dispute_official_rate(Currency::USD, Currency::COP, *day)
                         .await?;

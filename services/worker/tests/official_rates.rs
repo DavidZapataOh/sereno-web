@@ -248,6 +248,48 @@ async fn a_disputed_day_needs_both_sources_however_long_after() {
     }
 }
 
+#[tokio::test]
+async fn a_disputed_day_does_not_hold_back_the_next_for_good() {
+    let test = Test::start().await;
+    test.publish(Some(history()), Some(history()));
+    test.load(WEDNESDAY).await.expect("load");
+    let (mut listed, mut certified) = (then(THURSDAY, "3450.9"), then(THURSDAY, "3465"));
+    test.publish(Some(listed.clone()), Some(certified.clone()));
+    test.load(WEDNESDAY).await.expect_err("they disagree");
+    // Nobody loads for three weeks.
+    for periods in [&mut listed, &mut certified] {
+        periods.push((FRIDAY, FRIDAY, "3460"));
+        periods.push((date!(2026 - 12 - 26), date!(2027 - 01 - 20), "3470"));
+    }
+    test.publish(Some(listed), Some(certified));
+    let error = test.load(date!(2027 - 01 - 15)).await.expect_err("still");
+    assert!(
+        matches!(error, LoadError::Disagreement { day: THURSDAY, .. }),
+        "{error}"
+    );
+    assert_eq!(test.saved(FRIDAY).await, Some(rate("3460", 2)));
+    assert_eq!(
+        test.saved(date!(2026 - 12 - 27)).await,
+        Some(rate("3470", 2))
+    );
+}
+
+#[tokio::test]
+async fn a_rate_that_was_only_late_is_not_disputed() {
+    let test = Test::start().await;
+    test.publish(Some(history()), Some(history()));
+    test.load(WEDNESDAY).await.expect("load");
+    test.publish(Some(then(THURSDAY, "3450.9")), Some(history()));
+    let error = test.load(WEDNESDAY).await.expect_err("not certified yet");
+    assert!(
+        matches!(error, LoadError::Uncertified { day: THURSDAY }),
+        "{error}"
+    );
+    test.publish(Some(then(THURSDAY, "3450.9")), None);
+    test.load(WEDNESDAY).await.expect_err("one is down");
+    assert_eq!(test.saved(THURSDAY).await, Some(rate("3450.9", 1)));
+}
+
 /// The first load, with a jump and then many days, some of it while the
 /// Superfinanciera is down.
 #[tokio::test]
