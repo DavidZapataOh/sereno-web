@@ -402,6 +402,9 @@ yaml() { ruby -ryaml -e "w = YAML.load_file(ARGV[0]); puts($1)" "${2:-$workflow}
 @test "workflow: the worker ships after the API, never beside it, from a release its histories replay on" {
   [ "$(yaml 'Array(w["jobs"]["worker"]["needs"]).sort.join(",")')" = api,changes,release-worker ]
   [[ "$(yaml 'w["jobs"]["worker"]["if"]')" == *"needs.api.outputs.needs_person != 'true'"* ]]
+  # Not on a schema older than the one it was built with.
+  [[ "$(yaml 'w["jobs"]["worker"]["if"]')" == *"(needs.api.result == 'skipped' || needs.api.outputs.migrated == 'true')"* ]]
+  [ "$(yaml 'w["jobs"]["api"]["outputs"]["migrated"]')" = "\${{ steps.migrate.outcome == 'success' }}" ]
   [ "$(yaml 'Array(w["jobs"]["release-worker"]["needs"]).sort.join(",")')" = changes,replay-worker ]
   [ "$(yaml 'w["jobs"]["release-worker"]["with"]["service"]')" = worker ]
   [ "$(yaml 'w["jobs"]["replay-worker"]["steps"].map { |s| s["run"] }.compact.last')" = "cargo nextest run -p worker --test replay" ]

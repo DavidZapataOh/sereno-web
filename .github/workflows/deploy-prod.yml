@@ -115,6 +115,7 @@ jobs:
     outputs:
       needs_person: ${{ steps.outcome.outputs.needs_person }}
       status: ${{ steps.outcome.outputs.status }}
+      migrated: ${{ steps.migrate.outcome == 'success' }}
     env:
       VERSION: ${{ needs.release-api.outputs.version }}
       SHA256: ${{ needs.release-api.outputs.sha256 }}
@@ -278,7 +279,8 @@ jobs:
   # traffic on a release nobody vouches for (two instances of it may still run).
   worker:
     needs: [changes, release-worker, api]
-    if: ${{ !cancelled() && needs.changes.outputs.worker == 'true' && needs.api.outputs.needs_person != 'true' }}
+    # Never before the migrations it was built with: without an api release there are none.
+    if: ${{ !cancelled() && needs.changes.outputs.worker == 'true' && needs.api.outputs.needs_person != 'true' && (needs.api.result == 'skipped' || needs.api.outputs.migrated == 'true') }}
     # The rollout outlasts the 15 minutes a single-CPU runner (ubuntu-slim) may run a job; like the api job it
     # needs only bash, the AWS CLI, jq, curl and gh.
     runs-on: ubuntu-24.04-arm

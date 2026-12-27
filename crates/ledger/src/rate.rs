@@ -38,11 +38,32 @@ impl RateValue {
         }
     }
 
+    /// The rate at which `base` was exchanged for `quote`, to eight decimals.
+    ///
+    /// # Errors
+    /// Returns [`InvalidRate`] unless both are positive and it fits.
+    pub fn between(base: Money, quote: Money) -> Result<Self, InvalidRate> {
+        if base.amount_minor() <= 0 || quote.amount_minor() <= 0 {
+            return Err(InvalidRate);
+        }
+        let numerator =
+            i128::from(quote.amount_minor()) * i128::from(SCALE) * power(base.currency());
+        let denominator = i128::from(base.amount_minor()) * power(quote.currency());
+        i64::try_from((numerator + denominator / 2) / denominator)
+            .map_err(|_| InvalidRate)
+            .and_then(Self::from_e8)
+    }
+
     /// The value times 10^8, as it is stored.
     #[must_use]
     pub const fn as_e8(self) -> i64 {
         self.0
     }
+}
+
+/// Minor units in one unit of `currency`.
+fn power(currency: Currency) -> i128 {
+    10_i128.pow(currency.minor_unit_exponent().into())
 }
 
 impl fmt::Display for RateValue {
@@ -96,7 +117,6 @@ impl Rate {
                 right: self.base,
             });
         }
-        let power = |currency: Currency| 10_i128.pow(currency.minor_unit_exponent().into());
         let numerator = (i128::from(amount.amount_minor()) * i128::from(self.value.0))
             .checked_mul(power(self.quote))
             .ok_or(MoneyError::Overflow)?;
