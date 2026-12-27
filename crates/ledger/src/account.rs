@@ -39,6 +39,15 @@ text_enum! {
 }
 
 impl AccountSubtype {
+    /// The accounts that hold money. Moving it among them, or its being on
+    /// the way between two, is neither spending nor receiving it.
+    pub const MONEY: [Self; 4] = [
+        Self::BankDeposit,
+        Self::UsdWallet,
+        Self::Cash,
+        Self::InternalTransferClearing,
+    ];
+
     #[must_use]
     pub const fn kind(self) -> AccountKind {
         match self {

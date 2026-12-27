@@ -114,6 +114,19 @@ Measured on 2026-12-27 against a local container without `fsync`: a transaction 
 
 The worker loads them every hour, one day ahead, and leaves out a day that is in doubt: it logs why and asks again. Once the sources differ on a day (`disputed_rate`), only both together can settle it. Only a person can settle a day whose saved rate is wrong: compare it with the [Superfinanciera's certificate](https://www.superfinanciera.gov.co/publicaciones/60819/tasa-de-cambio-representativa-del-mercado-trm-60819/) and correct it in a migration that says why, since the receipts issued with it have to be corrected too.
 
+### Money in dollars
+
+The ledger keeps dollars as dollars. What they are worth in pesos is worked out each time, from postings and official rates that never change, and is stored nowhere: a movement recorded late changes every lot after it.
+
+- `UnitOfWork::holding` gives what is left and, for each time dollars left, the exchange difference: their value at the official rate of that day minus their cost at the rates of the days they came in ([art. 288 ET](https://normograma.dian.gov.co/dian/compilacion/docs/estatuto_tributario.htm)). The law fixes no method, so `LotMethod` offers first in first out and weighted average ([Oficio DIAN 8230 de 2018](https://normograma.dian.gov.co/dian/compilacion/docs/oficio_dian_8230_2018.htm)).
+- Moving dollars among the person's own money accounts is not a disposal. That is our reading of the law, not a ruling. Receivables, investments and debts are not covered.
+- `UnitOfWork::conversions` gives the rate the person got and how far it was from the official one (`Conversion::spread`). That is not part of the exchange difference, and a fee posted apart is in neither.
+- A transfer between their own accounts recorded as two unclassified movements still counts as dollars that left and others that came in, until it is recorded as a transfer.
+- A reversed transaction never happened, whatever the day of its reversal. `balances` differs: there a reversal is one more entry, on its own day.
+- A rate given by one source so far counts like a confirmed one.
+- Dollars that leave without having been seen coming in are `uncovered`, and a lot from an opening balance is `estimated`. Say so next to the figure.
+- A day without an official rate is `RateMissing`: show it as pending.
+
 Queries use `sqlx::query!`, checked at compile time against the metadata in `.sqlx`. After changing a query or a migration, update it with [sqlx-cli](https://github.com/launchbadge/sqlx/tree/main/sqlx-cli) 0.9.0:
 
 ```bash

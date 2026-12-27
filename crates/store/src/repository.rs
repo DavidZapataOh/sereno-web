@@ -1,7 +1,7 @@
 //! Reads and writes one user's rows, inside a transaction that can see no
 //! one else's.
 
-use common::{Currency, UserId};
+use common::{Currency, MoneyError, UserId};
 use ledger::{
     Account, AccountId, AccountSubtype, Business, BusinessId, BusinessKind, Contract, ContractId,
     ContractStatus, ContractTerm, LedgerError, RateValue,
@@ -27,8 +27,14 @@ pub enum StoreError {
         saved: RateValue,
         given: RateValue,
     },
+    /// Its official rate is not known yet, so nothing from that day on can be
+    /// valued. Another day's never stands in for it.
+    #[error("there is no official rate for {day}")]
+    RateMissing { day: Date },
     #[error(transparent)]
     Ledger(#[from] LedgerError),
+    #[error(transparent)]
+    Money(#[from] MoneyError),
     #[error("a stored value is not one this version knows: {0}")]
     Decode(Box<dyn StdError + Send + Sync>),
 }
