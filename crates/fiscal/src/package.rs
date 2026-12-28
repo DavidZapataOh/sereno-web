@@ -36,14 +36,32 @@ pub struct Parameter {
     pub source: Source,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Value {
     Pesos(u32),
     /// What the law gives in UVT.
     Uvt(u32),
+    /// What the law gives in monthly minimum wages.
+    MinimumWages(u32),
+    /// A part of something, in millionths: 12.5 % is 125,000.
+    Rate(u32),
+    /// A rate that grows with the base. It is that of the last one reached, on
+    /// all of the base.
+    Brackets(Vec<Bracket>),
     /// What the law says without a figure.
     Rule,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Bracket {
+    /// Where it starts.
+    pub minimum_wages: u32,
+    /// Whether that amount itself is in it, or still in the one before.
+    pub inclusive: bool,
+    /// In millionths.
+    pub rate: u32,
 }
 
 /// Where the law says it.
@@ -70,6 +88,10 @@ pub enum PackageError {
     NoValues(String),
     #[error("{0} is worth nothing")]
     Zero(String),
+    #[error("{0} is more than the whole")]
+    MoreThanWhole(String),
+    #[error("{0} has brackets out of order")]
+    Unordered(String),
     #[error("{0} ends before it starts")]
     Backwards(String),
     #[error("{0} does not have one value for each day of the tax year")]
@@ -115,6 +137,31 @@ impl Package {
     }
 }
 
+impl Value {
+    fn error(&self) -> Option<fn(String) -> PackageError> {
+        let (rates, ordered) = match self {
+            Self::Pesos(0) | Self::Uvt(0) | Self::MinimumWages(0) => {
+                return Some(PackageError::Zero);
+            }
+            Self::Pesos(_) | Self::Uvt(_) | Self::MinimumWages(_) | Self::Rule => return None,
+            Self::Rate(rate) => (vec![*rate], true),
+            Self::Brackets(brackets) => (
+                brackets.iter().map(|bracket| bracket.rate).collect(),
+                brackets.is_sorted_by(|a, b| a.minimum_wages < b.minimum_wages),
+            ),
+        };
+        if rates.is_empty() || rates.contains(&0) {
+            Some(PackageError::Zero)
+        } else if rates.iter().any(|rate| *rate > 1_000_000) {
+            Some(PackageError::MoreThanWhole)
+        } else if ordered {
+            None
+        } else {
+            Some(PackageError::Unordered)
+        }
+    }
+}
+
 impl Parameter {
     fn check(&self, name: &str) -> Result<(), PackageError> {
         let Source {
@@ -124,8 +171,8 @@ impl Parameter {
             published,
             consulted,
         } = &self.source;
-        let error = if matches!(self.value, Value::Pesos(0) | Value::Uvt(0)) {
-            PackageError::Zero
+        let error = if let Some(error) = self.value.error() {
+            error
         } else if self.from > self.to {
             PackageError::Backwards
         } else if norm.trim().is_empty()

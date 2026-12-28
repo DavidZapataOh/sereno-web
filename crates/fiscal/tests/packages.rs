@@ -47,7 +47,7 @@ fn a_parameter_is_given_with_its_norm_and_only_for_its_days() {
         assert!(co.uvt(1, on).is_err());
     }
     assert!(matches!(
-        co.parameter("smmlv", DAY),
+        co.parameter("minimum", DAY),
         Err(FiscalError::UnknownParameter { .. })
     ));
     assert_eq!(
@@ -107,7 +107,7 @@ fn the_hash_is_the_published_one() {
         [(
             "co-2026",
             1,
-            "87b9303f59ea32201bb957ecf11e083a9cbafd550a911337f7e4c21c02135c20".to_owned()
+            "24da34b48e56fcc42cad32e9826f9953fb2cbf08d3b588bfec6436cfdf928e05".to_owned()
         )]
     );
 }
@@ -160,6 +160,23 @@ fn a_malformed_package_is_refused() {
         ),
     ] {
         assert_eq!(refused(from, to), error);
+    }
+
+    for (value, error) in [
+        ("minimum_wages = 0", PackageError::Zero(uvt())),
+        ("rate = 0", PackageError::Zero(uvt())),
+        ("rate = 1000001", PackageError::MoreThanWhole(uvt())),
+        ("brackets = []", PackageError::Zero(uvt())),
+        (
+            "brackets = [{ minimum_wages = 4, inclusive = true, rate = 0 }]",
+            PackageError::Zero(uvt()),
+        ),
+        (
+            "brackets = [{ minimum_wages = 4, inclusive = true, rate = 1 }, { minimum_wages = 4, inclusive = false, rate = 2 }]",
+            PackageError::Unordered(uvt()),
+        ),
+    ] {
+        assert_eq!(refused("pesos = 52374", value), error);
     }
 
     let mut twice: Package = toml::from_str(&TEXT).expect("a package");

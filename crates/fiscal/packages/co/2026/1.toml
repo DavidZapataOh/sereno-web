@@ -97,3 +97,226 @@ article = "art. 1.6.1.13.2.7 num. 4"
 url = "https://normograma.dian.gov.co/dian/compilacion/docs/decreto_1625_2016.htm"
 published = "2023-12-22"
 consulted = "2026-12-27"
+
+[[parameters.minimum_wage]]
+value = { pesos = 1750905 }
+from = "2026-01-01"
+to = "2026-12-31"
+
+[parameters.minimum_wage.source]
+norm = "Decreto 1469 de 2025"
+article = "art. 1"
+url = "https://dapre.presidencia.gov.co/normativa/normativa/DECRETO%201469%20DEL%2029%20DE%20DICIEMBRE%20DE%202025.pdf"
+published = "2025-12-29"
+consulted = "2026-12-27"
+
+[[parameters.contribution_duty]]
+value = { minimum_wages = 1 }
+from = "2026-01-01"
+to = "2026-12-31"
+
+[parameters.contribution_duty.source]
+norm = "Ley 2277 de 2022"
+article = "art. 89 inc. 3"
+url = "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html"
+published = "2022-12-13"
+consulted = "2026-12-27"
+
+[[parameters.contribution_base]]
+value = { rate = 400000 }
+from = "2026-01-01"
+to = "2026-12-31"
+
+[parameters.contribution_base.source]
+norm = "Ley 2277 de 2022"
+article = "art. 89 inc. 3"
+url = "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html"
+published = "2022-12-13"
+consulted = "2026-12-27"
+
+[[parameters.contribution_base_minimum]]
+value = { minimum_wages = 1 }
+from = "2026-01-01"
+to = "2026-12-31"
+
+[parameters.contribution_base_minimum.source]
+norm = "Ley 797 de 2003"
+article = "art. 5 (art. 18 Ley 100 de 1993)"
+url = "http://www.secretariasenado.gov.co/senado/basedoc/ley_0100_1993.html"
+published = "2003-01-29"
+consulted = "2026-12-27"
+
+[[parameters.contribution_base_maximum]]
+value = { minimum_wages = 25 }
+from = "2026-01-01"
+to = "2026-12-31"
+
+[parameters.contribution_base_maximum.source]
+norm = "Ley 797 de 2003"
+article = "art. 5 (art. 18 Ley 100 de 1993)"
+url = "http://www.secretariasenado.gov.co/senado/basedoc/ley_0100_1993.html"
+published = "2003-01-29"
+consulted = "2026-12-27"
+
+[[parameters.contribution_rounding]]
+value = "rule"
+from = "2026-01-01"
+to = "2026-12-31"
+
+[parameters.contribution_rounding.source]
+norm = "Decreto 780 de 2016, modificado por el Decreto 1990 de 2016"
+article = "art. 3.2.1.5"
+url = "https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=77813"
+published = "2016-12-06"
+consulted = "2026-12-27"
+
+[[parameters.health]]
+value = { rate = 125000 }
+from = "2026-01-01"
+to = "2026-12-31"
+
+[parameters.health.source]
+norm = "Ley 1122 de 2007"
+article = "art. 10 (art. 204 Ley 100 de 1993)"
+url = "http://www.secretariasenado.gov.co/senado/basedoc/ley_0100_1993_pr004.html"
+published = "2007-01-09"
+consulted = "2026-12-27"
+
+[[parameters.pension]]
+value = { rate = 160000 }
+from = "2026-01-01"
+to = "2026-12-31"
+
+[parameters.pension.source]
+norm = "Decreto 4982 de 2007"
+article = "art. 1 (art. 2.2.3.1.6 DUR 1833 de 2016)"
+url = "https://normativa.colpensiones.gov.co/colpens/compilacion/docs/decreto_4982_2007.htm"
+published = "2007-12-27"
+consulted = "2026-12-27"
+
+[[parameters.solidarity_fund]]
+value = { brackets = [{ minimum_wages = 4, inclusive = true, rate = 5000 }] }
+from = "2026-01-01"
+to = "2026-12-31"
+
+[parameters.solidarity_fund.source]
+norm = "Decreto 3771 de 2007"
+article = "art. 6 num. 1 lit. a (art. 27 Ley 100 de 1993)"
+url = "https://normativa.colpensiones.gov.co/colpens/compilacion/docs/decreto_3771_2007.htm"
+published = "2007-10-01"
+consulted = "2026-12-27"
+
+[[parameters.subsistence_fund]]
+value = { brackets = [
+  { minimum_wages = 4, inclusive = true, rate = 5000 },
+  { minimum_wages = 16, inclusive = true, rate = 7000 },
+  { minimum_wages = 17, inclusive = false, rate = 9000 },
+  { minimum_wages = 18, inclusive = false, rate = 11000 },
+  { minimum_wages = 19, inclusive = false, rate = 13000 },
+  { minimum_wages = 20, inclusive = false, rate = 15000 },
+] }
+from = "2026-01-01"
+to = "2026-12-31"
+
+[parameters.subsistence_fund.source]
+norm = "Decreto 3771 de 2007"
+article = "art. 6 num. 2 lits. a y b (art. 27 Ley 100 de 1993)"
+url = "https://normativa.colpensiones.gov.co/colpens/compilacion/docs/decreto_3771_2007.htm"
+published = "2007-10-01"
+consulted = "2026-12-27"
+
+[[parameters.occupational_risk_1]]
+value = { rate = 5220 }
+from = "2026-01-01"
+to = "2026-12-31"
+
+[parameters.occupational_risk_1.source]
+norm = "Decreto 1072 de 2015"
+article = "art. 2.2.4.3.5"
+url = "https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=72173"
+published = "2015-05-26"
+consulted = "2026-12-27"
+
+[[parameters.occupational_risk_2]]
+value = { rate = 10440 }
+from = "2026-01-01"
+to = "2026-12-31"
+
+[parameters.occupational_risk_2.source]
+norm = "Decreto 1072 de 2015"
+article = "art. 2.2.4.3.5"
+url = "https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=72173"
+published = "2015-05-26"
+consulted = "2026-12-27"
+
+[[parameters.occupational_risk_3]]
+value = { rate = 24360 }
+from = "2026-01-01"
+to = "2026-12-31"
+
+[parameters.occupational_risk_3.source]
+norm = "Decreto 1072 de 2015"
+article = "art. 2.2.4.3.5"
+url = "https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=72173"
+published = "2015-05-26"
+consulted = "2026-12-27"
+
+[[parameters.occupational_risk_4]]
+value = { rate = 43500 }
+from = "2026-01-01"
+to = "2026-12-31"
+
+[parameters.occupational_risk_4.source]
+norm = "Decreto 1072 de 2015"
+article = "art. 2.2.4.3.5"
+url = "https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=72173"
+published = "2015-05-26"
+consulted = "2026-12-27"
+
+[[parameters.occupational_risk_5]]
+value = { rate = 69600 }
+from = "2026-01-01"
+to = "2026-12-31"
+
+[parameters.occupational_risk_5.source]
+norm = "Decreto 1072 de 2015"
+article = "art. 2.2.4.3.5"
+url = "https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=72173"
+published = "2015-05-26"
+consulted = "2026-12-27"
+
+[[parameters.occupational_risk_payer]]
+value = "rule"
+from = "2026-01-01"
+to = "2026-12-31"
+
+[parameters.occupational_risk_payer.source]
+norm = "Decreto 1072 de 2015, modificado por el Decreto 1273 de 2018"
+article = "art. 2.2.4.2.2.13"
+url = "https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=72173"
+published = "2018-07-23"
+consulted = "2026-12-27"
+
+[[parameters.contribution_part_of_month]]
+value = "rule"
+from = "2026-01-01"
+to = "2026-12-31"
+
+[parameters.contribution_part_of_month.source]
+norm = "Resolución 2388 de 2016, modificada por la Resolución 1529 de 2026"
+article = "Anexo Técnico 2, tipo de cotizante 59"
+url = "https://www.medellin.gov.co/normograma/docs/astrea/docs/resolucion_minsaludps_2388_2016.htm"
+published = "2026-07-27"
+consulted = "2026-12-27"
+
+[[parameters.pension_exempt]]
+value = "rule"
+from = "2026-01-01"
+to = "2026-12-31"
+
+[parameters.pension_exempt.source]
+norm = "Resolución 2388 de 2016, modificada por la Resolución 1529 de 2026"
+article = "Anexo Técnico 2, subtipos de cotizante 2 y 3"
+url = "https://www.medellin.gov.co/normograma/docs/astrea/docs/resolucion_minsaludps_2388_2016.htm"
+published = "2026-07-27"
+consulted = "2026-12-27"

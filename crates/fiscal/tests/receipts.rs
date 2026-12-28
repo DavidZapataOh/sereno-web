@@ -14,6 +14,10 @@ struct Case {
 /// Written apart, in Python, from the law and the package: over some limits,
 /// responsible for VAT and nothing else, and in the simple regime.
 const FILING: &str = include_str!("receipts/filing-1.json");
+/// The same way: one contract, less than the minimum wage, twelve days of a
+/// month, each side of the funds and of who pays the risk, and exempt from
+/// pension.
+const CONTRIBUTIONS: &str = include_str!("receipts/contributions-1.json");
 
 fn cases(text: &str) -> serde_json::Result<Vec<Case>> {
     serde_json::from_str(text)
@@ -29,14 +33,16 @@ fn a_receipt_is_the_one_anybody_would_compute() {
         .iter()
         .find(|package| package.id == "co-2026" && package.revision == 1);
     let then = then.expect("a revision is never removed");
-    let written: Vec<Value> = serde_json::from_str(FILING).expect("JSON");
-    assert_eq!(written.len(), 3);
-    for (case, written) in cases(FILING).expect("the cases").iter().zip(written) {
-        let Case { question, receipt } = case;
-        assert_eq!(then.receipt(question).as_ref(), Ok(receipt));
-        assert_eq!(receipt.replay(question), Ok(()));
-        let read = json!({ "question": question, "receipt": receipt });
-        assert_eq!(read, written);
+    for (text, count) in [(FILING, 3), (CONTRIBUTIONS, 7)] {
+        let written: Vec<Value> = serde_json::from_str(text).expect("JSON");
+        assert_eq!(written.len(), count);
+        for (case, written) in cases(text).expect("the cases").iter().zip(written) {
+            let Case { question, receipt } = case;
+            assert_eq!(then.receipt(question).as_ref(), Ok(receipt));
+            assert_eq!(receipt.replay(question), Ok(()));
+            let read = json!({ "question": question, "receipt": receipt });
+            assert_eq!(read, written);
+        }
     }
 }
 
@@ -57,7 +63,9 @@ fn a_receipt_that_was_touched_is_told_apart() {
     other.package_hash = "00".repeat(32);
     assert_eq!(other.replay(&question), Err(ReplayError::UnknownPackage));
 
-    let Question::Filing(mut facts) = question;
+    let Question::Filing(mut facts) = question else {
+        panic!("another question");
+    };
     facts.simple_regime = true;
     let asked = Question::Filing(facts);
     assert_eq!(receipt.replay(&asked), Err(ReplayError::OtherQuestion));
@@ -65,7 +73,9 @@ fn a_receipt_that_was_touched_is_told_apart() {
 
 #[test]
 fn what_cannot_be_answered_has_no_receipt() {
-    let Question::Filing(mut facts) = case().question;
+    let Question::Filing(mut facts) = case().question else {
+        panic!("another question");
+    };
     facts.equity = Money::new(100, Currency::USD);
     let co = package("co-2026").expect("the package");
     let refused = co.receipt(&Question::Filing(facts));
