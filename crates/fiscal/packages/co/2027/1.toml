@@ -339,6 +339,30 @@ url = "https://www.medellin.gov.co/normograma/docs/astrea/docs/resolucion_minsal
 published = "2026-07-27"
 consulted = "2026-12-27"
 
+[[parameters.pension_exempt_qualified]]
+value = "rule"
+from = "2027-01-01"
+to = "2027-03-31"
+
+[parameters.pension_exempt_qualified.source]
+norm = "Resolución 2388 de 2016, modificada por la Resolución 1529 de 2026"
+article = "Anexo Técnico 2, subtipo de cotizante 4"
+url = "https://www.medellin.gov.co/normograma/docs/astrea/docs/resolucion_minsaludps_2388_2016.htm"
+published = "2026-07-27"
+consulted = "2026-12-27"
+
+[[parameters.pension_exempt_qualified]]
+value = "unsettled"
+from = "2027-04-01"
+to = "2027-12-31"
+
+[parameters.pension_exempt_qualified.source]
+norm = "Ley 2381 de 2024 (Sentencia C-264 de 2026)"
+article = "art. 12 nums. 2 y 6"
+url = "http://www.secretariasenado.gov.co/senado/basedoc/ley_2381_2024.html"
+published = "2024-07-16"
+consulted = "2026-12-27"
+
 [[parameters.pension_exempt_age]]
 value = "rule"
 from = "2027-01-01"

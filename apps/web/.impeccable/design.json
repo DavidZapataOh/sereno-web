@@ -594,7 +594,7 @@
       },
       {
         "name": "The Ejemplo Rule",
-        "body": "Toda cifra mostrada sin datos del usuario sale de `lib/tax-rules.ts` (nunca escrita a mano) y lleva el chip \"Ejemplo\". No hay testimonios, ratings, logos de prensa ni contadores de usuarios: no existen, y no se fabrican.",
+        "body": "Toda cifra mostrada sin datos del usuario sale del motor fiscal (`apps/web/src/lib/sample.ts`) (nunca escrita a mano) y lleva el chip \"Ejemplo\". No hay testimonios, ratings, logos de prensa ni contadores de usuarios: no existen, y no se fabrican.",
         "section": "components"
       }
     ],

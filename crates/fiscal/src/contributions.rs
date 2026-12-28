@@ -63,8 +63,12 @@ pub struct Business {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Exemption {
-    /// They have a pension already.
+    /// They have a pension for old age, retirement or disability. One they get as a
+    /// survivor does not free them.
     Pensioner,
+    /// They meet what the law asks for the old-age pension, or for having their
+    /// contributions returned, and do not have it yet.
+    Qualified,
     /// They never contributed to one and are 50 or older if a woman and 55 if a
     /// man.
     Age,
@@ -227,6 +231,7 @@ impl Package {
                 self.rule(
                     match exemption {
                         Exemption::Pensioner => "pension_exempt_pensioner",
+                        Exemption::Qualified => "pension_exempt_qualified",
                         Exemption::Age => "pension_exempt_age",
                     },
                     on,

@@ -7,7 +7,10 @@ import { Conversation } from "@/components/Conversation";
 import { ThresholdMeter } from "@/components/ThresholdMeter";
 import { WaitlistForm } from "@/components/WaitlistForm";
 import { Footer } from "@/components/Footer";
-import { SAMPLE, formatCop } from "@/lib/tax-rules";
+import { formatCop } from "@/lib/format";
+import { paymentSplit } from "@/lib/payment-split";
+import { sampleBindings } from "@/lib/rive-bindings";
+import { SAMPLE } from "@/lib/sample";
 import s from "@/components/Sections.module.css";
 
 const PRICES = {
@@ -56,10 +59,12 @@ const FAQ = [
   },
 ];
 
+const BINDINGS = sampleBindings(SAMPLE);
+
 export default function Home() {
   return (
     <>
-      <Hero />
+      <Hero bindings={BINDINGS.hero} />
       <main id="contenido">
         {/* 2 · The pain and the split */}
         <section className={s.bandFirst} aria-labelledby="dolor">
@@ -73,7 +78,7 @@ export default function Home() {
             orden: la plata que sube y baja es difícil de cuadrar para
             cualquiera.
           </p>
-          <SplitRive />
+          <SplitRive bindings={BINDINGS.split} split={paymentSplit(SAMPLE)} />
         </section>
 
         {/* 3 · How you get paid */}
@@ -122,7 +127,7 @@ export default function Home() {
               </p>
               <p className={`${s.stepExample} num`}>
                 <span className={s.chipLight}>Ejemplo</span>
-                {formatCop(SAMPLE.contribution.total)} de planilla con{" "}
+                {formatCop(SAMPLE.total)} de planilla con{" "}
                 {formatCop(SAMPLE.income)} al mes
               </p>
             </li>
@@ -138,7 +143,7 @@ export default function Home() {
 
         {/* 5 · How Sereno answers (Rive) */}
         <section className={s.section} aria-labelledby="contesta">
-          <Conversation titleId="contesta" />
+          <Conversation bindings={BINDINGS.chat} titleId="contesta" />
         </section>
 
         {/* 6 · Meter */}
@@ -153,7 +158,7 @@ export default function Home() {
                 tu celular: no guardamos nada.
               </p>
             </div>
-            <ThresholdMeter />
+            <ThresholdMeter initial={SAMPLE} />
           </div>
         </section>
 

@@ -9,7 +9,7 @@ import poster2 from "../../assets/rive/chat-poster-2.webp";
 import start1x from "../../assets/rive/chat-start-1x.webp";
 import start2x from "../../assets/rive/chat-start-2x.webp";
 import start3x from "../../assets/rive/chat-start-3x.webp";
-import { chatBindings } from "@/lib/rive-bindings";
+import type { ChatBindings } from "@/lib/rive-bindings";
 import { afterLoadIdle } from "@/lib/after-load";
 import { isCapableDevice } from "@/lib/device-capability";
 import s from "./Conversation.module.css";
@@ -25,16 +25,20 @@ const QUESTIONS = [
 const POSTERS = [poster0, poster1, poster2];
 const CYCLE_MS = 7600;
 
-const { strings: v } = chatBindings;
-
 /** Accessible text for each answer (the canvas is not read aloud). */
-const ANSWERS = [
+const answers = ({ strings: v }: ChatBindings) => [
   `Con ${v.income} de honorarios, tu planilla de noviembre es ${v.contribution}: salud ${v.health}, pensión ${v.pension} y ARL ${v.arl}.`,
   `En noviembre entraron ${v.income}. Menos la planilla, ${v.contribution}, y lo de la DIAN, ${v.tax}, te ganaste de verdad ${v.earned}. De ahí, ${v.goalMonthly} van a tu moto.`,
   `Este mes apartaste ${v.goalMonthly} para la moto. Llevas ${v.goalSaved} de ${v.goalTotal} (${v.goalPercent}). A este ritmo, la tienes en ${v.goalDate}.`,
 ];
 
-export function Conversation({ titleId }: { titleId: string }) {
+export function Conversation({
+  bindings,
+  titleId,
+}: {
+  bindings: ChatBindings;
+  titleId: string;
+}) {
   const [active, setActive] = useState(0);
   const [chosen, setChosen] = useState(false);
   const [rich, setRich] = useState(false);
@@ -138,7 +142,7 @@ export function Conversation({ titleId }: { titleId: string }) {
         </div>
         <p className={s.note}>Ejemplo con datos ficticios y la norma 2026.</p>
         <p className="sr-only" aria-live="polite">
-          {ANSWERS[shown]}
+          {answers(bindings)[shown]}
         </p>
       </div>
 
@@ -167,6 +171,7 @@ export function Conversation({ titleId }: { titleId: string }) {
           ))}
         {rich && near && loaded && (
           <ChatScene
+            bindings={bindings}
             className={`${s.canvas} ${ready ? "" : s.pending}`}
             active={active < 0 ? -1 : active}
             visible={visible}

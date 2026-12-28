@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 import { afterLoadIdle } from "@/lib/after-load";
 import { RIVE_MAX_WAIT, isCapableDevice } from "@/lib/device-capability";
+import type { HeroBindings } from "@/lib/rive-bindings";
 import s from "./Hero.module.css";
 
 const FALLBACK_MS = 3500;
@@ -11,7 +12,7 @@ const FALLBACK_MS = 3500;
 const HeroScene = dynamic(() => import("./HeroScene"), { ssr: false });
 
 /** Mounts the Rive scene over the HTML cards and replaces them once it is ready. */
-export function HeroRive() {
+export function HeroRive({ bindings }: { bindings: HeroBindings }) {
   const [mount, setMount] = useState(false);
   const [ready, setReady] = useState(false);
 
@@ -45,7 +46,11 @@ export function HeroRive() {
   if (!mount) return null;
   return (
     <div className={`${s.riveLayer} ${ready ? s.riveOn : ""}`}>
-      <HeroScene className={s.riveCanvas} onReady={() => setReady(true)} />
+      <HeroScene
+        bindings={bindings}
+        className={s.riveCanvas}
+        onReady={() => setReady(true)}
+      />
     </div>
   );
 }

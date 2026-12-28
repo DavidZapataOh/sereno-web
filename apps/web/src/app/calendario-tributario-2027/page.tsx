@@ -10,7 +10,9 @@ import {
   formatLongDate,
   incomeTaxDeadlines,
 } from "@/lib/tax-calendar";
-import { UVT_2026, formatCop } from "@/lib/tax-rules";
+import { filingLimits } from "@/lib/estimate";
+import { formatCop, formatNumber } from "@/lib/format";
+import { answer } from "@/lib/server-engine";
 import s from "./tax-calendar.module.css";
 
 const YEAR = 2027;
@@ -20,12 +22,22 @@ const LAST = DEADLINES[DEADLINES.length - 1].date;
 const UPDATED = "16 de noviembre de 2026";
 
 /** Filing thresholds for 2027, measured with the UVT of tax year 2026. */
+const { uvt: UVT, limits: LIMITS } = filingLimits(answer);
 const THRESHOLDS = [
-  { what: "Ingresos brutos del 2026", uvt: 1_400 },
-  { what: "Patrimonio bruto al 31 de diciembre de 2026", uvt: 4_500 },
-  { what: "Compras y consumos con tarjeta de crédito en 2026", uvt: 1_400 },
-  { what: "Compras y consumos totales en 2026", uvt: 1_400 },
-  { what: "Consignaciones, depósitos o inversiones en 2026", uvt: 1_400 },
+  { what: "Ingresos brutos del 2026", ...LIMITS.filing_income },
+  {
+    what: "Patrimonio bruto al 31 de diciembre de 2026",
+    ...LIMITS.filing_equity,
+  },
+  {
+    what: "Compras y consumos con tarjeta de crédito en 2026",
+    ...LIMITS.filing_card_spending,
+  },
+  { what: "Compras y consumos totales en 2026", ...LIMITS.filing_purchases },
+  {
+    what: "Consignaciones, depósitos o inversiones en 2026",
+    ...LIMITS.filing_deposits,
+  },
 ];
 
 const MONTHS = [
@@ -148,16 +160,14 @@ export default function TaxCalendarPage() {
           </h2>
           <p className={s.lede}>
             Te toca si en 2026 superaste <strong>cualquiera</strong> de estos
-            topes. Se miden con la UVT de 2026 ({formatCop(UVT_2026)}).
+            topes. Se miden con la UVT de 2026 ({formatCop(UVT)}).
           </p>
           <ul className={s.thresholds}>
             {THRESHOLDS.map((t) => (
               <li key={t.what}>
                 <span>{t.what}</span>
-                <strong className="num">{formatCop(t.uvt * UVT_2026)}</strong>
-                <small className="num">
-                  {t.uvt.toLocaleString("es-CO")} UVT
-                </small>
+                <strong className="num">{formatCop(t.amount)}</strong>
+                <small className="num">{formatNumber(t.uvt)} UVT</small>
               </li>
             ))}
           </ul>

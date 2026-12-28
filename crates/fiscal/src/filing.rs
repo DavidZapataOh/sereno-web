@@ -2,7 +2,7 @@ use common::{Currency, Money};
 use serde::{Deserialize, Serialize};
 use time::{Date, Month};
 
-use crate::{FiscalError, Package, Source};
+use crate::{FiscalError, Package, Source, Value};
 
 /// The tax year of a natural person who is a tax resident of Colombia, in
 /// pesos.
@@ -37,6 +37,8 @@ pub struct Filing<'a> {
     pub simple_regime: Condition<'a>,
     /// Makes them file whatever they had.
     pub vat_responsible: Condition<'a>,
+    /// What the limits are counted in.
+    pub uvt: Uvt<'a>,
     /// Any one of them makes them file.
     pub limits: [Limit<'a>; 5],
 }
@@ -44,6 +46,13 @@ pub struct Filing<'a> {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Condition<'a> {
     pub met: bool,
+    pub source: &'a Source,
+}
+
+/// The unidad de valor tributario of the year.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Uvt<'a> {
+    pub amount: Money,
     pub source: &'a Source,
 }
 
@@ -104,11 +113,19 @@ impl Package {
             limit("filing_purchases", facts.purchases, false)?,
             limit("filing_deposits", facts.deposits, false)?,
         ];
+        let uvt = self.parameter("uvt", close)?;
+        let Value::Pesos(value) = uvt.value else {
+            return Err(self.wrong_unit("uvt"));
+        };
         let exceeded = limits.iter().any(|limit| limit.exceeded);
         Ok(Filing {
             must_file: !facts.simple_regime && (facts.vat_responsible || exceeded),
             simple_regime: condition("filing_simple_regime", facts.simple_regime)?,
             vat_responsible: condition("filing_vat_responsible", facts.vat_responsible)?,
+            uvt: Uvt {
+                amount: Money::new(i64::from(value) * 100, Currency::COP),
+                source: &uvt.source,
+            },
             limits,
         })
     }

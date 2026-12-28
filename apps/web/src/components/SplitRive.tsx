@@ -2,7 +2,8 @@
 
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
-import { splitBindings } from "@/lib/rive-bindings";
+import type { PaymentSplit } from "@/lib/payment-split";
+import type { SplitBindings } from "@/lib/rive-bindings";
 import { afterLoadIdle } from "@/lib/after-load";
 import { isCapableDevice } from "@/lib/device-capability";
 import poster1x from "../../assets/rive/split-poster-1x.webp";
@@ -12,13 +13,18 @@ import s from "./Sections.module.css";
 
 const SplitScene = dynamic(() => import("./SplitScene"), { ssr: false });
 
-const { strings } = splitBindings;
-
 /**
  * The payment split: Rive driven by scroll on capable devices, HTML elsewhere. Until the scene
  * has drawn, its first frame stands in as a poster.
  */
-export function SplitRive() {
+export function SplitRive({
+  bindings,
+  split,
+}: {
+  bindings: SplitBindings;
+  split: PaymentSplit;
+}) {
+  const { strings } = bindings;
   const [rich, setRich] = useState(false);
   const [mount, setMount] = useState(false);
   const [ready, setReady] = useState(false);
@@ -36,7 +42,7 @@ export function SplitRive() {
     if (rich) return afterLoadIdle(() => setMount(true));
   }, [rich]);
 
-  if (!rich) return <Split />;
+  if (!rich) return <Split split={split} />;
   return (
     <figure
       className={s.splitRive}
@@ -59,6 +65,7 @@ export function SplitRive() {
         )}
         {mount && (
           <SplitScene
+            bindings={bindings}
             className={`${s.splitCanvas} ${ready ? "" : s.splitPending}`}
             host={host}
             onReady={() => setReady(true)}

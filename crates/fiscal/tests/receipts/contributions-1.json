@@ -18,7 +18,7 @@
       "schema": "sereno.receipt/v1",
       "package": "co-2026",
       "revision": 1,
-      "package_hash": "354cab59f014cc1b7abb333992ddce6b604e53695f6e620a9febf97f6814ecd7",
+      "package_hash": "6d1990b56d97dad0900af54c058ffdf1a2b14a7cb5929c8fcb3383f24ece2698",
       "question_hash": "518a0e592f860cba6ea2b84929850ac918422255201b03a2042297581dde82b8",
       "answer": {
         "contributions@1": {
@@ -174,7 +174,7 @@
       "schema": "sereno.receipt/v1",
       "package": "co-2026",
       "revision": 1,
-      "package_hash": "354cab59f014cc1b7abb333992ddce6b604e53695f6e620a9febf97f6814ecd7",
+      "package_hash": "6d1990b56d97dad0900af54c058ffdf1a2b14a7cb5929c8fcb3383f24ece2698",
       "question_hash": "3956084cdd1f7e7559b1adb67db38e3b0af9bafe988ff013e9f2c9cea13d6850",
       "answer": {
         "contributions@1": {
@@ -305,7 +305,7 @@
       "schema": "sereno.receipt/v1",
       "package": "co-2026",
       "revision": 1,
-      "package_hash": "354cab59f014cc1b7abb333992ddce6b604e53695f6e620a9febf97f6814ecd7",
+      "package_hash": "6d1990b56d97dad0900af54c058ffdf1a2b14a7cb5929c8fcb3383f24ece2698",
       "question_hash": "b53a80a008af3837d45bf2cf065ffe3cfc5f7c8ec214492bdaa01c89409f0f01",
       "answer": {
         "contributions@1": {
@@ -461,7 +461,7 @@
       "schema": "sereno.receipt/v1",
       "package": "co-2026",
       "revision": 1,
-      "package_hash": "354cab59f014cc1b7abb333992ddce6b604e53695f6e620a9febf97f6814ecd7",
+      "package_hash": "6d1990b56d97dad0900af54c058ffdf1a2b14a7cb5929c8fcb3383f24ece2698",
       "question_hash": "1f16dec9029913c462a09c9db856506194ba9c638f4108b554ecfeb886c78c1c",
       "answer": {
         "contributions@1": {
@@ -643,7 +643,7 @@
       "schema": "sereno.receipt/v1",
       "package": "co-2026",
       "revision": 1,
-      "package_hash": "354cab59f014cc1b7abb333992ddce6b604e53695f6e620a9febf97f6814ecd7",
+      "package_hash": "6d1990b56d97dad0900af54c058ffdf1a2b14a7cb5929c8fcb3383f24ece2698",
       "question_hash": "9aecbb443681eed72e53c4733699f04542471513d572dbd28a903e86989d13ee",
       "answer": {
         "contributions@1": {
@@ -825,7 +825,7 @@
       "schema": "sereno.receipt/v1",
       "package": "co-2026",
       "revision": 1,
-      "package_hash": "354cab59f014cc1b7abb333992ddce6b604e53695f6e620a9febf97f6814ecd7",
+      "package_hash": "6d1990b56d97dad0900af54c058ffdf1a2b14a7cb5929c8fcb3383f24ece2698",
       "question_hash": "bc0b5d8888562781fac63311f509a0c58e168a8210b9134c3583912e683a7aac",
       "answer": {
         "contributions@1": {
@@ -1007,7 +1007,7 @@
       "schema": "sereno.receipt/v1",
       "package": "co-2026",
       "revision": 1,
-      "package_hash": "354cab59f014cc1b7abb333992ddce6b604e53695f6e620a9febf97f6814ecd7",
+      "package_hash": "6d1990b56d97dad0900af54c058ffdf1a2b14a7cb5929c8fcb3383f24ece2698",
       "question_hash": "2162e20dfd4a7e748dbddbecd3c333f046bc04efeb2371a6e36e5d955634ba5b",
       "answer": {
         "contributions@1": {
@@ -1156,7 +1156,7 @@
       "schema": "sereno.receipt/v1",
       "package": "co-2027",
       "revision": 1,
-      "package_hash": "b4f14a2cd9496228f26fda59072df4bd6e5d938e62519910020f3959eb40cb59",
+      "package_hash": "8829a90327f5b1b33051ef592ab9f13569dcc008d2645d11685b5953c565aee2",
       "question_hash": "15b06bbf330775dac8e5ab5a1b5106f211062dbd4b1c41239fd04c31c06e249c",
       "answer": {
         "contributions@1": {
@@ -1338,7 +1338,7 @@
       "schema": "sereno.receipt/v1",
       "package": "co-2027",
       "revision": 1,
-      "package_hash": "b4f14a2cd9496228f26fda59072df4bd6e5d938e62519910020f3959eb40cb59",
+      "package_hash": "8829a90327f5b1b33051ef592ab9f13569dcc008d2645d11685b5953c565aee2",
       "question_hash": "f2f91ad583a3f1a2811e45f3dff74dfe1345fd128d5612a677e1f00fd30920e4",
       "answer": {
         "contributions@1": {
@@ -1520,7 +1520,7 @@
       "schema": "sereno.receipt/v1",
       "package": "co-2027",
       "revision": 1,
-      "package_hash": "b4f14a2cd9496228f26fda59072df4bd6e5d938e62519910020f3959eb40cb59",
+      "package_hash": "8829a90327f5b1b33051ef592ab9f13569dcc008d2645d11685b5953c565aee2",
       "question_hash": "9e908c8b024e991a0a211309126ff522f1542be44a0c09e8ff2f6bf9a684f207",
       "answer": {
         "contributions@1": {
@@ -1702,7 +1702,7 @@
       "schema": "sereno.receipt/v1",
       "package": "co-2027",
       "revision": 1,
-      "package_hash": "b4f14a2cd9496228f26fda59072df4bd6e5d938e62519910020f3959eb40cb59",
+      "package_hash": "8829a90327f5b1b33051ef592ab9f13569dcc008d2645d11685b5953c565aee2",
       "question_hash": "41ff18879656dad89b39bd86d1e382623f9b233eba3bb2e06b6799ae8a93250f",
       "answer": {
         "contributions@1": {
@@ -1858,7 +1858,7 @@
       "schema": "sereno.receipt/v1",
       "package": "co-2027",
       "revision": 1,
-      "package_hash": "b4f14a2cd9496228f26fda59072df4bd6e5d938e62519910020f3959eb40cb59",
+      "package_hash": "8829a90327f5b1b33051ef592ab9f13569dcc008d2645d11685b5953c565aee2",
       "question_hash": "61bad20ed3f5bcd3fe7fb7bc1491cad6cb2e90a486c2a04d84ea8bad0749f855",
       "answer": {
         "contributions@1": {
@@ -2023,7 +2023,7 @@
       "schema": "sereno.receipt/v1",
       "package": "co-2026",
       "revision": 1,
-      "package_hash": "354cab59f014cc1b7abb333992ddce6b604e53695f6e620a9febf97f6814ecd7",
+      "package_hash": "6d1990b56d97dad0900af54c058ffdf1a2b14a7cb5929c8fcb3383f24ece2698",
       "question_hash": "b4ef0f2076a55fd22122c10baca39c96f9f0df1435e7bddff6a2f28e21f22adc",
       "answer": {
         "contributions@1": {
@@ -2204,7 +2204,7 @@
       "schema": "sereno.receipt/v1",
       "package": "co-2026",
       "revision": 1,
-      "package_hash": "354cab59f014cc1b7abb333992ddce6b604e53695f6e620a9febf97f6814ecd7",
+      "package_hash": "6d1990b56d97dad0900af54c058ffdf1a2b14a7cb5929c8fcb3383f24ece2698",
       "question_hash": "6e978a6cb69b2c3c475079f2f36398dc49485cc8e6584732a33a3177f34329cf",
       "answer": {
         "contributions@1": {
@@ -2432,7 +2432,7 @@
       "schema": "sereno.receipt/v1",
       "package": "co-2027",
       "revision": 1,
-      "package_hash": "b4f14a2cd9496228f26fda59072df4bd6e5d938e62519910020f3959eb40cb59",
+      "package_hash": "8829a90327f5b1b33051ef592ab9f13569dcc008d2645d11685b5953c565aee2",
       "question_hash": "5034304f1a2a3c90fe66619872357dc40a6315a3ff8badff96a2f94c5f1f5b55",
       "answer": {
         "contributions@1": {
@@ -2635,7 +2635,7 @@
       "schema": "sereno.receipt/v1",
       "package": "co-2026",
       "revision": 1,
-      "package_hash": "354cab59f014cc1b7abb333992ddce6b604e53695f6e620a9febf97f6814ecd7",
+      "package_hash": "6d1990b56d97dad0900af54c058ffdf1a2b14a7cb5929c8fcb3383f24ece2698",
       "question_hash": "408d7a89c902ad473876dc9122f9e0423cba741239526d9a7263e080f11a483e",
       "answer": {
         "contributions@1": {
@@ -2785,6 +2785,155 @@
           },
           "total": {
             "amount_minor": "157930000",
+            "currency": "COP"
+          }
+        }
+      }
+    }
+  },
+  {
+    "question": {
+      "contributions@1": {
+        "month": 7,
+        "fees": {
+          "amount_minor": "2000000000",
+          "currency": "COP"
+        },
+        "business": [],
+        "days": 30,
+        "risk": "I",
+        "pension_exempt": "qualified",
+        "pension_transition": false
+      }
+    },
+    "receipt": {
+      "schema": "sereno.receipt/v1",
+      "package": "co-2026",
+      "revision": 1,
+      "package_hash": "6d1990b56d97dad0900af54c058ffdf1a2b14a7cb5929c8fcb3383f24ece2698",
+      "question_hash": "30d0370653836a4fadc845dc56c953940c56bd5ded5cbba87c80adfdd00c64d8",
+      "answer": {
+        "contributions@1": {
+          "required": {
+            "met": true,
+            "source": {
+              "norm": "Ley 2277 de 2022",
+              "article": "art. 89 incs. 1 y 3",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
+              "published": "2022-12-13",
+              "consulted": "2026-12-27"
+            }
+          },
+          "part_of_month": {
+            "met": false,
+            "source": {
+              "norm": "Resolución 2388 de 2016, modificada por la Resolución 1529 de 2026",
+              "article": "Anexo Técnico 2, tipo de cotizante 59",
+              "url": "https://www.medellin.gov.co/normograma/docs/astrea/docs/resolucion_minsaludps_2388_2016.htm",
+              "published": "2026-07-27",
+              "consulted": "2026-12-27"
+            }
+          },
+          "pension_exempt": {
+            "norm": "Resolución 2388 de 2016, modificada por la Resolución 1529 de 2026",
+            "article": "Anexo Técnico 2, subtipo de cotizante 4",
+            "url": "https://www.medellin.gov.co/normograma/docs/astrea/docs/resolucion_minsaludps_2388_2016.htm",
+            "published": "2026-07-27",
+            "consulted": "2026-12-27"
+          },
+          "costs": [],
+          "base": {
+            "amount": {
+              "amount_minor": "800000000",
+              "currency": "COP"
+            },
+            "rate": 400000,
+            "source": {
+              "norm": "Ley 2277 de 2022",
+              "article": "art. 89 incs. 1 y 3",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
+              "published": "2022-12-13",
+              "consulted": "2026-12-27"
+            },
+            "minimum": {
+              "amount": {
+                "amount_minor": "175090500",
+                "currency": "COP"
+              },
+              "source": {
+                "norm": "Ley 797 de 2003",
+                "article": "art. 5 (art. 18 Ley 100 de 1993)",
+                "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_0100_1993.html",
+                "published": "2003-01-29",
+                "consulted": "2026-12-27"
+              }
+            },
+            "maximum": {
+              "amount": {
+                "amount_minor": "4377262500",
+                "currency": "COP"
+              },
+              "source": {
+                "norm": "Ley 797 de 2003",
+                "article": "art. 5 (art. 18 Ley 100 de 1993)",
+                "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_0100_1993.html",
+                "published": "2003-01-29",
+                "consulted": "2026-12-27"
+              }
+            }
+          },
+          "health": {
+            "rate": 125000,
+            "amount": {
+              "amount_minor": "100000000",
+              "currency": "COP"
+            },
+            "source": {
+              "norm": "Ley 1122 de 2007",
+              "article": "art. 10 (art. 204 Ley 100 de 1993)",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_0100_1993_pr004.html",
+              "published": "2007-01-09",
+              "consulted": "2026-12-27"
+            }
+          },
+          "pension": null,
+          "solidarity_fund": null,
+          "subsistence_fund": null,
+          "risk": {
+            "by_client": {
+              "met": false,
+              "source": {
+                "norm": "Decreto 1072 de 2015, modificado por el Decreto 1273 de 2018",
+                "article": "arts. 2.2.4.2.2.13 y 2.2.4.2.5.11 num. 5",
+                "url": "https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=72173",
+                "published": "2018-07-23",
+                "consulted": "2026-12-27"
+              }
+            },
+            "contribution": {
+              "rate": 5220,
+              "amount": {
+                "amount_minor": "4180000",
+                "currency": "COP"
+              },
+              "source": {
+                "norm": "Decreto 1072 de 2015",
+                "article": "art. 2.2.4.3.5",
+                "url": "https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=72173",
+                "published": "2015-05-26",
+                "consulted": "2026-12-27"
+              }
+            }
+          },
+          "rounding": {
+            "norm": "Decreto 780 de 2016, modificado por el Decreto 1990 de 2016",
+            "article": "art. 3.2.1.5",
+            "url": "https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=77813",
+            "published": "2016-12-06",
+            "consulted": "2026-12-27"
+          },
+          "total": {
+            "amount_minor": "104180000",
             "currency": "COP"
           }
         }

@@ -8,14 +8,16 @@ import {
   Alignment,
   RuntimeLoader,
 } from "@rive-app/react-canvas";
-import { applyBindings, heroBindings } from "@/lib/rive-bindings";
+import { applyBindings, type HeroBindings } from "@/lib/rive-bindings";
 
 RuntimeLoader.setWasmUrl("/rive/rive.wasm");
 
 export default function HeroScene({
+  bindings,
   className,
   onReady,
 }: {
+  bindings: HeroBindings;
   className: string;
   onReady: () => void;
 }) {
@@ -38,7 +40,7 @@ export default function HeroScene({
     const vmi = rive?.viewModelInstance;
     if (!rive || !vmi || started.current) return;
     started.current = true;
-    applyBindings(vmi, heroBindings);
+    applyBindings(vmi, bindings);
     let t = 0;
     const raf = requestAnimationFrame(() =>
       requestAnimationFrame(() => {
@@ -50,7 +52,7 @@ export default function HeroScene({
       cancelAnimationFrame(raf);
       clearTimeout(t);
     };
-  }, [rive]);
+  }, [rive, bindings]);
 
   return <RiveComponent className={className} aria-hidden="true" />;
 }
