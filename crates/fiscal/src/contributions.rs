@@ -418,7 +418,7 @@ const fn up(amount: i128, by: i128) -> i128 {
     (amount + by - 1) / by
 }
 
-fn cents(amount: Money, name: &'static str) -> Result<i64, FiscalError> {
+pub(crate) fn cents(amount: Money, name: &'static str) -> Result<i64, FiscalError> {
     if amount.currency() == Currency::COP && amount.amount_minor() >= 0 {
         Ok(amount.amount_minor())
     } else {

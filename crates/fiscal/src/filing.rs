@@ -2,7 +2,7 @@ use common::{Currency, Money};
 use serde::{Deserialize, Serialize};
 use time::{Date, Month};
 
-use crate::{FiscalError, Package, Source, Value};
+use crate::{FiscalError, Package, Source, Value, contributions::cents};
 
 /// The tax year of a natural person who is a tax resident of Colombia, in
 /// pesos.
@@ -28,6 +28,25 @@ pub struct FilingFacts {
     pub simple_regime: bool,
 }
 
+/// A year since the Ley 2646 de 2026, whose article 54 adds a limit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FilingFacts2 {
+    pub year: FilingFacts,
+    /// What is left to tax by the table of article 241, once taken off what the
+    /// law lets them: without dividends nor occasional gains, which have rates
+    /// of their own. Most people know it only once they work out the return.
+    pub taxable_income: Option<Known>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Known {
+    Exactly(Money),
+    /// Enough to know that they are not over a limit, never that they are.
+    AtMost(Money),
+}
+
 /// Whether they must file an income tax return, and why.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Filing<'a> {
@@ -41,6 +60,38 @@ pub struct Filing<'a> {
     pub uvt: Uvt<'a>,
     /// Any one of them makes them file.
     pub limits: [Limit<'a>; 5],
+}
+
+/// The same as [`Filing`], with the limit of the taxable income.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Filing2<'a> {
+    pub verdict: Verdict,
+    pub simple_regime: Condition<'a>,
+    pub vat_responsible: Condition<'a>,
+    pub uvt: Uvt<'a>,
+    pub limits: [Limit<'a>; 5],
+    pub taxable_income: TaxableIncome<'a>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Verdict {
+    MustFile,
+    NeedNotFile,
+    /// Nothing else makes them file, and what they said does not tell whether
+    /// this does.
+    DependsOnTaxableIncome,
+}
+
+/// More than the limit makes them file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TaxableIncome<'a> {
+    pub amount: Option<Known>,
+    pub uvt: u32,
+    pub limit: Money,
+    /// None when what they said does not tell.
+    pub exceeded: Option<bool>,
+    pub source: &'a Source,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -70,6 +121,10 @@ pub struct Limit<'a> {
     pub source: &'a Source,
 }
 
+const TAXABLE_INCOME: &str = "filing_taxable_income";
+/// The first year of the Ley 2646 de 2026, by article 338 of the Constitution.
+const REFORM: u16 = 2027;
+
 impl Package {
     /// Whether somebody must file for the tax year of the package, by articles
     /// 592 and 594-3 of the Estatuto Tributario and article 1.6.1.13.2.7 of the
@@ -81,17 +136,73 @@ impl Package {
     /// # Errors
     ///
     /// Returns an error when an amount is negative or not in pesos, or the
-    /// package does not have what the law sets for the year.
+    /// package does not have what the law sets for the year, or is of one that
+    /// only [`Self::filing_2`] answers.
     pub fn filing(&self, facts: &FilingFacts) -> Result<Filing<'_>, FiscalError> {
-        let close = Date::from_calendar_date(i32::from(self.tax_year), Month::December, 31)
-            .map_err(|_| FiscalError::Overflow)?;
+        if self.tax_year >= REFORM {
+            return Err(FiscalError::NotCovered("the limit of taxable income"));
+        }
+        self.known_limits(facts)
+    }
+
+    /// Whether somebody must file since the Ley 2646 de 2026. It answers
+    /// `filing@2`, and stays as it is once a receipt of it has been signed.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when an amount is negative or not in pesos, or the
+    /// package does not have what the law sets for the year.
+    pub fn filing_2(&self, facts: &FilingFacts2) -> Result<Filing2<'_>, FiscalError> {
+        let close = self.close()?;
+        let (uvt, source) = self.units(TAXABLE_INCOME, close)?;
+        let limit = self.uvt(uvt, close)?;
+        let over = |had| Ok(cents(had, TAXABLE_INCOME)? > limit.amount_minor());
+        let exceeded = match facts.taxable_income {
+            None => None,
+            Some(Known::Exactly(had)) => Some(over(had)?),
+            Some(Known::AtMost(most)) => (!over(most)?).then_some(false),
+        };
+        let Filing {
+            must_file,
+            simple_regime,
+            vat_responsible,
+            uvt: unit,
+            limits,
+        } = self.known_limits(&facts.year)?;
+        Ok(Filing2 {
+            verdict: match exceeded {
+                _ if simple_regime.met => Verdict::NeedNotFile,
+                _ if must_file => Verdict::MustFile,
+                Some(true) => Verdict::MustFile,
+                Some(false) => Verdict::NeedNotFile,
+                None => Verdict::DependsOnTaxableIncome,
+            },
+            simple_regime,
+            vat_responsible,
+            uvt: unit,
+            limits,
+            taxable_income: TaxableIncome {
+                amount: facts.taxable_income,
+                uvt,
+                limit,
+                exceeded,
+                source,
+            },
+        })
+    }
+
+    fn close(&self) -> Result<Date, FiscalError> {
+        Date::from_calendar_date(i32::from(self.tax_year), Month::December, 31)
+            .map_err(|_| FiscalError::Overflow)
+    }
+
+    fn known_limits(&self, facts: &FilingFacts) -> Result<Filing<'_>, FiscalError> {
+        let close = self.close()?;
         let limit = |name, amount: Money, inclusive| {
-            if amount.currency() != Currency::COP || amount.amount_minor() < 0 {
-                return Err(FiscalError::NotPesos(name));
-            }
+            let had = cents(amount, name)?;
             let (uvt, source) = self.units(name, close)?;
             let limit = self.uvt(uvt, close)?;
-            let (had, most) = (amount.amount_minor(), limit.amount_minor());
+            let most = limit.amount_minor();
             Ok(Limit {
                 name,
                 amount,

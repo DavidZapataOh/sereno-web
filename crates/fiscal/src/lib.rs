@@ -20,7 +20,10 @@ pub use contributions::{
     Base, Bound, Business, Contribution, ContributionFacts, Contributions, Costs, Exemption, Risk,
     RiskClass,
 };
-pub use filing::{Condition, Filing, FilingFacts, Limit, Uvt};
+pub use filing::{
+    Condition, Filing, Filing2, FilingFacts, FilingFacts2, Known, Limit, TaxableIncome, Uvt,
+    Verdict,
+};
 pub use package::{Activity, Bracket, Package, PackageError, Parameter, Source, Value};
 pub use receipt::{Answer, Question, Receipt, ReplayError, Schema};
 pub use signature::{PublicKey, SignatureError, SignedReceipt};

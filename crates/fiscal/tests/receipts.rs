@@ -82,6 +82,7 @@ fn every_revision_still_gives_the_receipts_it_gave() {
             let answer = &receipt.answer;
             let said = match question {
                 Question::Filing(_) => &answer["filing@1"]["must_file"],
+                Question::Filing2(_) => &answer["filing@2"]["verdict"],
                 Question::Contributions(_) => &answer["contributions@1"]["total"]["amount_minor"],
             };
             assert_eq!(*said, says, "{path}:{number}");
@@ -133,7 +134,7 @@ fn what_cannot_be_answered_has_no_receipt() {
 #[test]
 fn a_question_nobody_wrote_a_rule_for_is_refused() {
     for (from, to) in [
-        ("\"filing@1\"", "\"filing@2\""),
+        ("\"filing@1\"", "\"filing@3\""),
         ("\"simple_regime\": false\n", "\"simple\": false\n"),
         ("\"18000000000\"", "18000000000"),
         ("sereno.receipt/v1", "sereno.receipt/v2"),
