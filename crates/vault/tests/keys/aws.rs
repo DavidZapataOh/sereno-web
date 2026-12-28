@@ -116,6 +116,9 @@ async fn a_key_lives_and_dies_in_aws() {
     let read = vault(&server, &here).await.document_key().await;
     let cc = |key: DocumentKey| key.fingerprint(DocumentKind::Cc, "1020304050");
     let document = cc(read.expect("the server reads it"));
+    keys.create_receipt_key(1).await.expect("made");
+    let signer = vault(&server, &here).await.receipt_signer(1).await;
+    let public_key = signer.expect("the server reads it").public_key();
 
     // What was sealed before three renewals still opens.
     let mut sealed = Vec::new();
@@ -137,6 +140,8 @@ async fn a_key_lives_and_dies_in_aws() {
         recovered.await.expect("a vault"),
     ] {
         assert_eq!(cc(vault.document_key().await.expect("the key")), document);
+        let signer = vault.receipt_signer(1).await.expect("the key");
+        assert_eq!(signer.public_key(), public_key);
         for (version, sealed) in sealed.iter().enumerate() {
             assert_eq!(
                 vault.open::<usize>(&ana, sealed).await.expect("opened"),

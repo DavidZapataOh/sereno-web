@@ -26,6 +26,7 @@ axum = { version = "=0.8.9", default-features = false, features = ["http1", "tok
 base64 = "=0.23.1"
 ciborium = "=0.2.2"
 criterion = { version = "=0.8.2", default-features = false, features = ["async_tokio", "cargo_bench_support"] }
+ed25519-dalek = { version = "=3.0.0", default-features = false, features = ["fast"] }
 fastrand = "=2.5.0"
 futures = { version = "=0.3.34", default-features = false }
 hmac = { version = "=0.13.0", features = ["zeroize"] }

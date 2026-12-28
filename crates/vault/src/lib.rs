@@ -7,11 +7,13 @@
 mod document;
 mod files;
 mod keys;
+mod receipts;
 mod sealing;
 
 pub use document::{DocumentKey, DocumentKind};
 pub use files::{Files, MAX_FILE_BYTES};
 pub use keys::{KeyAdmin, KeyStoreConfig, Vault};
+pub use receipts::ReceiptSigner;
 pub use sealing::{Entity, Place};
 
 /// An error of the library or of AWS, as it came.
