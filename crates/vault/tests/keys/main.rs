@@ -26,7 +26,7 @@ use aws_sdk_s3::{
 };
 use aws_smithy_mocks::{MockResponse, RuleMode, mock, mock_client};
 use common::UserId;
-use vault::{Entity, Place, Vault, VaultError};
+use vault::{DocumentKey, DocumentKind, Entity, Place, Vault, VaultError};
 
 use crate::world::{KEPT_FOR, KEY_ARN, World, dynamodb, somebody};
 
@@ -184,6 +184,31 @@ async fn nobody_gets_a_key_while_the_list_cannot_be_read() {
     let made = world.admin_with(&listing(&[None], ana)).create(ana).await;
     assert!(matches!(made, Err(VaultError::Unavailable(_))), "{made:?}");
     assert_eq!(world.rows().await, 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_document_is_known_again_by_every_process() {
+    let world = World::start().await;
+    let admin = world.admin();
+    let missing = world.vault().await.document_key().await.map(drop);
+    assert!(matches!(missing, Err(VaultError::NoKey)), "{missing:?}");
+
+    admin.create_document_key().await.expect("made");
+    let cc = |key: DocumentKey| key.fingerprint(DocumentKind::Cc, "1.020.304.050");
+    let first = cc(world.vault().await.document_key().await.expect("the key"));
+    assert!(first.is_some());
+    admin.create_document_key().await.expect("the same one");
+    let mut elsewhere = world.config.clone();
+    elsewhere.kms_key_arn = KEY_ARN.replace("us-east-1", "us-east-2");
+    let elsewhere = Vault::new(&world.kms.client(), &world.dynamodb, &elsewhere).await;
+    for vault in [world.vault().await, elsewhere.expect("a vault")] {
+        assert_eq!(cc(vault.document_key().await.expect("the key")), first);
+    }
+    assert_eq!(world.rows().await, 3);
+
+    world.kms.down.store(true, Ordering::SeqCst);
+    let down = world.vault().await.document_key().await.map(drop);
+    assert!(matches!(down, Err(VaultError::Unavailable(_))), "{down:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

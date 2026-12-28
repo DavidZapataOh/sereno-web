@@ -4,10 +4,12 @@
 //! Built on the hierarchical keyring of the AWS Encryption SDK:
 //! <https://docs.aws.amazon.com/encryption-sdk/latest/developer-guide/use-hierarchical-keyring.html>.
 
+mod document;
 mod files;
 mod keys;
 mod sealing;
 
+pub use document::{DocumentKey, DocumentKind};
 pub use files::{Files, MAX_FILE_BYTES};
 pub use keys::{KeyAdmin, KeyStoreConfig, Vault};
 pub use sealing::{Entity, Place};

@@ -17,7 +17,7 @@ use serde::{Serialize, de::DeserializeOwned};
 use zeroize::Zeroizing;
 
 use crate::{
-    BoxError, VaultError,
+    BoxError, DocumentKey, VaultError,
     sealing::{Entity, Place, Sealer, USER},
 };
 
@@ -25,6 +25,10 @@ const KEY_ID: &str = "branch-key-id";
 const KIND: &str = "type";
 const KMS_KEY: &str = "kms-arn";
 const ACTIVE: &str = "branch:ACTIVE";
+
+/// The id of the one key that is nobody's: the library makes each with another
+/// for searches, and that one makes the fingerprints of documents.
+const EVERYBODY: &str = "everybody";
 
 #[derive(Debug, Clone)]
 pub struct KeyStoreConfig {
@@ -105,12 +109,12 @@ impl Store {
         })
     }
 
-    async fn has_key(&self, user: UserId) -> Result<bool, VaultError> {
+    async fn has_key(&self, id: &str) -> Result<bool, VaultError> {
         let found = self
             .dynamodb
             .get_item()
             .table_name(&*self.table)
-            .key(KEY_ID, AttributeValue::S(user.to_string()))
+            .key(KEY_ID, AttributeValue::S(id.to_owned()))
             .key(KIND, AttributeValue::S(ACTIVE.to_owned()))
             .send()
             .await
@@ -182,7 +186,7 @@ impl Vault {
     ) -> Result<Vec<u8>, VaultError> {
         match self.sealer.seal(*place, plaintext).await {
             Ok(sealed) => Ok(sealed),
-            Err(_) if !self.store.has_key(place.user).await? => Err(VaultError::NoKey),
+            Err(_) if !self.store.has_key(&place.user.to_string()).await? => Err(VaultError::NoKey),
             Err(failure) => Err(VaultError::Unavailable(failure.error)),
         }
     }
@@ -207,10 +211,37 @@ impl Vault {
     ) -> Result<Zeroizing<Vec<u8>>, VaultError> {
         match self.sealer.open(*place, sealed).await {
             Ok(plaintext) => Ok(Zeroizing::new(plaintext)),
-            Err(_) if !self.store.has_key(place.user).await? => Err(VaultError::NoKey),
+            Err(_) if !self.store.has_key(&place.user.to_string()).await? => Err(VaultError::NoKey),
             Err(failure) if failure.outage => Err(VaultError::Unavailable(failure.error)),
             Err(_) => Err(VaultError::Rejected),
         }
+    }
+
+    /// The key that tells whether a document is somebody's already. It is the
+    /// same for as long as Sereno exists: read it once, when a service starts.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`VaultError::NoKey`] until [`KeyAdmin::create_document_key`] has
+    /// made it, and another error when the keys cannot be reached.
+    pub async fn document_key(&self) -> Result<DocumentKey, VaultError> {
+        let read = self
+            .store
+            .keys
+            .get_beacon_key()
+            .branch_key_identifier(EVERYBODY);
+        let read = match read.send().await {
+            Ok(read) => read,
+            Err(_) if !self.store.has_key(EVERYBODY).await? => return Err(VaultError::NoKey),
+            Err(error) => return Err(VaultError::unavailable(error)),
+        };
+        let secret = read
+            .beacon_key_materials
+            .and_then(|materials| materials.beacon_key)
+            .and_then(|key| key.as_ref().try_into().map(Zeroizing::new).ok());
+        secret
+            .map(|secret| DocumentKey::new(&secret))
+            .ok_or(VaultError::Decode)
     }
 
     /// Makes the key behind the fingerprints of a new person, sealed for their
@@ -313,9 +344,28 @@ impl KeyAdmin {
             self.delete_all(user).await?;
             return Err(VaultError::Destroyed);
         }
-        let id = user.to_string();
+        self.make(&user.to_string()).await?;
+        // Destroyed meanwhile: from here on, whoever destroys it finds this key.
+        if self.is_listed(user).await? {
+            self.delete_all(user).await?;
+            return Err(VaultError::Destroyed);
+        }
+        Ok(())
+    }
+
+    /// Makes the key of [`Vault::document_key`], unless there is one. Once, when
+    /// the store is new.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the store cannot be reached.
+    pub async fn create_document_key(&self) -> Result<(), VaultError> {
+        self.make(EVERYBODY).await
+    }
+
+    async fn make(&self, id: &str) -> Result<(), VaultError> {
         // A chosen id must come with some context of its own.
-        let context = HashMap::from([(USER.to_owned(), id.clone())]);
+        let context = HashMap::from([(USER.to_owned(), id.to_owned())]);
         let create = self
             .store
             .keys
@@ -323,17 +373,9 @@ impl KeyAdmin {
             .branch_key_identifier(id)
             .encryption_context(context);
         match create.send().await {
-            Err(error) if !self.store.has_key(user).await? => {
-                return Err(VaultError::unavailable(error));
-            }
-            _ => {}
+            Err(error) if !self.store.has_key(id).await? => Err(VaultError::unavailable(error)),
+            _ => Ok(()),
         }
-        // Destroyed meanwhile: from here on, whoever destroys it finds this key.
-        if self.is_listed(user).await? {
-            self.delete_all(user).await?;
-            return Err(VaultError::Destroyed);
-        }
-        Ok(())
     }
 
     /// Seals under a new version from now on. What was sealed before still
@@ -350,7 +392,7 @@ impl KeyAdmin {
             .branch_key_identifier(user.to_string());
         match renew.send().await {
             Ok(_) => Ok(()),
-            Err(_) if !self.store.has_key(user).await? => Err(VaultError::NoKey),
+            Err(_) if !self.store.has_key(&user.to_string()).await? => Err(VaultError::NoKey),
             Err(error) => Err(VaultError::unavailable(error)),
         }
     }
