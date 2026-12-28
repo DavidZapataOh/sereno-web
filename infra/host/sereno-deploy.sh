@@ -50,7 +50,7 @@ if [ "$mode" = migrate ]; then
     --property=PrivateDevices=yes --property=NoNewPrivileges=yes --property=CapabilityBoundingSet= \
     --property=ProtectKernelTunables=yes --property=ProtectControlGroups=yes \
     --property="RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX" --property=SystemCallArchitectures=native \
-    --property=MemoryMax=512M --setenv=DATABASE_USER=migrator \
+    --property=MemoryMax=256M --setenv=DATABASE_USER=migrator \
     "$binary" migrate
 fi
 slot=

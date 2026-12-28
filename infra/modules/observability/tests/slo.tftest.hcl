@@ -382,7 +382,7 @@ run "dashboards_per_environment" {
       [for p in jsondecode(grafana_dashboard.this["operations"].config_json).panels : [p.targets[0].expr, p.fieldConfig.defaults.max, [for s in p.fieldConfig.defaults.thresholds.steps : s.value]] if p.title == "Host memory used"]
       == [["max(system_memory_utilization_ratio{deployment_environment_name=\"$env\",state=\"used\"})", 1, [null, 0.75, 0.84]]]
     )
-    error_message = "Host memory is read against the parent's budget: warning at 75 %, red at 84 % (about 3 GiB of its 3.58 GiB)."
+    error_message = "Host memory is a share of the whole host's: warning at 75 %, red at 84 %."
   }
 
   assert {

@@ -1,9 +1,11 @@
 ---
-status: accepted
+status: superseded
 date: 2026-11-17
 ---
 
 # Confidential compute: Nitro Enclaves on a Graviton m7g.large
+
+Superseded on 2026-12-27 by [ADR 0011](0011-launch-topology.md). The launch runs no enclave: it doubled the server's bill and more, and the product makes no public claim that depends on it. Data stays encrypted with a key per person (ADR 0006). The smoke test below was removed from the repository after commit `5734c6d`; its results stay here in case attested processing is bought later.
 
 ## Context and Problem Statement
 

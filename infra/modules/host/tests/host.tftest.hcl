@@ -157,9 +157,9 @@ run "encrypted_root_volume" {
     condition = (
       aws_instance.host.root_block_device[0].encrypted
       && aws_instance.host.root_block_device[0].volume_type == "gp3"
-      && aws_instance.host.root_block_device[0].volume_size == 40
+      && aws_instance.host.root_block_device[0].volume_size == 20
     )
-    error_message = "The root volume is a 40 GiB encrypted gp3."
+    error_message = "The root volume is a 20 GiB encrypted gp3."
   }
 }
 
