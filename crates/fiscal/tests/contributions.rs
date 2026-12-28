@@ -1,7 +1,10 @@
-//! What a contractor pays to health, pension and occupational risks.
+//! What somebody who works on their own pays to health, pension and occupational risks.
 
 use common::{Currency, Money};
-use fiscal::{ContributionFacts, Contributions, Exemption, FiscalError, RiskClass, package};
+use fiscal::{
+    Activity, Business, ContributionFacts, Contributions, Exemption, FiscalError, RiskClass,
+    package,
+};
 use proptest::prelude::*;
 
 const WAGE: i64 = 1_750_905;
@@ -10,6 +13,7 @@ const fn month(fees: i64) -> ContributionFacts {
     ContributionFacts {
         month: 11,
         fees: Money::new(fees * 100, Currency::COP),
+        business: Vec::new(),
         days: 30,
         risk: Some(RiskClass::I),
         pension_exempt: None,
@@ -196,7 +200,7 @@ fn before_the_reform_the_transition_changes_nothing() {
     let facts = month(100_000_000);
     let transition = ContributionFacts {
         pension_transition: true,
-        ..facts
+        ..facts.clone()
     };
     assert_eq!(answer(&transition), answer(&facts));
 }
@@ -280,22 +284,177 @@ fn whoever_hires_them_pays_the_risk_from_the_fourth_class() {
     }
 }
 
+const fn business(activity: Activity, income: i64, costs: Option<i64>) -> Business {
+    Business {
+        activity,
+        income: Money::new(income * 100, Currency::COP),
+        costs: match costs {
+            Some(costs) => Some(Money::new(costs * 100, Currency::COP)),
+            None => None,
+        },
+    }
+}
+
+#[test]
+fn a_business_contributes_for_what_is_left_after_its_costs() {
+    for (year, month, activity, income, rate, net) in [
+        // The two examples of the UGPP, with the table of the Decreto 1601.
+        (2026, 1, Activity::A, 9_000_000, 739_000, 2_349_000),
+        (2026, 1, Activity::Capital, 5_000_000, 275_000, 3_625_000),
+        (2026, 4, Activity::M, 20_000_000, 619_000, 7_620_000),
+        (2026, 5, Activity::M, 20_000_000, 620_400, 7_592_000),
+        (2026, 12, Activity::G, 20_000_000, 669_700, 6_606_000),
+        (2027, 1, Activity::Capital, 20_000_000, 280_800, 14_384_000),
+        (2027, 12, Activity::Rest, 20_000_000, 625_300, 7_494_000),
+        // It was one of the rest until it had its own.
+        (2026, 4, Activity::T, 20_000_000, 647_000, 7_060_000),
+        (2026, 5, Activity::T, 20_000_000, 560_100, 8_798_000),
+    ] {
+        let co = package(&format!("co-{year}")).expect("the package");
+        let facts = ContributionFacts {
+            month,
+            business: vec![business(activity, income, None)],
+            ..self::month(0)
+        };
+        let answer = co.contributions(&facts).expect("an answer");
+        let costs = &answer.costs[0];
+        assert_eq!(costs.presumed, Some(rate), "{activity:?} {month}");
+        assert_eq!(pesos(costs.net), net, "{activity:?} {month}");
+        assert_eq!(pesos(costs.amount), income - net);
+        let base = (net * 2 / 5).max(pesos(answer.base.minimum.amount));
+        assert_eq!(pesos(answer.base.amount), base);
+        let before = (year, month) < (2026, 5);
+        assert_eq!(costs.source.norm == "Decreto 1601 de 2022", before);
+    }
+}
+
+#[test]
+fn a_business_must_contribute_from_one_minimum_wage_after_its_costs() {
+    for (net, required) in [(WAGE - 1, false), (WAGE, true)] {
+        let facts = ContributionFacts {
+            business: vec![business(Activity::G, 10_000_000, Some(10_000_000 - net))],
+            ..month(0)
+        };
+        assert_eq!(answer(&facts).required.met, required, "{net}");
+    }
+}
+
+#[test]
+fn everything_they_earn_is_one_base() {
+    let facts = ContributionFacts {
+        business: vec![
+            business(Activity::M, 10_000_000, None),
+            business(Activity::J, 6_000_000, Some(1_000_000)),
+            business(Activity::G, 2_000_000, Some(9_000_000)),
+        ],
+        ..month(4_800_000)
+    };
+    let answer = answer(&facts);
+    let nets: Vec<_> = answer.costs.iter().map(|costs| pesos(costs.net)).collect();
+    // A loss takes nothing from the rest.
+    assert_eq!(nets, [3_796_000, 5_000_000, 0]);
+    assert_eq!(answer.costs[1].presumed, None);
+    assert_eq!(answer.costs[1].source.article, "art. 89 inc. 2 y par. 1");
+    assert_eq!(pesos(answer.base.amount), 5_438_400);
+    assert_eq!(pesos(answer.health.amount), 679_800);
+    let risk = answer.risk.expect("a risk");
+    assert_eq!(pesos(risk.contribution.amount), 28_400);
+}
+
+#[test]
+fn nobody_else_pays_the_risk_of_a_business() {
+    let facts = ContributionFacts {
+        business: vec![business(Activity::F, 10_000_000, Some(0))],
+        risk: Some(RiskClass::V),
+        ..month(0)
+    };
+    let answer = answer(&facts);
+    let risk = answer.risk.expect("a risk");
+    assert!(!risk.by_client.met);
+    assert_eq!(pesos(risk.contribution.amount), 278_400);
+    assert_eq!(pesos(answer.total), 1_418_400);
+}
+
+#[test]
+fn what_a_business_does_not_share_with_a_contract_is_refused() {
+    let both = |days, class| {
+        contributions(&ContributionFacts {
+            business: vec![business(Activity::M, 10_000_000, None)],
+            days,
+            risk: Some(class),
+            ..month(4_800_000)
+        })
+    };
+    assert!(both(30, RiskClass::III).is_ok());
+    for (days, class) in [(29, RiskClass::I), (30, RiskClass::IV)] {
+        assert!(matches!(both(days, class), Err(FiscalError::NotCovered(_))));
+    }
+}
+
+#[test]
+fn what_a_business_earns_and_spends_is_in_pesos() {
+    let wrong = Money::new(1, Currency::USD);
+    let one = business(Activity::M, 1_000_000, Some(1));
+    for (business, name) in [
+        (
+            Business {
+                income: wrong,
+                ..one
+            },
+            "income",
+        ),
+        (
+            Business {
+                income: Money::new(-1, Currency::COP),
+                ..one
+            },
+            "income",
+        ),
+        (
+            Business {
+                costs: Some(wrong),
+                ..one
+            },
+            "costs",
+        ),
+        (
+            Business {
+                costs: Some(Money::new(-1, Currency::COP)),
+                ..one
+            },
+            "costs",
+        ),
+    ] {
+        let facts = ContributionFacts {
+            business: vec![business],
+            ..month(4_800_000)
+        };
+        assert_eq!(contributions(&facts), Err(FiscalError::NotPesos(name)));
+    }
+}
+
 #[test]
 fn what_is_not_a_month_of_work_is_refused() {
     let one = month(4_800_000);
     for number in [0, 13] {
         let facts = ContributionFacts {
             month: number,
-            ..one
+            ..one.clone()
         };
         assert_eq!(contributions(&facts), Err(FiscalError::OutOfRange("month")));
     }
     for days in [0, 31] {
-        let facts = ContributionFacts { days, ..one };
+        let facts = ContributionFacts {
+            days,
+            ..one.clone()
+        };
         assert_eq!(contributions(&facts), Err(FiscalError::OutOfRange("days")));
     }
     for fees in [Money::new(-1, Currency::COP), Money::new(1, Currency::USD)] {
-        let facts = ContributionFacts { fees, ..one };
+        let facts = ContributionFacts {
+            fees,
+            ..one.clone()
+        };
         assert_eq!(contributions(&facts), Err(FiscalError::NotPesos("fees")));
     }
 }
