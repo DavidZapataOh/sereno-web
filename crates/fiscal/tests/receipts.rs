@@ -1,9 +1,14 @@
 //! A receipt says what the rules answered, and can be checked years later.
 
+use std::fs;
+
 use common::{Currency, Money};
 use fiscal::{FiscalError, Question, Receipt, ReplayError, package, packages};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+
+const RECEIPTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/receipts");
 
 #[derive(Deserialize)]
 struct Case {
@@ -18,6 +23,18 @@ const FILING: &str = include_str!("receipts/filing-1.json");
 /// month, each side of the funds and of who pays the risk, exempt from
 /// pension, and before and after the reform of 2027.
 const CONTRIBUTIONS: &str = include_str!("receipts/contributions-1.json");
+
+/// One line for each question put to a revision, in `receipts/<id>-<revision>.jsonl`.
+/// Computed apart as well: each edge of the law, every activity, class of risk
+/// and month, and others at random.
+#[derive(Deserialize)]
+struct Line {
+    question: Question,
+    /// The total in cents, or whether they must file: to see what changed.
+    says: Value,
+    /// SHA-256 of the receipt in canonical JSON, in hexadecimal.
+    receipt_hash: String,
+}
 
 fn cases(text: &str) -> serde_json::Result<Vec<Case>> {
     serde_json::from_str(text)
@@ -42,6 +59,35 @@ fn a_receipt_is_the_one_anybody_would_compute() {
             assert_eq!(receipt.replay(question), Ok(()));
             let read = json!({ "question": question, "receipt": receipt });
             assert_eq!(read, written);
+        }
+    }
+}
+
+#[test]
+fn every_revision_still_gives_the_receipts_it_gave() {
+    for package in packages() {
+        let (id, revision) = (&package.id, package.revision);
+        let path = format!("{RECEIPTS}/{id}-{revision}.jsonl");
+        let text = fs::read_to_string(&path).expect(&path);
+        assert!(text.lines().count() >= 50, "{path} is too short");
+        for (line, number) in text.lines().zip(1..) {
+            let Line {
+                question,
+                says,
+                receipt_hash,
+            } = serde_json::from_str(line).expect("a line");
+            let receipt = package.receipt(&question).expect("a receipt");
+            let answer = &receipt.answer;
+            let said = match question {
+                Question::Filing(_) => &answer["filing@1"]["must_file"],
+                Question::Contributions(_) => &answer["contributions@1"]["total"]["amount_minor"],
+            };
+            assert_eq!(*said, says, "{path}:{number}");
+            let written = serde_json_canonicalizer::to_vec(&receipt).expect("JSON");
+            let digest: [u8; 32] = Sha256::digest(written).into();
+            let hash = digest.map(|byte| format!("{byte:02x}")).concat();
+            assert_eq!(hash, receipt_hash, "{path}:{number} {answer:#}");
+            assert_eq!(receipt.replay(&question), Ok(()));
         }
     }
 }
