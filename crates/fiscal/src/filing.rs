@@ -66,6 +66,9 @@ impl Package {
     /// 592 and 594-3 of the Estatuto Tributario and article 1.6.1.13.2.7 of the
     /// DUR 1625 de 2016.
     ///
+    /// It answers `filing@1`: once a receipt of it has been signed, a correction
+    /// is another function.
+    ///
     /// # Errors
     ///
     /// Returns an error when an amount is negative or not in pesos, or the

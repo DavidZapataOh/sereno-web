@@ -1,5 +1,6 @@
 //! A receipt says what the rules answered, and can be checked years later.
 
+use common::{Currency, Money};
 use fiscal::{FiscalError, Question, Receipt, ReplayError, package, packages};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -10,32 +11,33 @@ struct Case {
     receipt: Receipt,
 }
 
-/// Written apart, in Python, from the law and the package.
+/// Written apart, in Python, from the law and the package: over some limits,
+/// responsible for VAT and nothing else, and in the simple regime.
 const FILING: &str = include_str!("receipts/filing-1.json");
 
+fn cases(text: &str) -> serde_json::Result<Vec<Case>> {
+    serde_json::from_str(text)
+}
+
 fn case() -> Case {
-    serde_json::from_str(FILING).expect("a case")
+    cases(FILING).expect("the cases").remove(0)
 }
 
 #[test]
 fn a_receipt_is_the_one_anybody_would_compute() {
-    let Case { question, receipt } = case();
     let then = packages()
         .iter()
         .find(|package| package.id == "co-2026" && package.revision == 1);
     let then = then.expect("a revision is never removed");
-    assert_eq!(then.receipt(&question), Ok(receipt.clone()));
-    assert_eq!(receipt.replay(&question), Ok(()));
-
-    let written: Value = serde_json::from_str(FILING).expect("JSON");
-    assert_eq!(
-        serde_json::to_value(&question).ok().as_ref(),
-        written.get("question")
-    );
-    assert_eq!(
-        serde_json::to_value(&receipt).ok().as_ref(),
-        written.get("receipt")
-    );
+    let written: Vec<Value> = serde_json::from_str(FILING).expect("JSON");
+    assert_eq!(written.len(), 3);
+    for (case, written) in cases(FILING).expect("the cases").iter().zip(written) {
+        let Case { question, receipt } = case;
+        assert_eq!(then.receipt(question).as_ref(), Ok(receipt));
+        assert_eq!(receipt.replay(question), Ok(()));
+        let read = json!({ "question": question, "receipt": receipt });
+        assert_eq!(read, written);
+    }
 }
 
 #[test]
@@ -63,28 +65,23 @@ fn a_receipt_that_was_touched_is_told_apart() {
 
 #[test]
 fn what_cannot_be_answered_has_no_receipt() {
-    let dollars = FILING.replacen("COP", "USD", 1);
-    let Case { question, receipt } = serde_json::from_str(&dollars).expect("a case");
-    let refused = FiscalError::NotPesos("filing_equity");
+    let Question::Filing(mut facts) = case().question;
+    facts.equity = Money::new(100, Currency::USD);
     let co = package("co-2026").expect("the package");
-    assert_eq!(co.receipt(&question), Err(refused));
-    let refused = FiscalError::NotPesos("filing_equity");
-    assert_eq!(receipt.replay(&question), Err(ReplayError::Fiscal(refused)));
+    let refused = co.receipt(&Question::Filing(facts));
+    assert_eq!(refused, Err(FiscalError::NotPesos("filing_equity")));
 }
 
 #[test]
 fn a_question_nobody_wrote_a_rule_for_is_refused() {
     for (from, to) in [
-        (
-            "\"question\": {\n    \"filing@1\"",
-            "\"question\": {\n    \"filing@2\"",
-        ),
+        ("\"filing@1\"", "\"filing@2\""),
         ("\"simple_regime\": false\n", "\"simple\": false\n"),
         ("\"18000000000\"", "18000000000"),
         ("sereno.receipt/v1", "sereno.receipt/v2"),
     ] {
         assert!(FILING.contains(from), "{from}");
         let changed = FILING.replacen(from, to, 1);
-        assert!(serde_json::from_str::<Case>(&changed).is_err(), "{to}");
+        assert!(cases(&changed).is_err(), "{to}");
     }
 }

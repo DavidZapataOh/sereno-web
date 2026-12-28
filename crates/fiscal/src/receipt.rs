@@ -29,7 +29,8 @@ pub struct Receipt {
     pub revision: u16,
     /// SHA-256 of the package, in hexadecimal, as [`Package::hash`] gives it.
     pub package_hash: String,
-    /// SHA-256 of the question in canonical JSON, in hexadecimal.
+    /// SHA-256 of the question in canonical JSON, in hexadecimal. As private as
+    /// the question: whoever guesses the amounts can tell from it.
     pub question_hash: String,
     pub answer: Value,
 }
@@ -46,7 +47,7 @@ pub enum ReplayError {
     UnknownPackage,
     #[error("the receipt is for another question")]
     OtherQuestion,
-    #[error("the receipt does not say what the rules answer")]
+    #[error("the receipt does not say what the package and its rules answer")]
     OtherAnswer,
     #[error(transparent)]
     Fiscal(#[from] FiscalError),
@@ -83,21 +84,25 @@ impl Package {
 }
 
 impl Receipt {
-    /// Asks again, with the package of then.
+    /// Asks again, with the package of then. It tells that the answer follows
+    /// from that revision, not that a later one has not corrected it.
     ///
     /// # Errors
     ///
     /// Returns what does not match.
     pub fn replay(&self, question: &Question) -> Result<(), ReplayError> {
-        let package = packages()
+        self.replay_with(packages(), question)
+    }
+
+    fn replay_with(&self, packages: &[Package], question: &Question) -> Result<(), ReplayError> {
+        let package = packages
             .iter()
             .find(|package| hexadecimal(package.hash()) == self.package_hash)
             .ok_or(ReplayError::UnknownPackage)?;
-        let again = package.receipt(question)?;
-        if again.question_hash != self.question_hash {
+        if hexadecimal(sha256(question)) != self.question_hash {
             return Err(ReplayError::OtherQuestion);
         }
-        if again != *self {
+        if package.receipt(question)? != *self {
             return Err(ReplayError::OtherAnswer);
         }
         Ok(())
@@ -106,4 +111,41 @@ impl Receipt {
 
 fn hexadecimal(hash: [u8; 32]) -> String {
     hash.map(|byte| format!("{byte:02x}")).concat()
+}
+
+#[cfg(test)]
+mod tests {
+    use common::{Currency, Money};
+
+    use super::*;
+    use crate::Value as Figure;
+
+    #[test]
+    fn a_change_of_law_leaves_the_receipts_of_before_as_they_were() {
+        let nothing = Money::new(0, Currency::COP);
+        let question = Question::Filing(FilingFacts {
+            equity: nothing,
+            income: Money::new(7_400_000_000, Currency::COP),
+            card_spending: nothing,
+            purchases: nothing,
+            deposits: nothing,
+            vat_responsible: false,
+            simple_regime: false,
+        });
+        let before = packages()[0].clone();
+        let mut after = before.clone();
+        after.revision += 1;
+        let uvt = after.parameters.get_mut("uvt").expect("the UVT");
+        uvt[0].value = Figure::Pesos(60_000);
+
+        let old = before.receipt(&question).expect("a receipt");
+        let new = after.receipt(&question).expect("a receipt");
+        assert_ne!(old.answer, new.answer);
+        let both = [before, after.clone()];
+        for receipt in [&old, &new] {
+            assert_eq!(receipt.replay_with(&both, &question), Ok(()));
+        }
+        let gone = old.replay_with(&[after], &question);
+        assert_eq!(gone, Err(ReplayError::UnknownPackage));
+    }
 }

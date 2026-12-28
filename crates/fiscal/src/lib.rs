@@ -57,10 +57,12 @@ pub fn packages() -> &'static [Package] {
 ///
 /// Returns [`FiscalError::UnknownPackage`] when there is none with that id.
 pub fn package(id: &str) -> Result<&'static Package, FiscalError> {
-    PACKAGES
-        .iter()
-        .rfind(|package| package.id == id)
-        .ok_or_else(|| FiscalError::UnknownPackage(id.to_owned()))
+    newest(&PACKAGES, id).ok_or_else(|| FiscalError::UnknownPackage(id.to_owned()))
+}
+
+fn newest<'a>(packages: &'a [Package], id: &str) -> Option<&'a Package> {
+    let revisions = packages.iter().filter(|package| package.id == id);
+    revisions.max_by_key(|package| package.revision)
 }
 
 impl Package {
@@ -123,4 +125,21 @@ impl Package {
 fn sha256(value: &impl Serialize) -> [u8; 32] {
     let canonical = serde_json_canonicalizer::to_vec(value).expect("it is plain JSON");
     Sha256::digest(canonical).into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_newest_revision_is_the_highest_number() {
+        let revision = |revision| Package {
+            revision,
+            ..PACKAGES[0].clone()
+        };
+        let packages = [revision(2), revision(10), revision(1)];
+        let found = newest(&packages, &PACKAGES[0].id).map(|package| package.revision);
+        assert_eq!(found, Some(10));
+        assert_eq!(newest(&packages, "co-1999"), None);
+    }
 }
