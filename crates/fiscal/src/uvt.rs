@@ -1,7 +1,7 @@
 use common::{Currency, Money};
 use time::Date;
 
-use crate::{FiscalError, Package, Value};
+use crate::{FiscalError, Package, Source, Value};
 
 impl Package {
     /// A figure the law gives in UVT, in pesos of that day, rounded as article
@@ -15,7 +15,9 @@ impl Package {
     /// Returns an error when the UVT of that day is not known or the amount is
     /// too large.
     pub fn uvt(&self, units: u32, on: Date) -> Result<Money, FiscalError> {
-        let Value::Pesos(uvt) = self.parameter("uvt", on)?.value;
+        let Value::Pesos(uvt) = self.parameter("uvt", on)?.value else {
+            return Err(self.wrong_unit("uvt"));
+        };
         let exact = i64::from(units)
             .checked_mul(i64::from(uvt))
             .ok_or(FiscalError::Overflow)?;
@@ -28,5 +30,14 @@ impl Package {
             .checked_mul(step * 100)
             .map(|cents| Money::new(cents, Currency::COP))
             .ok_or(FiscalError::Overflow)
+    }
+
+    /// A figure the law gives in UVT, and where.
+    pub(crate) fn units(&self, name: &str, on: Date) -> Result<(u32, &Source), FiscalError> {
+        let parameter = self.parameter(name, on)?;
+        let Value::Uvt(units) = parameter.value else {
+            return Err(self.wrong_unit(name));
+        };
+        Ok((units, &parameter.source))
     }
 }

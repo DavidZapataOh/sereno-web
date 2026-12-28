@@ -1,12 +1,19 @@
 //! The packages in the binary, and what makes one be refused.
 
+use std::sync::LazyLock;
+
 use common::{Currency, Money};
 use fiscal::{FiscalError, Package, PackageError, package, packages};
 use proptest::prelude::*;
 use time::{Date, macros::date};
 
 const DAY: Date = date!(2026 - 06 - 30);
-const TEXT: &str = include_str!("../packages/co/2026.toml");
+/// The package with the UVT alone.
+static TEXT: LazyLock<&str> = LazyLock::new(|| {
+    let whole = include_str!("../packages/co/2026.toml");
+    let second = whole.match_indices("[[").nth(1).expect("another").0;
+    &whole[..second]
+});
 
 fn pesos(amount: i64) -> Money {
     Money::new(amount * 100, Currency::COP)
@@ -99,7 +106,7 @@ fn the_hash_is_the_published_one() {
         hashes,
         [(
             "co-2026",
-            "adf54714d481069d4feb2473fc05f0d610e47b84fc2e18a2d3a47dcdaad32901".to_owned()
+            "1934c2e05760ecf5969d8eb916d8ae2d8b650cd2ac9c1f5630a76de2f9169547".to_owned()
         )]
     );
 }
@@ -120,6 +127,7 @@ fn a_malformed_package_is_refused() {
             "\"\"",
             PackageError::NoSource(uvt()),
         ),
+        ("pesos = 52374", "uvt = 0", PackageError::Zero(uvt())),
         ("https://", "", PackageError::NoSource(uvt())),
         (
             "\"2026-12-31\"",
@@ -153,7 +161,7 @@ fn a_malformed_package_is_refused() {
         assert_eq!(refused(from, to), error);
     }
 
-    let mut twice: Package = toml::from_str(TEXT).expect("a package");
+    let mut twice: Package = toml::from_str(&TEXT).expect("a package");
     let values = twice.parameters.get_mut("uvt").expect("the UVT");
     values.push(values[0].clone());
     values[0].to = date!(2026 - 03 - 31);

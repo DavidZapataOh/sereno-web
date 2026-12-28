@@ -12,3 +12,87 @@ article = "art. 1"
 url = "https://normograma.dian.gov.co/dian/compilacion/docs/resolucion_dian_0238_2025.htm"
 published = "2025-12-17"
 consulted = "2026-12-27"
+
+[[parameters.filing_equity]]
+value = { uvt = 4500 }
+from = "2026-01-01"
+to = "2026-12-31"
+
+[parameters.filing_equity.source]
+norm = "Ley 1111 de 2006"
+article = "art. 51 (art. 592 num. 1 ET)"
+url = "http://www.secretariasenado.gov.co/senado/basedoc/estatuto_tributario_pr024.html"
+published = "2006-12-27"
+consulted = "2026-12-27"
+
+[[parameters.filing_income]]
+value = { uvt = 1400 }
+from = "2026-01-01"
+to = "2026-12-31"
+
+[parameters.filing_income.source]
+norm = "Ley 1111 de 2006"
+article = "art. 51 (art. 592 num. 1 ET)"
+url = "http://www.secretariasenado.gov.co/senado/basedoc/estatuto_tributario_pr024.html"
+published = "2006-12-27"
+consulted = "2026-12-27"
+
+[[parameters.filing_card_spending]]
+value = { uvt = 1400 }
+from = "2026-01-01"
+to = "2026-12-31"
+
+[parameters.filing_card_spending.source]
+norm = "Ley 1819 de 2016"
+article = "art. 19 (art. 594-3 lit. a ET)"
+url = "http://www.secretariasenado.gov.co/senado/basedoc/estatuto_tributario_pr024.html"
+published = "2016-12-29"
+consulted = "2026-12-27"
+
+[[parameters.filing_purchases]]
+value = { uvt = 1400 }
+from = "2026-01-01"
+to = "2026-12-31"
+
+[parameters.filing_purchases.source]
+norm = "Ley 1819 de 2016"
+article = "art. 19 (art. 594-3 lit. b ET)"
+url = "http://www.secretariasenado.gov.co/senado/basedoc/estatuto_tributario_pr024.html"
+published = "2016-12-29"
+consulted = "2026-12-27"
+
+[[parameters.filing_deposits]]
+value = { uvt = 1400 }
+from = "2026-01-01"
+to = "2026-12-31"
+
+[parameters.filing_deposits.source]
+norm = "Ley 1819 de 2016"
+article = "art. 19 (art. 594-3 lit. c ET)"
+url = "http://www.secretariasenado.gov.co/senado/basedoc/estatuto_tributario_pr024.html"
+published = "2016-12-29"
+consulted = "2026-12-27"
+
+[[parameters.filing_vat_responsible]]
+value = "rule"
+from = "2026-01-01"
+to = "2026-12-31"
+
+[parameters.filing_vat_responsible.source]
+norm = "Decreto 1625 de 2016, sustituido por el Decreto 2229 de 2023"
+article = "art. 1.6.1.13.2.7 num. 2 (art. 592 num. 1 ET)"
+url = "https://normograma.dian.gov.co/dian/compilacion/docs/decreto_1625_2016.htm"
+published = "2023-12-22"
+consulted = "2026-12-27"
+
+[[parameters.filing_simple_regime]]
+value = "rule"
+from = "2026-01-01"
+to = "2026-12-31"
+
+[parameters.filing_simple_regime.source]
+norm = "Decreto 1625 de 2016, sustituido por el Decreto 2229 de 2023"
+article = "art. 1.6.1.13.2.7 num. 4"
+url = "https://normograma.dian.gov.co/dian/compilacion/docs/decreto_1625_2016.htm"
+published = "2023-12-22"
+consulted = "2026-12-27"
