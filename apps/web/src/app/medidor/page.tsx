@@ -4,14 +4,14 @@ import sky from "../../../assets/plates/sky-v2-2560.webp";
 import { Nav } from "@/components/Nav";
 import { ThresholdMeter } from "@/components/ThresholdMeter";
 import { Footer } from "@/components/Footer";
-import { SAMPLE } from "@/lib/sample";
+import { METER_SAMPLES, SAMPLE } from "@/lib/sample";
 import { formatRate } from "@/lib/format";
 import s from "./meter.module.css";
 
 export const metadata: Metadata = {
   title: "¿Cuánto te toca de planilla y de DIAN? · Sereno",
   description:
-    "Calcula gratis tu planilla y qué tan cerca estás del tope para declarar, con la norma 2026. Sin registro.",
+    "Calcula gratis tu planilla y qué tan cerca estás del tope para declarar, con la norma vigente. Sin registro.",
 };
 
 export default function MeterPage() {
@@ -38,7 +38,7 @@ export default function MeterPage() {
         </ul>
       </header>
       <main className={s.main}>
-        <ThresholdMeter full initial={SAMPLE} />
+        <ThresholdMeter full samples={METER_SAMPLES} />
         <p className={s.disclaimer}>
           Es una estimación para contratistas con base del{" "}
           {formatRate(SAMPLE.base.rate)} y ARL riesgo I. Tu planilla final la

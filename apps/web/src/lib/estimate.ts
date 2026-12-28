@@ -6,9 +6,17 @@ export type Engine = typeof answer;
 /** Why somebody does not contribute to pension, as the engine names it. */
 export type PensionExemption = "pensioner" | "qualified" | "age";
 
-/** The rules the page answers with: those of a month of 2026. */
-const PACKAGE = "co-2026";
-const MONTH = 11;
+/** The months the page answers for: the sample's, and the first of the rules of 2027. */
+const MONTHS = { 2026: 11, 2027: 1 } as const;
+export type Year = keyof typeof MONTHS;
+
+/** The limits for filing need the UVT of the year, and the one of 2027 is not set yet. */
+const FILING_YEAR: Year = 2026;
+
+/** The year whose rules hold today in Colombia. */
+export function yearOf(now: Date): Year {
+  return now < new Date("2027-01-01T00:00:00-05:00") ? 2026 : 2027;
+}
 
 type Money = { amount_minor: string; currency: "COP" };
 type Contribution = { rate: number; amount: Money };
@@ -38,15 +46,15 @@ const toMoney = (amount: number): Money => ({
 });
 const toNumber = (money: Money) => Number(money.amount_minor) / 100;
 
-function ask<T>(engine: Engine, rule: string, facts: object): T {
-  const receipt = engine(PACKAGE, JSON.stringify({ [rule]: facts }));
+function ask<T>(engine: Engine, year: Year, rule: string, facts: object): T {
+  const receipt = engine(`co-${year}`, JSON.stringify({ [rule]: facts }));
   return JSON.parse(receipt).answer[rule];
 }
 
 /** What the law lets somebody have in the year without filing, by the engine's names. */
 export function filingLimits(engine: Engine, annualIncome = 0) {
   const none = toMoney(0);
-  const { uvt, limits } = ask<Filing>(engine, "filing@1", {
+  const { uvt, limits } = ask<Filing>(engine, FILING_YEAR, "filing@1", {
     equity: none,
     income: toMoney(annualIncome),
     card_spending: none,
@@ -74,11 +82,12 @@ export type Estimate = ReturnType<typeof estimate>;
  */
 export function estimate(
   engine: Engine,
+  year: Year,
   income: number,
   pensionExempt: PensionExemption | null = null,
 ) {
-  const c = ask<Contributions>(engine, "contributions@1", {
-    month: MONTH,
+  const c = ask<Contributions>(engine, year, "contributions@1", {
+    month: MONTHS[year],
     fees: toMoney(income),
     business: [],
     days: 30,
@@ -95,6 +104,7 @@ export function estimate(
   const { uvt, limits } = filingLimits(engine, annualIncome);
   const limit = limits.filing_income;
   return {
+    year,
     income,
     required: c.required.met,
     base: {
@@ -110,6 +120,7 @@ export function estimate(
     total: toNumber(c.total),
     uvt,
     filing: {
+      year: FILING_YEAR,
       annualIncome,
       uvt: limit.uvt,
       limit: limit.amount,

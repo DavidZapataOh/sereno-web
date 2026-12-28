@@ -14,7 +14,7 @@ export const metadata: Metadata = {
   metadataBase: new URL("https://sereno.finance"),
   title: "Sereno · Tu plata, en calma",
   description:
-    "Mide gratis tu planilla y qué tan cerca estás del tope para declarar, con la norma 2026. Sin registro, sin cédula ni extractos.",
+    "Mide gratis tu planilla y qué tan cerca estás del tope para declarar, con la norma vigente. Sin registro, sin cédula ni extractos.",
   icons: {
     icon: [
       { url: "/favicon.ico", sizes: "48x48" },

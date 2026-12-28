@@ -10,7 +10,7 @@ import { Footer } from "@/components/Footer";
 import { formatCop } from "@/lib/format";
 import { paymentSplit } from "@/lib/payment-split";
 import { sampleBindings } from "@/lib/rive-bindings";
-import { SAMPLE } from "@/lib/sample";
+import { METER_SAMPLES, SAMPLE } from "@/lib/sample";
 import s from "@/components/Sections.module.css";
 
 const PRICES = {
@@ -43,7 +43,7 @@ const FAQ = [
   },
   {
     q: "¿El cálculo es exacto?",
-    a: "Es una estimación con la norma 2026, y te mostramos de dónde sale cada cifra. Tu planilla final la liquida tu operador de PILA con tus datos.",
+    a: "Es una estimación con la norma vigente, y te mostramos de dónde sale cada cifra. Tu planilla final la liquida tu operador de PILA con tus datos.",
   },
   {
     q: "¿Reemplaza a mi contador?",
@@ -158,7 +158,7 @@ export default function Home() {
                 tu celular: no guardamos nada.
               </p>
             </div>
-            <ThresholdMeter initial={SAMPLE} />
+            <ThresholdMeter samples={METER_SAMPLES} />
           </div>
         </section>
 

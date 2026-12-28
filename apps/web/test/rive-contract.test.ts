@@ -5,7 +5,9 @@ import { estimate } from "../src/lib/estimate";
 import { sampleBindings } from "../src/lib/rive-bindings";
 import { answer } from "./engine";
 
-const bindings = Object.entries(sampleBindings(estimate(answer, 4_800_000)));
+const bindings = Object.entries(
+  sampleBindings(estimate(answer, 2026, 4_800_000)),
+);
 
 test.each(bindings)("rive view-model contract %s", (scene, b) => {
   const rml = readFileSync(
