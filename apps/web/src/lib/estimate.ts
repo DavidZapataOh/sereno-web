@@ -6,9 +6,15 @@ export type Engine = typeof answer;
 /** Why somebody does not contribute to pension, as the engine names it. */
 export type PensionExemption = "pensioner" | "qualified" | "age";
 
-/** The months the page answers for: the sample's, and the first of the rules of 2027. */
-const MONTHS = { 2026: 11, 2027: 1 } as const;
-export type Year = keyof typeof MONTHS;
+/**
+ * The month the page answers for, and until when its rules hold. In April 2027 the pension reform
+ * changes the funds and who is exempt.
+ */
+export const RULES = {
+  2026: { month: 11, name: "2026" },
+  2027: { month: 1, name: "de enero a marzo de 2027" },
+} as const;
+export type Year = keyof typeof RULES;
 
 /** The limits for filing need the UVT of the year, and the one of 2027 is not set yet. */
 const FILING_YEAR: Year = 2026;
@@ -87,7 +93,7 @@ export function estimate(
   pensionExempt: PensionExemption | null = null,
 ) {
   const c = ask<Contributions>(engine, year, "contributions@1", {
-    month: MONTHS[year],
+    month: RULES[year].month,
     fees: toMoney(income),
     business: [],
     days: 30,

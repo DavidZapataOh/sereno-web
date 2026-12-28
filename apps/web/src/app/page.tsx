@@ -128,7 +128,7 @@ export default function Home() {
               <p className={`${s.stepExample} num`}>
                 <span className={s.chipLight}>Ejemplo</span>
                 {formatCop(SAMPLE.total)} de planilla con{" "}
-                {formatCop(SAMPLE.income)} al mes
+                {formatCop(SAMPLE.income)} al mes en {SAMPLE.year}
               </p>
             </li>
             <li className={s.step}>
