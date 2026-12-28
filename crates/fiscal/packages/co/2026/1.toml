@@ -328,7 +328,7 @@ to = "2026-12-31"
 
 [parameters.occupational_risk_payer.source]
 norm = "Decreto 1072 de 2015, modificado por el Decreto 1273 de 2018"
-article = "art. 2.2.4.2.2.13"
+article = "arts. 2.2.4.2.2.13 y 2.2.4.2.5.11 num. 5"
 url = "https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=72173"
 published = "2018-07-23"
 consulted = "2026-12-27"

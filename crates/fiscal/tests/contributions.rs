@@ -362,6 +362,36 @@ fn everything_they_earn_is_one_base() {
 }
 
 #[test]
+fn nobody_else_pays_the_risk_of_a_business() {
+    let facts = ContributionFacts {
+        business: vec![business(Activity::F, 10_000_000, Some(0))],
+        risk: Some(RiskClass::V),
+        ..month(0)
+    };
+    let answer = answer(&facts);
+    let risk = answer.risk.expect("a risk");
+    assert!(!risk.by_client.met);
+    assert_eq!(pesos(risk.contribution.amount), 278_400);
+    assert_eq!(pesos(answer.total), 1_418_400);
+}
+
+#[test]
+fn what_a_business_does_not_share_with_a_contract_is_refused() {
+    let both = |days, class| {
+        contributions(&ContributionFacts {
+            business: vec![business(Activity::M, 10_000_000, None)],
+            days,
+            risk: Some(class),
+            ..month(4_800_000)
+        })
+    };
+    assert!(both(30, RiskClass::III).is_ok());
+    for (days, class) in [(29, RiskClass::I), (30, RiskClass::IV)] {
+        assert!(matches!(both(days, class), Err(FiscalError::NotCovered(_))));
+    }
+}
+
+#[test]
 fn what_a_business_earns_and_spends_is_in_pesos() {
     let wrong = Money::new(1, Currency::USD);
     let one = business(Activity::M, 1_000_000, Some(1));

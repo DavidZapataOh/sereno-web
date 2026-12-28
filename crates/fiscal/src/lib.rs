@@ -50,6 +50,9 @@ pub enum FiscalError {
     NotPesos(&'static str),
     #[error("there is no such number of {0}")]
     OutOfRange(&'static str),
+    /// What the law settles and no rule here computes yet.
+    #[error("{0} is not covered")]
+    NotCovered(&'static str),
     #[error("the amount is too large")]
     Overflow,
 }

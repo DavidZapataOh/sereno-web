@@ -8,7 +8,7 @@ use crate::{Activity, Condition, FiscalError, Package, Source, Value};
 
 /// A month of somebody who works on their own, by contracts for their personal
 /// services, in a business or both. They contribute once, for all they earn net
-/// (Resolución 2388 de 2016, contributors 3 and 59).
+/// (Resolución 2388 de 2016, contributors 3 and 57).
 ///
 /// From April 2027 most clients withhold it, each on its own contract (Ley 2646
 /// de 2026, art. 161). How they coordinate is left to a decree, so what they
@@ -24,11 +24,16 @@ pub struct ContributionFacts {
     /// What else they earned on their own, apart for each activity.
     pub business: Vec<Business>,
     /// 30, whatever the length of the month. Fewer only when they start or stop
-    /// working in it under contracts of more than a month: the days of those.
+    /// working in it under contracts of more than a month: the days of those. Not
+    /// with a business, whose minimum is that of the whole month.
     pub days: u8,
     /// The highest of their contracts of more than a month, or of any length in
     /// classes IV and V. Without one there is none to pay. More than one contract
-    /// does not fit when any is in IV or V: each client pays for its own.
+    /// does not fit when any is in IV or V: each client pays for its own. Neither
+    /// does a business besides one of them.
+    ///
+    /// With only a business, the class of what they do in it: it is voluntary, but
+    /// for the activities the law has as of high risk.
     pub risk: Option<RiskClass>,
     /// Why they do not contribute to pension, if they do not.
     pub pension_exempt: Option<Exemption>,
@@ -44,7 +49,9 @@ pub struct ContributionFacts {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Business {
-    /// Until April 2026 the one for capital did not cover dividends.
+    /// Until April 2026 the one for capital did not cover dividends. All of that
+    /// month is with the table of before, though it was repealed on the 9th: the
+    /// law does not split it.
     pub activity: Activity,
     /// In the month, without VAT.
     pub income: Money,
@@ -104,7 +111,8 @@ pub struct Costs<'a> {
     /// Of the income, in millionths, when the law presumes them.
     pub presumed: Option<u32>,
     pub amount: Money,
-    /// What is left. A loss is nothing, and takes nothing from the rest.
+    /// What is left. The law does not say whether the loss of an activity is taken
+    /// from the others. Here it is not, so nobody pays less than they may owe.
     pub net: Money,
     pub source: &'a Source,
 }
@@ -180,6 +188,16 @@ impl Package {
         if !(1..=30).contains(&facts.days) {
             return Err(FiscalError::OutOfRange("days"));
         }
+        let business = !facts.business.is_empty();
+        let high_risk = facts.risk > Some(RiskClass::III);
+        if business && facts.days < 30 {
+            return Err(FiscalError::NotCovered("a business in part of a month"));
+        }
+        if business && high_risk && facts.fees.amount_minor() > 0 {
+            return Err(FiscalError::NotCovered(
+                "a business besides a contract of high risk",
+            ));
+        }
         let costs = facts
             .business
             .iter()
@@ -221,7 +239,7 @@ impl Package {
         };
         let risk = |class: RiskClass| {
             Ok(Risk {
-                by_client: condition("occupational_risk_payer", class > RiskClass::III)?,
+                by_client: condition("occupational_risk_payer", high_risk && !business)?,
                 contribution: share(self.rate(class.parameter(), on)?)?,
             })
         };
