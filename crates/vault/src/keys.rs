@@ -12,6 +12,7 @@ use aws_sdk_dynamodb::{
     operation::get_item::GetItemInput,
     types::AttributeValue,
 };
+use aws_sdk_s3::operation::head_object::HeadObjectError;
 use common::UserId;
 use serde::{Serialize, de::DeserializeOwned};
 use zeroize::Zeroizing;
@@ -81,16 +82,12 @@ impl Store {
         dynamodb: &aws_sdk_dynamodb::Client,
         config: &KeyStoreConfig,
     ) -> Result<Self, BoxError> {
-        let patience = TimeoutConfig::builder()
-            .operation_attempt_timeout(Duration::from_secs(3))
-            .operation_timeout(Duration::from_secs(8))
-            .build();
-        let kms = kms.config().to_builder().timeout_config(patience.clone());
+        let kms = kms.config().to_builder().timeout_config(patience());
         let kms = aws_sdk_kms::Client::from_conf(kms.build());
         let dynamodb = dynamodb
             .config()
             .to_builder()
-            .timeout_config(patience)
+            .timeout_config(patience())
             .interceptor(NewestRow)
             .build();
         let dynamodb = aws_sdk_dynamodb::Client::from_conf(dynamodb);
@@ -257,11 +254,32 @@ const fn fingerprint_key(user: UserId) -> Place {
     }
 }
 
+fn patience() -> TimeoutConfig {
+    TimeoutConfig::builder()
+        .operation_attempt_timeout(Duration::from_secs(3))
+        .operation_timeout(Duration::from_secs(8))
+        .build()
+}
+
+fn listed(user: UserId) -> String {
+    format!("destroyed-keys/{user}")
+}
+
 /// Makes, renews and destroys keys. On the KMS key it needs
 /// `GenerateDataKeyWithoutPlaintext`, `ReEncryptFrom` and `ReEncryptTo`; on the
-/// table, `GetItem`, `PutItem`, `ConditionCheckItem`, `Query` and `DeleteItem`.
+/// table, `GetItem`, `PutItem`, `ConditionCheckItem`, `Query` and `DeleteItem`;
+/// on the bucket, `ListBucket`, and `GetObject` and `PutObject` under
+/// `destroyed-keys/`.
+///
+/// That prefix lists whose keys were destroyed. The bucket is never restored
+/// from a copy, so it still tells which keys to destroy again when the store
+/// is.
 #[derive(Clone)]
-pub struct KeyAdmin(Store);
+pub struct KeyAdmin {
+    store: Store,
+    s3: aws_sdk_s3::Client,
+    bucket: String,
+}
 
 impl KeyAdmin {
     /// # Errors
@@ -271,32 +289,50 @@ impl KeyAdmin {
     pub fn new(
         kms: &aws_sdk_kms::Client,
         dynamodb: &aws_sdk_dynamodb::Client,
+        s3: &aws_sdk_s3::Client,
+        bucket: String,
         config: &KeyStoreConfig,
     ) -> Result<Self, BoxError> {
-        Ok(Self(Store::new(kms, dynamodb, config)?))
+        let s3 = s3.config().to_builder().timeout_config(patience());
+        Ok(Self {
+            store: Store::new(kms, dynamodb, config)?,
+            s3: aws_sdk_s3::Client::from_conf(s3.build()),
+            bucket,
+        })
     }
 
-    /// Makes the person's key, unless they already have one. Never for somebody
-    /// whose key was destroyed: a process that still had the old one would seal
-    /// with it, and nobody could open that later.
+    /// Makes the person's key, unless they already have one.
     ///
     /// # Errors
     ///
-    /// Returns an error when the store cannot be reached.
+    /// Returns [`VaultError::Destroyed`] for somebody whose key was destroyed: a
+    /// process that still had the old one would seal with it, and nobody could
+    /// open that later. Any other error when AWS cannot be reached.
     pub async fn create(&self, user: UserId) -> Result<(), VaultError> {
+        if self.is_listed(user).await? {
+            return Err(VaultError::Destroyed);
+        }
         let id = user.to_string();
         // A chosen id must come with some context of its own.
         let context = HashMap::from([(USER.to_owned(), id.clone())]);
         let create = self
-            .0
+            .store
             .keys
             .create_key()
             .branch_key_identifier(id)
             .encryption_context(context);
         match create.send().await {
-            Err(error) if !self.0.has_key(user).await? => Err(VaultError::unavailable(error)),
-            _ => Ok(()),
+            Err(error) if !self.store.has_key(user).await? => {
+                return Err(VaultError::unavailable(error));
+            }
+            _ => {}
         }
+        // Destroyed meanwhile: from here on, whoever destroys it finds this key.
+        if self.is_listed(user).await? {
+            self.delete_all(user).await?;
+            return Err(VaultError::Destroyed);
+        }
+        Ok(())
     }
 
     /// Seals under a new version from now on. What was sealed before still
@@ -307,18 +343,18 @@ impl KeyAdmin {
     /// Returns an error when they have no key or the store cannot be reached.
     pub async fn renew(&self, user: UserId) -> Result<(), VaultError> {
         let renew = self
-            .0
+            .store
             .keys
             .version_key()
             .branch_key_identifier(user.to_string());
         match renew.send().await {
             Ok(_) => Ok(()),
-            Err(_) if !self.0.has_key(user).await? => Err(VaultError::NoKey),
+            Err(_) if !self.store.has_key(user).await? => Err(VaultError::NoKey),
             Err(error) => Err(VaultError::unavailable(error)),
         }
     }
 
-    /// Destroys every version of the person's key and returns how many rows of
+    /// Lists the person as destroyed, then destroys every version of their key and returns how many rows of
     /// the store it took. A process that had it in memory stops using it
     /// after [`KeyStoreConfig::kept_for`]; the store's own backups keep it until they expire.
     ///
@@ -327,16 +363,48 @@ impl KeyAdmin {
     /// Returns an error when the store cannot be reached. Calling it again
     /// destroys what was left.
     pub async fn destroy(&self, user: UserId) -> Result<usize, VaultError> {
+        self.s3
+            .put_object()
+            .bucket(&self.bucket)
+            .key(listed(user))
+            .send()
+            .await
+            .map_err(VaultError::unavailable)?;
+        self.delete_all(user).await
+    }
+
+    async fn is_listed(&self, user: UserId) -> Result<bool, VaultError> {
+        let found = self
+            .s3
+            .head_object()
+            .bucket(&self.bucket)
+            .key(listed(user))
+            .send()
+            .await;
+        match found {
+            Ok(_) => Ok(true),
+            Err(error)
+                if error
+                    .as_service_error()
+                    .is_some_and(HeadObjectError::is_not_found) =>
+            {
+                Ok(false)
+            }
+            Err(error) => Err(VaultError::unavailable(error)),
+        }
+    }
+
+    async fn delete_all(&self, user: UserId) -> Result<usize, VaultError> {
         let id = AttributeValue::S(user.to_string());
         let mut destroyed = 0;
         // Until nothing is left: a renewal may add a version meanwhile, but not
         // once the active key is gone, and it comes before its versions.
         loop {
             let left = self
-                .0
+                .store
                 .dynamodb
                 .query()
-                .table_name(&*self.0.table)
+                .table_name(&*self.store.table)
                 .key_condition_expression("#id = :id")
                 .expression_attribute_names("#id", KEY_ID)
                 .expression_attribute_values(":id", id.clone())
@@ -359,10 +427,10 @@ impl KeyAdmin {
 
     async fn delete(&self, id: &AttributeValue, kind: &str) -> Result<bool, VaultError> {
         let deleted = self
-            .0
+            .store
             .dynamodb
             .delete_item()
-            .table_name(&*self.0.table)
+            .table_name(&*self.store.table)
             .key(KEY_ID, id.clone())
             .key(KIND, AttributeValue::S(kind.to_owned()))
             .return_values(aws_sdk_dynamodb::types::ReturnValue::AllOld)

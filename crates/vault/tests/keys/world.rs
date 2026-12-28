@@ -25,6 +25,16 @@ use aws_sdk_kms::{
     primitives::Blob,
     types::error::{InvalidCiphertextException, KmsInternalException},
 };
+use aws_sdk_s3::{
+    operation::{
+        delete_object::DeleteObjectOutput,
+        get_object::{GetObjectError, GetObjectOutput},
+        head_object::{HeadObjectError, HeadObjectOutput},
+        put_object::{PutObjectError, PutObjectOutput},
+    },
+    primitives::ByteStream,
+    types::error::{NoSuchKey, NotFound},
+};
 use aws_smithy_mocks::{MockResponse, RuleMode, mock, mock_client};
 use common::UserId;
 use testcontainers::{
@@ -121,6 +131,64 @@ impl Kms {
     }
 }
 
+pub type Objects = Arc<Mutex<BTreeMap<String, Vec<u8>>>>;
+
+/// S3 with one bucket, as far as this crate uses it.
+pub fn bucket(objects: &Objects) -> aws_sdk_s3::Client {
+    let kept = Arc::clone(objects);
+    let put = mock!(aws_sdk_s3::Client::put_object)
+        .match_requests(|request| request.bucket() == Some("documents"))
+        .then_compute_response(move |request| {
+            let (Some(key), Some(body)) = (request.key(), request.body().bytes()) else {
+                return MockResponse::Error(PutObjectError::unhandled("no key or body"));
+            };
+            kept.lock()
+                .expect("objects")
+                .insert(key.to_owned(), body.to_vec());
+            MockResponse::Output(PutObjectOutput::builder().build())
+        });
+    let kept = Arc::clone(objects);
+    let get = mock!(aws_sdk_s3::Client::get_object)
+        .match_requests(|request| request.bucket() == Some("documents"))
+        .then_compute_response(move |request| {
+            match kept
+                .lock()
+                .expect("objects")
+                .get(request.key().unwrap_or_default())
+            {
+                Some(body) => MockResponse::Output(
+                    GetObjectOutput::builder()
+                        .content_length(i64::try_from(body.len()).expect("a length"))
+                        .body(ByteStream::from(body.clone()))
+                        .build(),
+                ),
+                None => {
+                    MockResponse::Error(GetObjectError::NoSuchKey(NoSuchKey::builder().build()))
+                }
+            }
+        });
+    let kept = Arc::clone(objects);
+    let delete = mock!(aws_sdk_s3::Client::delete_object)
+        .match_requests(|request| request.bucket() == Some("documents"))
+        .then_compute_output(move |request| {
+            kept.lock()
+                .expect("objects")
+                .remove(request.key().unwrap_or_default());
+            DeleteObjectOutput::builder().build()
+        });
+    let kept = Arc::clone(objects);
+    let head = mock!(aws_sdk_s3::Client::head_object)
+        .match_requests(|request| request.bucket() == Some("documents"))
+        .then_compute_response(move |request| {
+            let key = request.key().unwrap_or_default();
+            if kept.lock().expect("objects").contains_key(key) {
+                return MockResponse::Output(HeadObjectOutput::builder().build());
+            }
+            MockResponse::Error(HeadObjectError::NotFound(NotFound::builder().build()))
+        });
+    mock_client!(aws_sdk_s3, RuleMode::MatchAny, [&put, &get, &delete, &head])
+}
+
 /// `DynamoDB` local never gives an old row, so asking for one is an error here.
 #[derive(Debug)]
 struct NoOldRows;
@@ -160,6 +228,7 @@ pub struct World {
     pub port: u16,
     pub dynamodb: aws_sdk_dynamodb::Client,
     pub kms: Kms,
+    pub objects: Objects,
     pub config: KeyStoreConfig,
 }
 
@@ -205,6 +274,7 @@ impl World {
             port,
             dynamodb,
             kms: Kms::default(),
+            objects: Objects::default(),
             config: KeyStoreConfig {
                 table: "sereno-keystore".to_owned(),
                 logical_name: "sereno-keystore".to_owned(),
@@ -223,7 +293,19 @@ impl World {
     }
 
     pub fn admin(&self) -> KeyAdmin {
-        KeyAdmin::new(&self.kms.client(), &self.dynamodb, &self.config).expect("an admin")
+        self.admin_with(&bucket(&self.objects))
+    }
+
+    pub fn admin_with(&self, s3: &aws_sdk_s3::Client) -> KeyAdmin {
+        let documents = "documents".to_owned();
+        KeyAdmin::new(
+            &self.kms.client(),
+            &self.dynamodb,
+            s3,
+            documents,
+            &self.config,
+        )
+        .expect("an admin")
     }
 
     pub async fn rows(&self) -> i32 {

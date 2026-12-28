@@ -6,18 +6,20 @@
 #     1. Reads in us-east-1 everything the recovery needs from there (the staging contract in SSM, the release
 #        public key, the latest API release) and writes the recovery root's variables (<out-dir>/recovery.tfvars.json,
 #        no secrets).
-#     2. Writes synthetic data in us-east-1: a probe document and a probe item in the key store (the API keeps
-#        writing the recovery marker on its own), and waits until the probe and the release reach their replicas
-#        in us-east-2.
+#     2. Writes synthetic data in us-east-1: a probe document, a probe item in the key store and a key of somebody
+#        listed as destroyed (the API keeps writing the recovery marker on its own), and waits until the probe, the
+#        list and the release reach their replicas in us-east-2.
 #     3. Backs up the database and the key store on demand into sereno-staging and copies both points to
 #        sereno-staging-recovery, as the daily rule does.
 #     4. Marks the region lost (region_lost_at). From then on it touches only us-east-2 and Cloudflare (the
 #        recovery root's state lives in sereno-tfstate-recovery-<account_id>, in us-east-2) and has until region_lost_at plus
 #        the budget: removes the environment's DNS records, restores the key store copy into sereno-keystore,
+#        destroys again the keys listed as destroyed (destroy-listed-keys.sh),
 #        applies infra/envs/recovery with the database copy (from a saved plan that jq/plan-guard.jq passes:
 #        creates, the key store's import and in-place updates only), deploys the release from the artifacts replica on
 #        the new host and waits for https://api.staging.sereno.finance/readyz to answer 200 from it (serving_at).
-#     5. Checks the probe document in the replica and the probe item in the restored key store, and judges
+#     5. Checks the probe document in the replica and the probe item in the restored key store, where the
+#        listed key must be gone, and judges
 #        the timeline with jq/region-rto.jq.
 #     Writes <out-dir>/timeline.json and <out-dir>/report.json, and leaves the recovery stack up for teardown.
 #     At worst it ends about 70 minutes plus the budget after it starts.
@@ -269,6 +271,7 @@ artifacts="sereno-artifacts-$account_id"
 artifacts_replica="sereno-artifacts-recovery-$account_id"
 run_id="$(date -u +%Y%m%dT%H%M%SZ)"
 probe_key="$env_name/drill/region-$run_id.txt"
+destroyed="$(uuidgen | tr '[:upper:]' '[:lower:]')"
 
 # Everything the recovery reads from us-east-1, read while it answers.
 jq -n --arg key "$(contract release-signing/public-key)" \
@@ -286,11 +289,15 @@ log "writing the probe document and key store item ($run_id)"
 printf 'region drill %s\n' "$run_id" | aws1 s3 cp - "s3://$documents/$probe_key" --only-show-errors
 aws1 dynamodb put-item --table-name sereno-keystore \
   --item "{\"branch-key-id\":{\"S\":\"drill-$run_id\"},\"type\":{\"S\":\"drill\"}}"
+aws1 dynamodb put-item --table-name sereno-keystore \
+  --item "{\"branch-key-id\":{\"S\":\"$destroyed\"},\"type\":{\"S\":\"branch:ACTIVE\"}}"
+aws1 s3api put-object --bucket "$documents" --key "destroyed-keys/$destroyed" >/dev/null
 
-# replicated: the probe document and every file sereno-deploy installs are in their us-east-2 replicas.
+# replicated: the probe document, the list of destroyed keys and every file sereno-deploy installs are in their us-east-2 replicas.
 replicated() {
   local file
   aws2 s3api head-object --bucket "$replica" --key "$probe_key" >/dev/null 2>&1 || return 1
+  aws2 s3api head-object --bucket "$replica" --key "destroyed-keys/$destroyed" >/dev/null 2>&1 || return 1
   for file in api api.release api.sigstore.json; do
     aws2 s3api head-object --bucket "$artifacts_replica" --key "releases/api/$version/$file" >/dev/null 2>&1 || return 1
   done
@@ -337,6 +344,8 @@ restore="$(aws2 backup start-restore-job --recovery-point-arn "$table_point" --i
   --query RestoreJobId --output text)"
 log "restore job $restore for the key store"
 wait_job "restore $restore" "$(left)" restore_state "$restore" >/dev/null || die "the key store restore failed"
+AWS_REGION="$recovery" as_staging "$root/scripts/recovery/destroy-listed-keys.sh" "$replica" sereno-keystore "$recovery" >&2 ||
+  die "the keys listed as destroyed are still in the restored key store"
 keystore_restored_at="$(now)"
 
 [ "$(left)" -gt 0 ] || die "out of budget before the recovery apply"
@@ -377,17 +386,22 @@ keystore_restored=false
 [ "$(aws2 dynamodb get-item --table-name sereno-keystore \
   --key "{\"branch-key-id\":{\"S\":\"drill-$run_id\"},\"type\":{\"S\":\"drill\"}}" \
   --query 'Item."branch-key-id".S' --output text 2>/dev/null)" = "drill-$run_id" ] && keystore_restored=true
+destroyed_gone=false
+[ "$(aws2 dynamodb get-item --table-name sereno-keystore \
+  --key "{\"branch-key-id\":{\"S\":\"$destroyed\"},\"type\":{\"S\":\"branch:ACTIVE\"}}" \
+  --query 'Item."branch-key-id".S' --output text)" = None ] && destroyed_gone=true
 
 jq -n --arg env "$env_name" --arg point "$db_point" --arg taken "$db_taken" --arg table "$table_point" \
   --arg lost "$region_lost_at" --argjson left "$(left)" --arg dns "$dns_released_at" --arg keystore "$keystore_restored_at" \
   --arg applied "$applied_at" --arg deployed "$deployed_at" --argjson serving "$serving_at" \
-  --arg version "$version" --arg ip "$ip" --argjson document "$document_replicated" --argjson item "$keystore_restored" '{
+  --arg version "$version" --arg ip "$ip" --argjson document "$document_replicated" --argjson item "$keystore_restored" \
+  --argjson gone "$destroyed_gone" '{
     environment: $env, recovery_point_arn: $point, recovery_point_created_at: $taken,
     keystore_recovery_point_arn: $table, region_lost_at: $lost,
     serving_deadline_at: (now | floor + $left | todate), dns_released_at: $dns,
     keystore_restored_at: $keystore, applied_at: $applied, deployed_at: $deployed, serving_at: $serving,
     api_version: $version, recovery_ip: $ip,
-    checks: {document_replicated: $document, keystore_item_restored: $item}
+    checks: {document_replicated: $document, keystore_item_restored: $item, destroyed_key_gone: $gone}
   }' >"$out/timeline.json"
 
 code=0
@@ -395,4 +409,5 @@ jq --argjson budget_seconds "$budget" -f "$root/scripts/recovery/jq/region-rto.j
 jq -c . "$out/report.json"
 [ "$document_replicated" = true ] || { log "the probe document is missing from the documents replica"; code=1; }
 [ "$keystore_restored" = true ] || { log "the probe item is missing from the restored key store"; code=1; }
+[ "$destroyed_gone" = true ] || { log "a destroyed key came back with the restored key store"; code=1; }
 exit "$code"

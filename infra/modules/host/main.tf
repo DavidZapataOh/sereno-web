@@ -233,10 +233,11 @@ resource "aws_iam_role_policy" "host" {
           Resource = [var.bucket_arns["documents"]]
         },
         {
+          # Not destroyed-keys/, the list of the keys never to be used again: only administrators write there.
           Sid      = "ReadWriteDocuments"
           Effect   = "Allow"
           Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
-          Resource = ["${var.bucket_arns["documents"]}/*"]
+          Resource = ["${var.bucket_arns["documents"]}/documents/*"]
         },
         {
           Sid      = "ReadReleases"

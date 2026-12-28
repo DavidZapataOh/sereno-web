@@ -8,12 +8,23 @@ mod files;
 mod world;
 
 use std::{
-    sync::{atomic::Ordering, mpsc},
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        mpsc,
+    },
     thread,
     time::{Duration, Instant},
 };
 
 use aws_sdk_dynamodb::config::{BehaviorVersion, Credentials, Region};
+use aws_sdk_s3::{
+    operation::{
+        head_object::{HeadObjectError, HeadObjectOutput},
+        put_object::{PutObjectError, PutObjectOutput},
+    },
+    types::error::NotFound,
+};
+use aws_smithy_mocks::{MockResponse, RuleMode, mock, mock_client};
 use vault::{Entity, Place, Vault, VaultError};
 
 use crate::world::{KEPT_FOR, KEY_ARN, World, dynamodb, somebody};
@@ -86,15 +97,61 @@ async fn a_destroyed_key_opens_nothing_and_leaves_others_alone() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_new_key_does_not_open_what_the_destroyed_one_sealed() {
+async fn whoever_lost_their_key_never_gets_another() {
     let world = World::start().await;
-    let (admin, ana) = (world.admin(), somebody());
+    let (admin, ana, luis) = (world.admin(), somebody(), somebody());
     admin.create(ana.user).await.expect("a key");
-    let sealed = world.vault().await.seal(&ana, &"x").await.expect("sealed");
     admin.destroy(ana.user).await.expect("destroyed");
-    admin.create(ana.user).await.expect("another key");
-    let opened = world.vault().await.open::<String>(&ana, &sealed).await;
-    assert!(matches!(opened, Err(VaultError::Rejected)), "{opened:?}");
+    let again = admin.create(ana.user).await;
+    assert!(matches!(again, Err(VaultError::Destroyed)), "{again:?}");
+    assert_eq!(world.rows().await, 0);
+    let listed: Vec<_> = world
+        .objects
+        .lock()
+        .expect("objects")
+        .keys()
+        .cloned()
+        .collect();
+    assert_eq!(listed, [format!("destroyed-keys/{}", ana.user)]);
+    admin.create(luis.user).await.expect("others get theirs");
+}
+
+/// The list says who to destroy again when the store comes back from a copy,
+/// so nobody may be destroyed without being on it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_key_is_not_destroyed_before_it_is_on_the_list() {
+    let world = World::start().await;
+    let ana = somebody();
+    world.admin().create(ana.user).await.expect("a key");
+    let down = mock!(aws_sdk_s3::Client::put_object)
+        .then_error(|| PutObjectError::unhandled("S3 is down"));
+    let s3 = mock_client!(aws_sdk_s3, RuleMode::MatchAny, [&down]);
+    let destroyed = world.admin_with(&s3).destroy(ana.user).await;
+    assert!(
+        matches!(destroyed, Err(VaultError::Unavailable(_))),
+        "{destroyed:?}"
+    );
+    assert_eq!(world.rows().await, 3);
+}
+
+/// Destroyed after the list was read and before the key was made.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_key_made_while_it_was_being_destroyed_does_not_stay() {
+    let world = World::start().await;
+    let ana = somebody();
+    let reads = AtomicUsize::new(0);
+    let head = mock!(aws_sdk_s3::Client::head_object).then_compute_response(move |_| {
+        if reads.fetch_add(1, Ordering::SeqCst) == 0 {
+            return MockResponse::Error(HeadObjectError::NotFound(NotFound::builder().build()));
+        }
+        MockResponse::Output(HeadObjectOutput::builder().build())
+    });
+    let put =
+        mock!(aws_sdk_s3::Client::put_object).then_output(|| PutObjectOutput::builder().build());
+    let s3 = mock_client!(aws_sdk_s3, RuleMode::MatchAny, [&head, &put]);
+    let made = world.admin_with(&s3).create(ana.user).await;
+    assert!(matches!(made, Err(VaultError::Destroyed)), "{made:?}");
+    assert_eq!(world.rows().await, 0);
 }
 
 #[tokio::test(flavor = "multi_thread")]

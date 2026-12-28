@@ -56,10 +56,21 @@ case "$1 $2" in
     else cat "$STORE/probe"
     fi ;;
   "s3api head-object") [ -z "${FAKE_MISSING:-}" ] || [[ "$*" != *"$FAKE_MISSING"* ]] ;;
+  "s3api put-object") basename "$(arg --key)" >"$STORE/destroyed" ;;
   "s3api list-objects-v2")
+    if [ "$(arg --prefix)" = destroyed-keys/ ]; then
+      printf '{"Contents": [{"Key": "destroyed-keys/%s"}]}\n' "$(cat "$STORE/destroyed")"
+      exit
+    fi
     printf '{"Contents": [{"Key": "releases/api/%s/api", "LastModified": "2026-11-20T09:00:00Z"}]}\n' "$VERSION" ;;
   "dynamodb put-item") ;;
-  "dynamodb get-item") grep -o 'drill-[0-9TZ]*' <<<"$*" | head -n 1 ;;
+  "dynamodb get-item")
+    if [[ "$*" == *drill-* ]]; then grep -o 'drill-[0-9TZ]*' <<<"$*" | head -n 1
+    elif [ -f "$STORE/deleted" ]; then echo None
+    else cat "$STORE/destroyed"
+    fi ;;
+  "dynamodb scan") printf '{"Items": [{"branch-key-id": {"S": "%s"}, "type": {"S": "branch:ACTIVE"}}]}\n' "$(cat "$STORE/destroyed")" ;;
+  "dynamodb delete-item") [ -n "${FAKE_KEY_STAYS:-}" ] || : >"$STORE/deleted" ;;
   "backup start-backup-job") if [[ "$(arg --resource-arn)" == *:db:* ]]; then echo db-backup; else echo keystore-backup; fi ;;
   "backup describe-backup-job")
     if [ "$(arg --backup-job-id)" = db-backup ]; then point=arn:aws:rds:us-east-1:111111111111:snapshot:awsbackup:job-db
@@ -150,6 +161,20 @@ before_loss() { sed '/ region lost at /,$d' "$CALLS"; }
   grep -q '^aws us-east-2 backup start-restore-job' <(after_loss)
 }
 
+@test "a key listed as destroyed goes again before the recovery stack is applied" {
+  run drill
+  [ "$status" -eq 0 ]
+  jq -e '.checks.destroyed_key_gone' "$out/timeline.json"
+  [ "$(grep -nE 'dynamodb delete-item|^terraform apply' "$CALLS" | head -n 1 | grep -c 'aws us-east-2 dynamodb delete-item')" -eq 1 ]
+}
+
+@test "a destroyed key that comes back fails the drill" {
+  export FAKE_KEY_STAYS=1
+  run drill
+  [ "$status" -eq 1 ]
+  grep -q "a destroyed key came back" "$CALLS"
+}
+
 @test "it reads every us-east-1 value it needs before the region is lost" {
   run drill
   [ "$status" -eq 0 ]
@@ -237,7 +262,7 @@ before_loss() { sed '/ region lost at /,$d' "$CALLS"; }
 @test "locally, in-account.sh reaches only us-east-2 after the region is lost" {
   tree="$BATS_TEST_TMPDIR/tree"
   mkdir -p "$tree/scripts/recovery" "$tree/infra/scripts" "$tree/infra/envs/recovery"
-  cp -R "$BATS_TEST_DIRNAME/../region-drill.sh" "$BATS_TEST_DIRNAME/../jq" "$tree/scripts/recovery/"
+  cp -R "$BATS_TEST_DIRNAME/../"{region-drill.sh,destroy-listed-keys.sh,jq} "$tree/scripts/recovery/"
   for name in staging-status staging-ledger latest-release ssm-run; do
     cp "$BATS_TEST_DIRNAME/../../../infra/scripts/$name.sh" "$tree/infra/scripts/"
   done

@@ -57,7 +57,8 @@ fn admin(aws: &SdkConfig, config: &KeyStoreConfig) -> KeyAdmin {
         aws_sdk_kms::Client::new(aws),
         aws_sdk_dynamodb::Client::new(aws),
     );
-    KeyAdmin::new(&kms, &dynamodb, config).expect("an administrator")
+    let s3 = aws_sdk_s3::Client::new(aws);
+    KeyAdmin::new(&kms, &dynamodb, &s3, var("DRILL_BUCKET"), config).expect("an administrator")
 }
 
 fn report(what: &str, mut took: Vec<Duration>) {
@@ -186,6 +187,8 @@ async fn a_key_lives_and_dies_in_aws() {
     // Destroyed: at once for whoever starts, and soon for whoever had it.
     vault.open::<usize>(&ana, &sealed[3]).await.expect("opened");
     assert_eq!(keys.destroy(ana.user).await.expect("destroyed"), 6);
+    let again = keys.create(ana.user).await;
+    assert!(matches!(again, Err(VaultError::Destroyed)), "{again:?}");
     let restarted = self::vault(&server, &here).await;
     for sealed in &sealed {
         let opened = restarted.open::<usize>(&ana, sealed).await;
