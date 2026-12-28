@@ -4,7 +4,7 @@ import type { answer } from "@sereno/fiscal";
 export type Engine = typeof answer;
 
 /** Why somebody does not contribute to pension, as the engine names it. */
-export type PensionExemption = "pensioner" | "age";
+export type PensionExemption = "pensioner" | "qualified" | "age";
 
 /** The rules the page answers with: those of a month of 2026. */
 const PACKAGE = "co-2026";

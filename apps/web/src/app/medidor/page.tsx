@@ -4,9 +4,8 @@ import sky from "../../../assets/plates/sky-v2-2560.webp";
 import { Nav } from "@/components/Nav";
 import { ThresholdMeter } from "@/components/ThresholdMeter";
 import { Footer } from "@/components/Footer";
-import { estimate } from "@/lib/estimate";
-import { SAMPLE_INCOME } from "@/lib/sample";
-import { answer } from "@/lib/server-engine";
+import { SAMPLE } from "@/lib/sample";
+import { formatRate } from "@/lib/format";
 import s from "./meter.module.css";
 
 export const metadata: Metadata = {
@@ -15,12 +14,7 @@ export const metadata: Metadata = {
     "Calcula gratis tu planilla y qué tan cerca estás del tope para declarar, con la norma 2026. Sin registro.",
 };
 
-export default async function MeterPage({
-  searchParams,
-}: PageProps<"/medidor">) {
-  const q = await searchParams;
-  const raw = Number(String(q["ingreso"] ?? "").replace(/\D/g, ""));
-  const income = raw > 0 && raw < 10_000_000_000 ? raw : SAMPLE_INCOME;
+export default function MeterPage() {
   return (
     <>
       <header className={s.top}>
@@ -44,10 +38,11 @@ export default async function MeterPage({
         </ul>
       </header>
       <main className={s.main}>
-        <ThresholdMeter full initial={estimate(answer, income)} />
+        <ThresholdMeter full initial={SAMPLE} />
         <p className={s.disclaimer}>
-          Es una estimación para contratistas con base del 40% y ARL riesgo I.
-          Tu planilla final la liquida tu operador de PILA con tus datos.
+          Es una estimación para contratistas con base del{" "}
+          {formatRate(SAMPLE.base.rate)} y ARL riesgo I. Tu planilla final la
+          liquida tu operador de PILA con tus datos.
         </p>
       </main>
       <Footer />

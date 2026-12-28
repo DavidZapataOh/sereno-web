@@ -108,12 +108,12 @@ fn the_hash_is_the_published_one() {
             (
                 "co-2026",
                 1,
-                "354cab59f014cc1b7abb333992ddce6b604e53695f6e620a9febf97f6814ecd7".to_owned()
+                "6d1990b56d97dad0900af54c058ffdf1a2b14a7cb5929c8fcb3383f24ece2698".to_owned()
             ),
             (
                 "co-2027",
                 1,
-                "b4f14a2cd9496228f26fda59072df4bd6e5d938e62519910020f3959eb40cb59".to_owned()
+                "8829a90327f5b1b33051ef592ab9f13569dcc008d2645d11685b5953c565aee2".to_owned()
             )
         ]
     );

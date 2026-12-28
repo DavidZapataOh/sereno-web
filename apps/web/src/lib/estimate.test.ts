@@ -41,7 +41,7 @@ test("who is exempt from pension pays neither it nor its funds", () => {
   const income = 20_000_000;
   // Each fund is rounded by itself: half a percent of 8.000.000.
   expect(estimate(answer, income).solidarity).toBe(80_000);
-  for (const why of ["pensioner", "age"] as const) {
+  for (const why of ["pensioner", "qualified", "age"] as const) {
     const exempt = estimate(answer, income, why);
     expect([exempt.pension, exempt.solidarity]).toEqual([null, 0]);
     expect(exempt.total).toBe(1_000_000 + 41_800);

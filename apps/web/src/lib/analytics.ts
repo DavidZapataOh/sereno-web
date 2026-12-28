@@ -44,8 +44,6 @@ export function initAnalytics(): Promise<PostHog | null> {
       disable_session_recording: true,
       session_recording: {
         maskAllInputs: true,
-        // Meter results: figures that depend on the person's income.
-        maskTextSelector: "[data-ph-mask]",
       },
     });
     ph = posthog;

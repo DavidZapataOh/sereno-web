@@ -216,12 +216,13 @@ fn whether_age_still_exempts_after_the_reform_is_not_guessed() {
         })
     };
     assert!(asked(3, Exemption::Age).is_ok());
+    assert!(asked(3, Exemption::Qualified).is_ok());
     for month in [4, 12] {
         assert!(asked(month, Exemption::Pensioner).is_ok());
-        assert!(matches!(
-            asked(month, Exemption::Age),
-            Err(FiscalError::Unsettled { .. })
-        ));
+        for exemption in [Exemption::Age, Exemption::Qualified] {
+            let answer = asked(month, exemption);
+            assert!(matches!(answer, Err(FiscalError::Unsettled { .. })));
+        }
     }
 }
 
@@ -240,7 +241,11 @@ fn the_funds_do_not_start_earlier_in_part_of_a_month() {
 
 #[test]
 fn who_is_exempt_pays_neither_pension_nor_its_funds() {
-    for (exemption, subtype) in [(Exemption::Pensioner, "2"), (Exemption::Age, "3")] {
+    for (exemption, subtype) in [
+        (Exemption::Pensioner, "2"),
+        (Exemption::Age, "3"),
+        (Exemption::Qualified, "4"),
+    ] {
         let exempt = |fees| {
             answer(&ContributionFacts {
                 pension_exempt: Some(exemption),

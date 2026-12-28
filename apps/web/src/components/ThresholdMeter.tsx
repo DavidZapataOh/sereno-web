@@ -15,6 +15,7 @@ import {
   formatRate,
 } from "@/lib/format";
 import { loadEngine } from "@/lib/load-engine";
+import { keepIncome, takeIncome } from "@/lib/meter-income";
 import s from "./Sections.module.css";
 
 const digitsOnly = (v: string) =>
@@ -22,7 +23,11 @@ const digitsOnly = (v: string) =>
 
 const PENSION: { value: PensionExemption | null; label: string }[] = [
   { value: null, label: "Sí" },
-  { value: "pensioner", label: "No, ya tengo mi pensión" },
+  { value: "pensioner", label: "No, tengo pensión de vejez o invalidez" },
+  {
+    value: "qualified",
+    label: "No, ya cumplí los requisitos para pensionarme",
+  },
   {
     value: "age",
     label:
@@ -38,7 +43,7 @@ function baseNote({ base }: Estimate) {
 
 type Props = {
   full?: boolean;
-  /** Worked out on the server: the engine is only downloaded by who changes something. */
+  /** Worked out when the page is built: the engine is only downloaded by who uses the meter. */
   initial: Estimate;
 };
 
@@ -49,6 +54,7 @@ export function ThresholdMeter({ full = false, initial }: Props) {
   const [engine, setEngine] = useState<Engine | null>(null);
   const [failed, setFailed] = useState(false);
   const touched = useRef(false);
+  const form = useRef<HTMLDivElement>(null);
 
   function load() {
     if (engine) return;
@@ -71,6 +77,26 @@ export function ThresholdMeter({ full = false, initial }: Props) {
     return engine && income ? estimate(engine, income, exemption) : null;
   }, [engine, income, exemption, initial]);
 
+  // What was typed or picked before React took over, or restored by the browser, or typed on the
+  // home page.
+  useEffect(() => {
+    const id = requestAnimationFrame(() => {
+      const [typed, ...choices] = form.current!.querySelectorAll("input");
+      const picked = PENSION[choices.findIndex((c) => c.checked)]?.value;
+      const shown = digitsOnly(typed.value);
+      const wanted =
+        shown === initial.income ? (full && takeIncome()) || shown : shown;
+      if (wanted === initial.income && !picked) return;
+      setIncome(wanted);
+      setExemption(picked ?? null);
+      loadEngine().then(
+        (loaded) => setEngine(() => loaded),
+        () => setFailed(true),
+      );
+    });
+    return () => cancelAnimationFrame(id);
+  }, [full, initial]);
+
   // Result seen: 1.2 s after the last change, with an income entered.
   useEffect(() => {
     if (!touched.current || !p) return;
@@ -86,7 +112,11 @@ export function ThresholdMeter({ full = false, initial }: Props) {
   }, [p, full]);
 
   return (
-    <div className={`${s.meter} ${full ? s.meterFull : ""}`}>
+    // Neither analytics nor recordings see what is typed, picked or answered here.
+    <div
+      ref={form}
+      className={`ph-no-capture ${s.meter} ${full ? s.meterFull : ""}`}
+    >
       <label className={s.inputLabel} htmlFor="ingreso">
         ¿Cuánto te pagan al mes?
       </label>
@@ -131,7 +161,7 @@ export function ThresholdMeter({ full = false, initial }: Props) {
         </fieldset>
       )}
 
-      <div className={s.result} aria-live="polite" data-ph-mask>
+      <div className={s.result} aria-live="polite">
         {!p ? (
           <p className={s.empty}>
             {!income
@@ -150,8 +180,9 @@ export function ThresholdMeter({ full = false, initial }: Props) {
             </div>
             {!p.required && (
               <p className={`${s.optional} num`}>
-                Si esto es todo lo que ganas, la ley no te obliga a cotizar: es
-                menos de un salario mínimo ({formatCop(p.base.minimum)}).
+                Si esto es todo lo que ganas, la ley no te obliga a pagar salud
+                ni pensión: es menos de un salario mínimo (
+                {formatCop(p.base.minimum)}).
               </p>
             )}
             {full && (
@@ -212,7 +243,11 @@ export function ThresholdMeter({ full = false, initial }: Props) {
       {!full && (
         <a
           className={s.ctaAmber}
-          href={`/medidor?ingreso=${income || initial.income}`}
+          href="/medidor"
+          onClick={() => {
+            if (income) keepIncome(income);
+            track("medidor_opened");
+          }}
         >
           Ver mi planilla completa
         </a>
