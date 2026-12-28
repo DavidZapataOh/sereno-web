@@ -15,6 +15,9 @@ format_description!(day, Date, "[year]-[month]-[day]");
 pub struct Package {
     /// The country and the tax year: `co-2026`.
     pub id: String,
+    /// What was published stays as it was, so that its receipts can be checked.
+    /// Whatever changes later, even a date of the sources, is another revision.
+    pub revision: u16,
     pub tax_year: u16,
     /// By name, each with its values in order of date and one for every day of
     /// the year.

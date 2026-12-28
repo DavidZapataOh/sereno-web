@@ -5,15 +5,18 @@
 
 mod filing;
 mod package;
+mod receipt;
 mod uvt;
 
 use std::sync::LazyLock;
 
+use serde::Serialize;
 use sha2::{Digest as _, Sha256};
 use time::Date;
 
 pub use filing::{Condition, Filing, FilingFacts, Limit};
 pub use package::{Package, PackageError, Parameter, Source, Value};
+pub use receipt::{Answer, Question, Receipt, ReplayError, Schema};
 
 static PACKAGES: LazyLock<Vec<Package>> = LazyLock::new(|| {
     serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/packages.json")))
@@ -42,20 +45,24 @@ pub enum FiscalError {
     Overflow,
 }
 
-/// Every package, by id.
+/// Every revision of every package, by id and from the oldest.
 #[must_use]
 pub fn packages() -> &'static [Package] {
     &PACKAGES
 }
 
+/// The newest revision of a package.
+///
 /// # Errors
 ///
 /// Returns [`FiscalError::UnknownPackage`] when there is none with that id.
 pub fn package(id: &str) -> Result<&'static Package, FiscalError> {
-    PACKAGES
-        .iter()
-        .find(|package| package.id == id)
-        .ok_or_else(|| FiscalError::UnknownPackage(id.to_owned()))
+    newest(&PACKAGES, id).ok_or_else(|| FiscalError::UnknownPackage(id.to_owned()))
+}
+
+fn newest<'a>(packages: &'a [Package], id: &str) -> Option<&'a Package> {
+    let revisions = packages.iter().filter(|package| package.id == id);
+    revisions.max_by_key(|package| package.revision)
 }
 
 impl Package {
@@ -109,7 +116,30 @@ impl Package {
     /// Never: a package is only text, whole numbers and dates.
     #[must_use]
     pub fn hash(&self) -> [u8; 32] {
-        let canonical = serde_json_canonicalizer::to_vec(self).expect("a package is plain JSON");
-        Sha256::digest(canonical).into()
+        sha256(self)
+    }
+}
+
+/// Of the canonical JSON (RFC 8785) of what only has text, whole numbers and
+/// dates.
+fn sha256(value: &impl Serialize) -> [u8; 32] {
+    let canonical = serde_json_canonicalizer::to_vec(value).expect("it is plain JSON");
+    Sha256::digest(canonical).into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_newest_revision_is_the_highest_number() {
+        let revision = |revision| Package {
+            revision,
+            ..PACKAGES[0].clone()
+        };
+        let packages = [revision(2), revision(10), revision(1)];
+        let found = newest(&packages, &PACKAGES[0].id).map(|package| package.revision);
+        assert_eq!(found, Some(10));
+        assert_eq!(newest(&packages, "co-1999"), None);
     }
 }

@@ -1,11 +1,13 @@
 use common::{Currency, Money};
+use serde::{Deserialize, Serialize};
 use time::{Date, Month};
 
 use crate::{FiscalError, Package, Source};
 
 /// The tax year of a natural person who is a tax resident of Colombia, in
 /// pesos.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct FilingFacts {
     /// All they own on December 31, without taking off what they owe.
     pub equity: Money,
@@ -27,7 +29,7 @@ pub struct FilingFacts {
 }
 
 /// Whether they must file an income tax return, and why.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Filing<'a> {
     pub must_file: bool,
     /// Frees them from this return whatever else they had, but they file the
@@ -39,14 +41,14 @@ pub struct Filing<'a> {
     pub limits: [Limit<'a>; 5],
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Condition<'a> {
     pub met: bool,
     pub source: &'a Source,
 }
 
 /// What they had against what the law lets them have without filing.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Limit<'a> {
     /// The parameter of the package that sets it.
     pub name: &'static str,
@@ -63,6 +65,9 @@ impl Package {
     /// Whether somebody must file for the tax year of the package, by articles
     /// 592 and 594-3 of the Estatuto Tributario and article 1.6.1.13.2.7 of the
     /// DUR 1625 de 2016.
+    ///
+    /// It answers `filing@1`: once a receipt of it has been signed, a correction
+    /// is another function.
     ///
     /// # Errors
     ///
