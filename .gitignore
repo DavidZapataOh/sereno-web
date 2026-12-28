@@ -15,6 +15,7 @@ node_modules
 
 # next.js
 /apps/web/.next/
+/packages/fiscal/pkg/
 /out/
 
 # production

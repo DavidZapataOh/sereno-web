@@ -1,0 +1,11 @@
+{
+  "name": "@sereno/fiscal",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": "./pkg/fiscal_wasm.js",
+  "scripts": {
+    "build": "bash build.sh",
+    "test": "node --test"
+  }
+}

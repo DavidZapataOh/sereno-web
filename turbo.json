@@ -11,9 +11,22 @@
         "POSTHOG_INGEST_HOST"
       ]
     },
+    "@sereno/fiscal#build": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/Cargo.lock",
+        "$TURBO_ROOT$/Cargo.toml",
+        "$TURBO_ROOT$/rust-toolchain.toml",
+        "$TURBO_ROOT$/crates/common/**",
+        "$TURBO_ROOT$/crates/fiscal/**",
+        "$TURBO_ROOT$/crates/fiscal-wasm/**"
+      ],
+      "outputs": ["pkg/**"]
+    },
     "lint": {},
-    "typecheck": {},
-    "test": {},
+    "typecheck": { "dependsOn": ["^build"] },
+    "test": { "dependsOn": ["^build"] },
+    "@sereno/fiscal#test": { "dependsOn": ["build"] },
     "benchmark#test": {
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/web/lighthouserc.json"]
     },
