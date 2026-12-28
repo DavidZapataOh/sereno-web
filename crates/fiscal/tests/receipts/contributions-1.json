@@ -9,15 +9,16 @@
         },
         "days": 30,
         "risk": "I",
-        "pension_exempt": false
+        "pension_exempt": null,
+        "pension_transition": false
       }
     },
     "receipt": {
       "schema": "sereno.receipt/v1",
       "package": "co-2026",
       "revision": 1,
-      "package_hash": "24da34b48e56fcc42cad32e9826f9953fb2cbf08d3b588bfec6436cfdf928e05",
-      "question_hash": "39d4150833ef0f0e11a7a14746601eb334dbd4e6925feed5b3ad9fccd151782d",
+      "package_hash": "af5f04fe8a84fc4bd9c425289ad59ef8b26c48d1612c0796415fa2bb9c6af7fb",
+      "question_hash": "13a9ffbdfb298e8e13ed771e51a22fce5049d0bc96b32942d3ea30b10fc84a01",
       "answer": {
         "contributions@1": {
           "required": {
@@ -40,16 +41,7 @@
               "consulted": "2026-12-27"
             }
           },
-          "pension_exempt": {
-            "met": false,
-            "source": {
-              "norm": "Resolución 2388 de 2016, modificada por la Resolución 1529 de 2026",
-              "article": "Anexo Técnico 2, subtipos de cotizante 2 y 3",
-              "url": "https://www.medellin.gov.co/normograma/docs/astrea/docs/resolucion_minsaludps_2388_2016.htm",
-              "published": "2026-07-27",
-              "consulted": "2026-12-27"
-            }
-          },
+          "pension_exempt": null,
           "base": {
             "amount": {
               "amount_minor": "192000000",
@@ -171,15 +163,16 @@
         },
         "days": 30,
         "risk": null,
-        "pension_exempt": false
+        "pension_exempt": null,
+        "pension_transition": false
       }
     },
     "receipt": {
       "schema": "sereno.receipt/v1",
       "package": "co-2026",
       "revision": 1,
-      "package_hash": "24da34b48e56fcc42cad32e9826f9953fb2cbf08d3b588bfec6436cfdf928e05",
-      "question_hash": "c834022cb6ceec5216ab5974bbf9128913c65ef2601fddc156a5975c8b0b037f",
+      "package_hash": "af5f04fe8a84fc4bd9c425289ad59ef8b26c48d1612c0796415fa2bb9c6af7fb",
+      "question_hash": "44a8f4d5e7e7a22824cd3d4275e78d7333c4b6db83a9763ba74674efb4120124",
       "answer": {
         "contributions@1": {
           "required": {
@@ -202,16 +195,7 @@
               "consulted": "2026-12-27"
             }
           },
-          "pension_exempt": {
-            "met": false,
-            "source": {
-              "norm": "Resolución 2388 de 2016, modificada por la Resolución 1529 de 2026",
-              "article": "Anexo Técnico 2, subtipos de cotizante 2 y 3",
-              "url": "https://www.medellin.gov.co/normograma/docs/astrea/docs/resolucion_minsaludps_2388_2016.htm",
-              "published": "2026-07-27",
-              "consulted": "2026-12-27"
-            }
-          },
+          "pension_exempt": null,
           "base": {
             "amount": {
               "amount_minor": "175090500",
@@ -308,15 +292,16 @@
         },
         "days": 12,
         "risk": "V",
-        "pension_exempt": false
+        "pension_exempt": null,
+        "pension_transition": false
       }
     },
     "receipt": {
       "schema": "sereno.receipt/v1",
       "package": "co-2026",
       "revision": 1,
-      "package_hash": "24da34b48e56fcc42cad32e9826f9953fb2cbf08d3b588bfec6436cfdf928e05",
-      "question_hash": "61c0eca26dcb1c54c1bf920dc5b2dfd590f11de37fad39491923c5e851868824",
+      "package_hash": "af5f04fe8a84fc4bd9c425289ad59ef8b26c48d1612c0796415fa2bb9c6af7fb",
+      "question_hash": "4011dd5eec61f3dc33ac584016b0217f9f9d2844ce6092e2decda6af3f7f15c8",
       "answer": {
         "contributions@1": {
           "required": {
@@ -339,16 +324,7 @@
               "consulted": "2026-12-27"
             }
           },
-          "pension_exempt": {
-            "met": false,
-            "source": {
-              "norm": "Resolución 2388 de 2016, modificada por la Resolución 1529 de 2026",
-              "article": "Anexo Técnico 2, subtipos de cotizante 2 y 3",
-              "url": "https://www.medellin.gov.co/normograma/docs/astrea/docs/resolucion_minsaludps_2388_2016.htm",
-              "published": "2026-07-27",
-              "consulted": "2026-12-27"
-            }
-          },
+          "pension_exempt": null,
           "base": {
             "amount": {
               "amount_minor": "80000000",
@@ -470,15 +446,16 @@
         },
         "days": 30,
         "risk": "II",
-        "pension_exempt": false
+        "pension_exempt": null,
+        "pension_transition": false
       }
     },
     "receipt": {
       "schema": "sereno.receipt/v1",
       "package": "co-2026",
       "revision": 1,
-      "package_hash": "24da34b48e56fcc42cad32e9826f9953fb2cbf08d3b588bfec6436cfdf928e05",
-      "question_hash": "34fef7eefe70b14fbf74ad8b1c3d45f04356ed9f1158450b93b62ca3fd93f9c1",
+      "package_hash": "af5f04fe8a84fc4bd9c425289ad59ef8b26c48d1612c0796415fa2bb9c6af7fb",
+      "question_hash": "a3faaeb44769f9afe2b7ff68187745234055dc0580e1f7adc7a0ea367aa9487f",
       "answer": {
         "contributions@1": {
           "required": {
@@ -501,16 +478,7 @@
               "consulted": "2026-12-27"
             }
           },
-          "pension_exempt": {
-            "met": false,
-            "source": {
-              "norm": "Resolución 2388 de 2016, modificada por la Resolución 1529 de 2026",
-              "article": "Anexo Técnico 2, subtipos de cotizante 2 y 3",
-              "url": "https://www.medellin.gov.co/normograma/docs/astrea/docs/resolucion_minsaludps_2388_2016.htm",
-              "published": "2026-07-27",
-              "consulted": "2026-12-27"
-            }
-          },
+          "pension_exempt": null,
           "base": {
             "amount": {
               "amount_minor": "1680868800",
@@ -658,15 +626,16 @@
         },
         "days": 30,
         "risk": "III",
-        "pension_exempt": false
+        "pension_exempt": null,
+        "pension_transition": false
       }
     },
     "receipt": {
       "schema": "sereno.receipt/v1",
       "package": "co-2026",
       "revision": 1,
-      "package_hash": "24da34b48e56fcc42cad32e9826f9953fb2cbf08d3b588bfec6436cfdf928e05",
-      "question_hash": "847dae4719426fc6f044c66656dfae1fadbd880d09196383e0631828ccc69388",
+      "package_hash": "af5f04fe8a84fc4bd9c425289ad59ef8b26c48d1612c0796415fa2bb9c6af7fb",
+      "question_hash": "a108ce01bbe2b25fc3c4997b7080f88967ffb417c9e2148bd776ff7fcea0ed25",
       "answer": {
         "contributions@1": {
           "required": {
@@ -689,16 +658,7 @@
               "consulted": "2026-12-27"
             }
           },
-          "pension_exempt": {
-            "met": false,
-            "source": {
-              "norm": "Resolución 2388 de 2016, modificada por la Resolución 1529 de 2026",
-              "article": "Anexo Técnico 2, subtipos de cotizante 2 y 3",
-              "url": "https://www.medellin.gov.co/normograma/docs/astrea/docs/resolucion_minsaludps_2388_2016.htm",
-              "published": "2026-07-27",
-              "consulted": "2026-12-27"
-            }
-          },
+          "pension_exempt": null,
           "base": {
             "amount": {
               "amount_minor": "2976538600",
@@ -846,15 +806,16 @@
         },
         "days": 30,
         "risk": "IV",
-        "pension_exempt": false
+        "pension_exempt": null,
+        "pension_transition": false
       }
     },
     "receipt": {
       "schema": "sereno.receipt/v1",
       "package": "co-2026",
       "revision": 1,
-      "package_hash": "24da34b48e56fcc42cad32e9826f9953fb2cbf08d3b588bfec6436cfdf928e05",
-      "question_hash": "011d042f071ea8e45bd80282ebb289b560c46567dab674e8a3cfb33cc0bff757",
+      "package_hash": "af5f04fe8a84fc4bd9c425289ad59ef8b26c48d1612c0796415fa2bb9c6af7fb",
+      "question_hash": "25471451f8f84edca87972f4111407d436748cfe1c159009d4b65f10d28fa3d4",
       "answer": {
         "contributions@1": {
           "required": {
@@ -877,16 +838,7 @@
               "consulted": "2026-12-27"
             }
           },
-          "pension_exempt": {
-            "met": false,
-            "source": {
-              "norm": "Resolución 2388 de 2016, modificada por la Resolución 1529 de 2026",
-              "article": "Anexo Técnico 2, subtipos de cotizante 2 y 3",
-              "url": "https://www.medellin.gov.co/normograma/docs/astrea/docs/resolucion_minsaludps_2388_2016.htm",
-              "published": "2026-07-27",
-              "consulted": "2026-12-27"
-            }
-          },
+          "pension_exempt": null,
           "base": {
             "amount": {
               "amount_minor": "4377262500",
@@ -1034,15 +986,16 @@
         },
         "days": 30,
         "risk": "I",
-        "pension_exempt": true
+        "pension_exempt": "pensioner",
+        "pension_transition": false
       }
     },
     "receipt": {
       "schema": "sereno.receipt/v1",
       "package": "co-2026",
       "revision": 1,
-      "package_hash": "24da34b48e56fcc42cad32e9826f9953fb2cbf08d3b588bfec6436cfdf928e05",
-      "question_hash": "279c9ec0df998979a475ae9cdaca4104dd34208bd6533a5d24b82d1edb4e43e5",
+      "package_hash": "af5f04fe8a84fc4bd9c425289ad59ef8b26c48d1612c0796415fa2bb9c6af7fb",
+      "question_hash": "720e0bffa3077d534541d5e41aade78ccdfa9cca62658cfc8f2371e24b12a033",
       "answer": {
         "contributions@1": {
           "required": {
@@ -1066,14 +1019,11 @@
             }
           },
           "pension_exempt": {
-            "met": true,
-            "source": {
-              "norm": "Resolución 2388 de 2016, modificada por la Resolución 1529 de 2026",
-              "article": "Anexo Técnico 2, subtipos de cotizante 2 y 3",
-              "url": "https://www.medellin.gov.co/normograma/docs/astrea/docs/resolucion_minsaludps_2388_2016.htm",
-              "published": "2026-07-27",
-              "consulted": "2026-12-27"
-            }
+            "norm": "Resolución 2388 de 2016, modificada por la Resolución 1529 de 2026",
+            "article": "Anexo Técnico 2, subtipo de cotizante 2",
+            "url": "https://www.medellin.gov.co/normograma/docs/astrea/docs/resolucion_minsaludps_2388_2016.htm",
+            "published": "2026-07-27",
+            "consulted": "2026-12-27"
           },
           "base": {
             "amount": {
@@ -1167,6 +1117,854 @@
           },
           "total": {
             "amount_minor": "312530000",
+            "currency": "COP"
+          }
+        }
+      }
+    }
+  },
+  {
+    "question": {
+      "contributions@1": {
+        "month": 3,
+        "fees": {
+          "amount_minor": "4000000000",
+          "currency": "COP"
+        },
+        "days": 30,
+        "risk": "I",
+        "pension_exempt": null,
+        "pension_transition": false
+      }
+    },
+    "receipt": {
+      "schema": "sereno.receipt/v1",
+      "package": "co-2027",
+      "revision": 1,
+      "package_hash": "06fbf17cb9d8376a0ce8d77381bd53866dcca693103f23707772ec68987773c4",
+      "question_hash": "8b6a780b9be3421dfa5c02a97c555eeb2057379dd33023172122a74488fd8ef1",
+      "answer": {
+        "contributions@1": {
+          "required": {
+            "met": true,
+            "source": {
+              "norm": "Ley 2277 de 2022",
+              "article": "art. 89 inc. 3",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
+              "published": "2022-12-13",
+              "consulted": "2026-12-27"
+            }
+          },
+          "part_of_month": {
+            "met": false,
+            "source": {
+              "norm": "Resolución 2388 de 2016, modificada por la Resolución 1529 de 2026",
+              "article": "Anexo Técnico 2, tipo de cotizante 59",
+              "url": "https://www.medellin.gov.co/normograma/docs/astrea/docs/resolucion_minsaludps_2388_2016.htm",
+              "published": "2026-07-27",
+              "consulted": "2026-12-27"
+            }
+          },
+          "pension_exempt": null,
+          "base": {
+            "amount": {
+              "amount_minor": "1600000000",
+              "currency": "COP"
+            },
+            "rate": 400000,
+            "source": {
+              "norm": "Ley 2277 de 2022",
+              "article": "art. 89 inc. 3",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
+              "published": "2022-12-13",
+              "consulted": "2026-12-27"
+            },
+            "minimum": {
+              "amount": {
+                "amount_minor": "192774600",
+                "currency": "COP"
+              },
+              "source": {
+                "norm": "Ley 797 de 2003",
+                "article": "art. 5 (art. 18 Ley 100 de 1993)",
+                "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_0100_1993.html",
+                "published": "2003-01-29",
+                "consulted": "2026-12-27"
+              }
+            },
+            "maximum": {
+              "amount": {
+                "amount_minor": "4819365000",
+                "currency": "COP"
+              },
+              "source": {
+                "norm": "Ley 797 de 2003",
+                "article": "art. 5 (art. 18 Ley 100 de 1993)",
+                "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_0100_1993.html",
+                "published": "2003-01-29",
+                "consulted": "2026-12-27"
+              }
+            }
+          },
+          "health": {
+            "rate": 135000,
+            "amount": {
+              "amount_minor": "216000000",
+              "currency": "COP"
+            },
+            "source": {
+              "norm": "Ley 2646 de 2026",
+              "article": "art. 25 (art. 204 Ley 100 de 1993)",
+              "url": "https://dapre.presidencia.gov.co/normativa/normativa/LEY%20No.%202646%20DEL%2024%20DICIEMBRE%20DE%202026%201.pdf",
+              "published": "2026-12-24",
+              "consulted": "2026-12-27"
+            }
+          },
+          "pension": {
+            "rate": 160000,
+            "amount": {
+              "amount_minor": "256000000",
+              "currency": "COP"
+            },
+            "source": {
+              "norm": "Decreto 4982 de 2007",
+              "article": "art. 1 (art. 2.2.3.1.6 DUR 1833 de 2016)",
+              "url": "https://normativa.colpensiones.gov.co/colpens/compilacion/docs/decreto_4982_2007.htm",
+              "published": "2007-12-27",
+              "consulted": "2026-12-27"
+            }
+          },
+          "solidarity_fund": {
+            "rate": 5000,
+            "amount": {
+              "amount_minor": "8000000",
+              "currency": "COP"
+            },
+            "source": {
+              "norm": "Decreto 3771 de 2007",
+              "article": "art. 6 num. 1 lit. a (art. 27 Ley 100 de 1993)",
+              "url": "https://normativa.colpensiones.gov.co/colpens/compilacion/docs/decreto_3771_2007.htm",
+              "published": "2007-10-01",
+              "consulted": "2026-12-27"
+            }
+          },
+          "subsistence_fund": {
+            "rate": 5000,
+            "amount": {
+              "amount_minor": "8000000",
+              "currency": "COP"
+            },
+            "source": {
+              "norm": "Decreto 3771 de 2007",
+              "article": "art. 6 num. 2 lits. a y b (art. 27 Ley 100 de 1993)",
+              "url": "https://normativa.colpensiones.gov.co/colpens/compilacion/docs/decreto_3771_2007.htm",
+              "published": "2007-10-01",
+              "consulted": "2026-12-27"
+            }
+          },
+          "risk": {
+            "by_client": {
+              "met": false,
+              "source": {
+                "norm": "Decreto 1072 de 2015, modificado por el Decreto 1273 de 2018",
+                "article": "art. 2.2.4.2.2.13",
+                "url": "https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=72173",
+                "published": "2018-07-23",
+                "consulted": "2026-12-27"
+              }
+            },
+            "contribution": {
+              "rate": 5220,
+              "amount": {
+                "amount_minor": "8360000",
+                "currency": "COP"
+              },
+              "source": {
+                "norm": "Decreto 1072 de 2015",
+                "article": "art. 2.2.4.3.5",
+                "url": "https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=72173",
+                "published": "2015-05-26",
+                "consulted": "2026-12-27"
+              }
+            }
+          },
+          "rounding": {
+            "norm": "Decreto 780 de 2016, modificado por el Decreto 1990 de 2016",
+            "article": "art. 3.2.1.5",
+            "url": "https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=77813",
+            "published": "2016-12-06",
+            "consulted": "2026-12-27"
+          },
+          "total": {
+            "amount_minor": "496360000",
+            "currency": "COP"
+          }
+        }
+      }
+    }
+  },
+  {
+    "question": {
+      "contributions@1": {
+        "month": 4,
+        "fees": {
+          "amount_minor": "4000000000",
+          "currency": "COP"
+        },
+        "days": 30,
+        "risk": "I",
+        "pension_exempt": null,
+        "pension_transition": false
+      }
+    },
+    "receipt": {
+      "schema": "sereno.receipt/v1",
+      "package": "co-2027",
+      "revision": 1,
+      "package_hash": "06fbf17cb9d8376a0ce8d77381bd53866dcca693103f23707772ec68987773c4",
+      "question_hash": "c4a47a8646fb90291565f7ac8a331fa3b6c1f8cc2954113b52834393db347791",
+      "answer": {
+        "contributions@1": {
+          "required": {
+            "met": true,
+            "source": {
+              "norm": "Ley 2277 de 2022",
+              "article": "art. 89 inc. 3",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
+              "published": "2022-12-13",
+              "consulted": "2026-12-27"
+            }
+          },
+          "part_of_month": {
+            "met": false,
+            "source": {
+              "norm": "Resolución 2388 de 2016, modificada por la Resolución 1529 de 2026",
+              "article": "Anexo Técnico 2, tipo de cotizante 59",
+              "url": "https://www.medellin.gov.co/normograma/docs/astrea/docs/resolucion_minsaludps_2388_2016.htm",
+              "published": "2026-07-27",
+              "consulted": "2026-12-27"
+            }
+          },
+          "pension_exempt": null,
+          "base": {
+            "amount": {
+              "amount_minor": "1600000000",
+              "currency": "COP"
+            },
+            "rate": 400000,
+            "source": {
+              "norm": "Ley 2277 de 2022",
+              "article": "art. 89 inc. 3",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
+              "published": "2022-12-13",
+              "consulted": "2026-12-27"
+            },
+            "minimum": {
+              "amount": {
+                "amount_minor": "192774600",
+                "currency": "COP"
+              },
+              "source": {
+                "norm": "Ley 797 de 2003",
+                "article": "art. 5 (art. 18 Ley 100 de 1993)",
+                "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_0100_1993.html",
+                "published": "2003-01-29",
+                "consulted": "2026-12-27"
+              }
+            },
+            "maximum": {
+              "amount": {
+                "amount_minor": "4819365000",
+                "currency": "COP"
+              },
+              "source": {
+                "norm": "Ley 797 de 2003",
+                "article": "art. 5 (art. 18 Ley 100 de 1993)",
+                "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_0100_1993.html",
+                "published": "2003-01-29",
+                "consulted": "2026-12-27"
+              }
+            }
+          },
+          "health": {
+            "rate": 135000,
+            "amount": {
+              "amount_minor": "216000000",
+              "currency": "COP"
+            },
+            "source": {
+              "norm": "Ley 2646 de 2026",
+              "article": "art. 25 (art. 204 Ley 100 de 1993)",
+              "url": "https://dapre.presidencia.gov.co/normativa/normativa/LEY%20No.%202646%20DEL%2024%20DICIEMBRE%20DE%202026%201.pdf",
+              "published": "2026-12-24",
+              "consulted": "2026-12-27"
+            }
+          },
+          "pension": {
+            "rate": 160000,
+            "amount": {
+              "amount_minor": "256000000",
+              "currency": "COP"
+            },
+            "source": {
+              "norm": "Ley 2381 de 2024 (Sentencia C-264 de 2026)",
+              "article": "art. 20",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2381_2024.html",
+              "published": "2024-07-16",
+              "consulted": "2026-12-27"
+            }
+          },
+          "solidarity_fund": {
+            "rate": 5000,
+            "amount": {
+              "amount_minor": "8000000",
+              "currency": "COP"
+            },
+            "source": {
+              "norm": "Ley 2381 de 2024 (Sentencia C-264 de 2026)",
+              "article": "arts. 20 y 26 num. 1 lit. a",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2381_2024.html",
+              "published": "2024-07-16",
+              "consulted": "2026-12-27"
+            }
+          },
+          "subsistence_fund": {
+            "rate": 13000,
+            "amount": {
+              "amount_minor": "20800000",
+              "currency": "COP"
+            },
+            "source": {
+              "norm": "Ley 2381 de 2024 (Sentencia C-264 de 2026)",
+              "article": "arts. 20 y 26, Subcuenta de Subsistencia, lit. a",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2381_2024.html",
+              "published": "2024-07-16",
+              "consulted": "2026-12-27"
+            }
+          },
+          "risk": {
+            "by_client": {
+              "met": false,
+              "source": {
+                "norm": "Decreto 1072 de 2015, modificado por el Decreto 1273 de 2018",
+                "article": "art. 2.2.4.2.2.13",
+                "url": "https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=72173",
+                "published": "2018-07-23",
+                "consulted": "2026-12-27"
+              }
+            },
+            "contribution": {
+              "rate": 5220,
+              "amount": {
+                "amount_minor": "8360000",
+                "currency": "COP"
+              },
+              "source": {
+                "norm": "Decreto 1072 de 2015",
+                "article": "art. 2.2.4.3.5",
+                "url": "https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=72173",
+                "published": "2015-05-26",
+                "consulted": "2026-12-27"
+              }
+            }
+          },
+          "rounding": {
+            "norm": "Decreto 780 de 2016, modificado por el Decreto 1990 de 2016",
+            "article": "art. 3.2.1.5",
+            "url": "https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=77813",
+            "published": "2016-12-06",
+            "consulted": "2026-12-27"
+          },
+          "total": {
+            "amount_minor": "509160000",
+            "currency": "COP"
+          }
+        }
+      }
+    }
+  },
+  {
+    "question": {
+      "contributions@1": {
+        "month": 4,
+        "fees": {
+          "amount_minor": "9500000000",
+          "currency": "COP"
+        },
+        "days": 30,
+        "risk": "II",
+        "pension_exempt": null,
+        "pension_transition": true
+      }
+    },
+    "receipt": {
+      "schema": "sereno.receipt/v1",
+      "package": "co-2027",
+      "revision": 1,
+      "package_hash": "06fbf17cb9d8376a0ce8d77381bd53866dcca693103f23707772ec68987773c4",
+      "question_hash": "1133e67c2989afd86416ccf84cf4b48c670fd7b36f3069d4dd9e46fe8e82efa3",
+      "answer": {
+        "contributions@1": {
+          "required": {
+            "met": true,
+            "source": {
+              "norm": "Ley 2277 de 2022",
+              "article": "art. 89 inc. 3",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
+              "published": "2022-12-13",
+              "consulted": "2026-12-27"
+            }
+          },
+          "part_of_month": {
+            "met": false,
+            "source": {
+              "norm": "Resolución 2388 de 2016, modificada por la Resolución 1529 de 2026",
+              "article": "Anexo Técnico 2, tipo de cotizante 59",
+              "url": "https://www.medellin.gov.co/normograma/docs/astrea/docs/resolucion_minsaludps_2388_2016.htm",
+              "published": "2026-07-27",
+              "consulted": "2026-12-27"
+            }
+          },
+          "pension_exempt": null,
+          "base": {
+            "amount": {
+              "amount_minor": "3800000000",
+              "currency": "COP"
+            },
+            "rate": 400000,
+            "source": {
+              "norm": "Ley 2277 de 2022",
+              "article": "art. 89 inc. 3",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
+              "published": "2022-12-13",
+              "consulted": "2026-12-27"
+            },
+            "minimum": {
+              "amount": {
+                "amount_minor": "192774600",
+                "currency": "COP"
+              },
+              "source": {
+                "norm": "Ley 797 de 2003",
+                "article": "art. 5 (art. 18 Ley 100 de 1993)",
+                "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_0100_1993.html",
+                "published": "2003-01-29",
+                "consulted": "2026-12-27"
+              }
+            },
+            "maximum": {
+              "amount": {
+                "amount_minor": "4819365000",
+                "currency": "COP"
+              },
+              "source": {
+                "norm": "Ley 797 de 2003",
+                "article": "art. 5 (art. 18 Ley 100 de 1993)",
+                "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_0100_1993.html",
+                "published": "2003-01-29",
+                "consulted": "2026-12-27"
+              }
+            }
+          },
+          "health": {
+            "rate": 140000,
+            "amount": {
+              "amount_minor": "532000000",
+              "currency": "COP"
+            },
+            "source": {
+              "norm": "Ley 2646 de 2026",
+              "article": "art. 25 (art. 204 Ley 100 de 1993)",
+              "url": "https://dapre.presidencia.gov.co/normativa/normativa/LEY%20No.%202646%20DEL%2024%20DICIEMBRE%20DE%202026%201.pdf",
+              "published": "2026-12-24",
+              "consulted": "2026-12-27"
+            }
+          },
+          "pension": {
+            "rate": 160000,
+            "amount": {
+              "amount_minor": "608000000",
+              "currency": "COP"
+            },
+            "source": {
+              "norm": "Decreto 4982 de 2007",
+              "article": "art. 1 (art. 2.2.3.1.6 DUR 1833 de 2016)",
+              "url": "https://normativa.colpensiones.gov.co/colpens/compilacion/docs/decreto_4982_2007.htm",
+              "published": "2007-12-27",
+              "consulted": "2026-12-27"
+            }
+          },
+          "solidarity_fund": {
+            "rate": 5000,
+            "amount": {
+              "amount_minor": "19000000",
+              "currency": "COP"
+            },
+            "source": {
+              "norm": "Decreto 3771 de 2007",
+              "article": "art. 6 num. 1 lit. a (art. 27 Ley 100 de 1993)",
+              "url": "https://normativa.colpensiones.gov.co/colpens/compilacion/docs/decreto_3771_2007.htm",
+              "published": "2007-10-01",
+              "consulted": "2026-12-27"
+            }
+          },
+          "subsistence_fund": {
+            "rate": 13000,
+            "amount": {
+              "amount_minor": "49400000",
+              "currency": "COP"
+            },
+            "source": {
+              "norm": "Decreto 3771 de 2007",
+              "article": "art. 6 num. 2 lits. a y b (art. 27 Ley 100 de 1993)",
+              "url": "https://normativa.colpensiones.gov.co/colpens/compilacion/docs/decreto_3771_2007.htm",
+              "published": "2007-10-01",
+              "consulted": "2026-12-27"
+            }
+          },
+          "risk": {
+            "by_client": {
+              "met": false,
+              "source": {
+                "norm": "Decreto 1072 de 2015, modificado por el Decreto 1273 de 2018",
+                "article": "art. 2.2.4.2.2.13",
+                "url": "https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=72173",
+                "published": "2018-07-23",
+                "consulted": "2026-12-27"
+              }
+            },
+            "contribution": {
+              "rate": 10440,
+              "amount": {
+                "amount_minor": "39680000",
+                "currency": "COP"
+              },
+              "source": {
+                "norm": "Decreto 1072 de 2015",
+                "article": "art. 2.2.4.3.5",
+                "url": "https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=72173",
+                "published": "2015-05-26",
+                "consulted": "2026-12-27"
+              }
+            }
+          },
+          "rounding": {
+            "norm": "Decreto 780 de 2016, modificado por el Decreto 1990 de 2016",
+            "article": "art. 3.2.1.5",
+            "url": "https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=77813",
+            "published": "2016-12-06",
+            "consulted": "2026-12-27"
+          },
+          "total": {
+            "amount_minor": "1248080000",
+            "currency": "COP"
+          }
+        }
+      }
+    }
+  },
+  {
+    "question": {
+      "contributions@1": {
+        "month": 1,
+        "fees": {
+          "amount_minor": "1600000000",
+          "currency": "COP"
+        },
+        "days": 30,
+        "risk": "I",
+        "pension_exempt": null,
+        "pension_transition": false
+      }
+    },
+    "receipt": {
+      "schema": "sereno.receipt/v1",
+      "package": "co-2027",
+      "revision": 1,
+      "package_hash": "06fbf17cb9d8376a0ce8d77381bd53866dcca693103f23707772ec68987773c4",
+      "question_hash": "3494646690a3c8b9280a03e26cabcbec726d24060a46c8434cf9f49d3de6871d",
+      "answer": {
+        "contributions@1": {
+          "required": {
+            "met": true,
+            "source": {
+              "norm": "Ley 2277 de 2022",
+              "article": "art. 89 inc. 3",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
+              "published": "2022-12-13",
+              "consulted": "2026-12-27"
+            }
+          },
+          "part_of_month": {
+            "met": false,
+            "source": {
+              "norm": "Resolución 2388 de 2016, modificada por la Resolución 1529 de 2026",
+              "article": "Anexo Técnico 2, tipo de cotizante 59",
+              "url": "https://www.medellin.gov.co/normograma/docs/astrea/docs/resolucion_minsaludps_2388_2016.htm",
+              "published": "2026-07-27",
+              "consulted": "2026-12-27"
+            }
+          },
+          "pension_exempt": null,
+          "base": {
+            "amount": {
+              "amount_minor": "640000000",
+              "currency": "COP"
+            },
+            "rate": 400000,
+            "source": {
+              "norm": "Ley 2277 de 2022",
+              "article": "art. 89 inc. 3",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
+              "published": "2022-12-13",
+              "consulted": "2026-12-27"
+            },
+            "minimum": {
+              "amount": {
+                "amount_minor": "192774600",
+                "currency": "COP"
+              },
+              "source": {
+                "norm": "Ley 797 de 2003",
+                "article": "art. 5 (art. 18 Ley 100 de 1993)",
+                "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_0100_1993.html",
+                "published": "2003-01-29",
+                "consulted": "2026-12-27"
+              }
+            },
+            "maximum": {
+              "amount": {
+                "amount_minor": "4819365000",
+                "currency": "COP"
+              },
+              "source": {
+                "norm": "Ley 797 de 2003",
+                "article": "art. 5 (art. 18 Ley 100 de 1993)",
+                "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_0100_1993.html",
+                "published": "2003-01-29",
+                "consulted": "2026-12-27"
+              }
+            }
+          },
+          "health": {
+            "rate": 130000,
+            "amount": {
+              "amount_minor": "83200000",
+              "currency": "COP"
+            },
+            "source": {
+              "norm": "Ley 2646 de 2026",
+              "article": "art. 25 (art. 204 Ley 100 de 1993)",
+              "url": "https://dapre.presidencia.gov.co/normativa/normativa/LEY%20No.%202646%20DEL%2024%20DICIEMBRE%20DE%202026%201.pdf",
+              "published": "2026-12-24",
+              "consulted": "2026-12-27"
+            }
+          },
+          "pension": {
+            "rate": 160000,
+            "amount": {
+              "amount_minor": "102400000",
+              "currency": "COP"
+            },
+            "source": {
+              "norm": "Decreto 4982 de 2007",
+              "article": "art. 1 (art. 2.2.3.1.6 DUR 1833 de 2016)",
+              "url": "https://normativa.colpensiones.gov.co/colpens/compilacion/docs/decreto_4982_2007.htm",
+              "published": "2007-12-27",
+              "consulted": "2026-12-27"
+            }
+          },
+          "solidarity_fund": null,
+          "subsistence_fund": null,
+          "risk": {
+            "by_client": {
+              "met": false,
+              "source": {
+                "norm": "Decreto 1072 de 2015, modificado por el Decreto 1273 de 2018",
+                "article": "art. 2.2.4.2.2.13",
+                "url": "https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=72173",
+                "published": "2018-07-23",
+                "consulted": "2026-12-27"
+              }
+            },
+            "contribution": {
+              "rate": 5220,
+              "amount": {
+                "amount_minor": "3350000",
+                "currency": "COP"
+              },
+              "source": {
+                "norm": "Decreto 1072 de 2015",
+                "article": "art. 2.2.4.3.5",
+                "url": "https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=72173",
+                "published": "2015-05-26",
+                "consulted": "2026-12-27"
+              }
+            }
+          },
+          "rounding": {
+            "norm": "Decreto 780 de 2016, modificado por el Decreto 1990 de 2016",
+            "article": "art. 3.2.1.5",
+            "url": "https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=77813",
+            "published": "2016-12-06",
+            "consulted": "2026-12-27"
+          },
+          "total": {
+            "amount_minor": "188950000",
+            "currency": "COP"
+          }
+        }
+      }
+    }
+  },
+  {
+    "question": {
+      "contributions@1": {
+        "month": 2,
+        "fees": {
+          "amount_minor": "500000000",
+          "currency": "COP"
+        },
+        "days": 30,
+        "risk": "I",
+        "pension_exempt": null,
+        "pension_transition": false
+      }
+    },
+    "receipt": {
+      "schema": "sereno.receipt/v1",
+      "package": "co-2027",
+      "revision": 1,
+      "package_hash": "06fbf17cb9d8376a0ce8d77381bd53866dcca693103f23707772ec68987773c4",
+      "question_hash": "6013b8e17c603b3d2466b18bb1502788be4fdd2b819bef968050f5d2fa126328",
+      "answer": {
+        "contributions@1": {
+          "required": {
+            "met": true,
+            "source": {
+              "norm": "Ley 2277 de 2022",
+              "article": "art. 89 inc. 3",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
+              "published": "2022-12-13",
+              "consulted": "2026-12-27"
+            }
+          },
+          "part_of_month": {
+            "met": false,
+            "source": {
+              "norm": "Resolución 2388 de 2016, modificada por la Resolución 1529 de 2026",
+              "article": "Anexo Técnico 2, tipo de cotizante 59",
+              "url": "https://www.medellin.gov.co/normograma/docs/astrea/docs/resolucion_minsaludps_2388_2016.htm",
+              "published": "2026-07-27",
+              "consulted": "2026-12-27"
+            }
+          },
+          "pension_exempt": null,
+          "base": {
+            "amount": {
+              "amount_minor": "200000000",
+              "currency": "COP"
+            },
+            "rate": 400000,
+            "source": {
+              "norm": "Ley 2277 de 2022",
+              "article": "art. 89 inc. 3",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
+              "published": "2022-12-13",
+              "consulted": "2026-12-27"
+            },
+            "minimum": {
+              "amount": {
+                "amount_minor": "192774600",
+                "currency": "COP"
+              },
+              "source": {
+                "norm": "Ley 797 de 2003",
+                "article": "art. 5 (art. 18 Ley 100 de 1993)",
+                "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_0100_1993.html",
+                "published": "2003-01-29",
+                "consulted": "2026-12-27"
+              }
+            },
+            "maximum": {
+              "amount": {
+                "amount_minor": "4819365000",
+                "currency": "COP"
+              },
+              "source": {
+                "norm": "Ley 797 de 2003",
+                "article": "art. 5 (art. 18 Ley 100 de 1993)",
+                "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_0100_1993.html",
+                "published": "2003-01-29",
+                "consulted": "2026-12-27"
+              }
+            }
+          },
+          "health": {
+            "rate": 125000,
+            "amount": {
+              "amount_minor": "25000000",
+              "currency": "COP"
+            },
+            "source": {
+              "norm": "Ley 2646 de 2026",
+              "article": "art. 25 (art. 204 Ley 100 de 1993)",
+              "url": "https://dapre.presidencia.gov.co/normativa/normativa/LEY%20No.%202646%20DEL%2024%20DICIEMBRE%20DE%202026%201.pdf",
+              "published": "2026-12-24",
+              "consulted": "2026-12-27"
+            }
+          },
+          "pension": {
+            "rate": 160000,
+            "amount": {
+              "amount_minor": "32000000",
+              "currency": "COP"
+            },
+            "source": {
+              "norm": "Decreto 4982 de 2007",
+              "article": "art. 1 (art. 2.2.3.1.6 DUR 1833 de 2016)",
+              "url": "https://normativa.colpensiones.gov.co/colpens/compilacion/docs/decreto_4982_2007.htm",
+              "published": "2007-12-27",
+              "consulted": "2026-12-27"
+            }
+          },
+          "solidarity_fund": null,
+          "subsistence_fund": null,
+          "risk": {
+            "by_client": {
+              "met": false,
+              "source": {
+                "norm": "Decreto 1072 de 2015, modificado por el Decreto 1273 de 2018",
+                "article": "art. 2.2.4.2.2.13",
+                "url": "https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=72173",
+                "published": "2018-07-23",
+                "consulted": "2026-12-27"
+              }
+            },
+            "contribution": {
+              "rate": 5220,
+              "amount": {
+                "amount_minor": "1050000",
+                "currency": "COP"
+              },
+              "source": {
+                "norm": "Decreto 1072 de 2015",
+                "article": "art. 2.2.4.3.5",
+                "url": "https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=72173",
+                "published": "2015-05-26",
+                "consulted": "2026-12-27"
+              }
+            }
+          },
+          "rounding": {
+            "norm": "Decreto 780 de 2016, modificado por el Decreto 1990 de 2016",
+            "article": "art. 3.2.1.5",
+            "url": "https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=77813",
+            "published": "2016-12-06",
+            "consulted": "2026-12-27"
+          },
+          "total": {
+            "amount_minor": "58050000",
             "currency": "COP"
           }
         }

@@ -15,8 +15,8 @@ struct Case {
 /// responsible for VAT and nothing else, and in the simple regime.
 const FILING: &str = include_str!("receipts/filing-1.json");
 /// The same way: one contract, less than the minimum wage, twelve days of a
-/// month, each side of the funds and of who pays the risk, and exempt from
-/// pension.
+/// month, each side of the funds and of who pays the risk, exempt from
+/// pension, and before and after the reform of 2027.
 const CONTRIBUTIONS: &str = include_str!("receipts/contributions-1.json");
 
 fn cases(text: &str) -> serde_json::Result<Vec<Case>> {
@@ -29,15 +29,15 @@ fn case() -> Case {
 
 #[test]
 fn a_receipt_is_the_one_anybody_would_compute() {
-    let then = packages()
-        .iter()
-        .find(|package| package.id == "co-2026" && package.revision == 1);
-    let then = then.expect("a revision is never removed");
-    for (text, count) in [(FILING, 3), (CONTRIBUTIONS, 7)] {
+    for (text, count) in [(FILING, 3), (CONTRIBUTIONS, 12)] {
         let written: Vec<Value> = serde_json::from_str(text).expect("JSON");
         assert_eq!(written.len(), count);
         for (case, written) in cases(text).expect("the cases").iter().zip(written) {
             let Case { question, receipt } = case;
+            let then = packages().iter().find(|package| {
+                package.id == receipt.package && package.revision == receipt.revision
+            });
+            let then = then.expect("a revision is never removed");
             assert_eq!(then.receipt(question).as_ref(), Ok(receipt));
             assert_eq!(receipt.replay(question), Ok(()));
             let read = json!({ "question": question, "receipt": receipt });

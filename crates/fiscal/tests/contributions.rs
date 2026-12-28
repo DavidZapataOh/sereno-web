@@ -1,7 +1,7 @@
 //! What a contractor pays to health, pension and occupational risks.
 
 use common::{Currency, Money};
-use fiscal::{ContributionFacts, Contributions, FiscalError, RiskClass, package};
+use fiscal::{ContributionFacts, Contributions, Exemption, FiscalError, RiskClass, package};
 use proptest::prelude::*;
 
 const WAGE: i64 = 1_750_905;
@@ -12,7 +12,8 @@ const fn month(fees: i64) -> ContributionFacts {
         fees: Money::new(fees * 100, Currency::COP),
         days: 30,
         risk: Some(RiskClass::I),
-        pension_exempt: false,
+        pension_exempt: None,
+        pension_transition: false,
     }
 }
 
@@ -102,6 +103,125 @@ fn the_funds_start_at_four_minimum_wages_and_grow_from_sixteen() {
 }
 
 #[test]
+fn health_grows_with_the_base_from_2027() {
+    const WAGE: i64 = 1_927_746;
+    let co = package("co-2027").expect("the package");
+    let health = |month, days, base: i64| {
+        let facts = ContributionFacts {
+            month,
+            days,
+            fees: Money::new(base * 250, Currency::COP),
+            ..self::month(0)
+        };
+        let answer = co.contributions(&facts).expect("an answer");
+        assert_eq!(pesos(answer.base.amount), base);
+        assert_eq!(answer.health.source.norm, "Ley 2646 de 2026");
+        (answer.health.rate, pesos(answer.health.amount))
+    };
+    for (base, rate, amount) in [
+        (WAGE, 125_000, 241_000),
+        (3 * WAGE, 125_000, 723_000),
+        (3 * WAGE + 1, 130_000, 751_900),
+        (4 * WAGE, 130_000, 1_002_500),
+        (4 * WAGE + 1, 135_000, 1_041_000),
+        (10 * WAGE, 135_000, 2_602_500),
+        (10 * WAGE + 1, 140_000, 2_698_900),
+        (25 * WAGE, 140_000, 6_747_200),
+    ] {
+        for month in [1, 12] {
+            assert_eq!(health(month, 30, base), (rate, amount), "{base}");
+        }
+    }
+    // Under a minimum wage, as only part of a month can be.
+    assert_eq!(health(1, 10, 642_582), (125_000, 80_400));
+    // The days do not bring a bracket closer.
+    assert_eq!(health(1, 10, 6_000_000), (130_000, 780_000));
+}
+
+#[test]
+fn the_reform_raises_the_fund_from_april_2027_but_for_the_transition() {
+    const WAGE: i64 = 1_927_746;
+    let co = package("co-2027").expect("the package");
+    let funds = |month, base: i64, pension_transition| {
+        let facts = ContributionFacts {
+            month,
+            fees: Money::new(base * 250, Currency::COP),
+            pension_transition,
+            ..self::month(0)
+        };
+        let answer = co.contributions(&facts).expect("an answer");
+        assert_eq!(pesos(answer.base.amount), base);
+        let pension = answer.pension.expect("a pension");
+        assert_eq!(pension.rate, 160_000);
+        let reformed = month > 3 && !pension_transition;
+        let mut rates = [0; 2];
+        let funds = [answer.solidarity_fund, answer.subsistence_fund];
+        for (rate, fund) in rates.iter_mut().zip(funds.iter().flatten()) {
+            *rate = fund.rate;
+            let reform = fund.source.norm.starts_with("Ley 2381 de 2024");
+            assert_eq!(reform, reformed, "{month}");
+        }
+        let reform = pension.source.norm.starts_with("Ley 2381 de 2024");
+        assert_eq!(reform, reformed, "{month}");
+        rates
+    };
+    for (base, before, after) in [
+        (4 * WAGE - 1, [0, 0], [0, 0]),
+        (4 * WAGE, [5_000, 5_000], [5_000, 10_000]),
+        (7 * WAGE - 1, [5_000, 5_000], [5_000, 10_000]),
+        (7 * WAGE, [5_000, 5_000], [5_000, 13_000]),
+        (11 * WAGE - 1, [5_000, 5_000], [5_000, 13_000]),
+        (11 * WAGE, [5_000, 5_000], [5_000, 20_000]),
+        (16 * WAGE - 1, [5_000, 5_000], [5_000, 20_000]),
+        (16 * WAGE, [5_000, 7_000], [5_000, 20_000]),
+        (17 * WAGE, [5_000, 7_000], [5_000, 20_000]),
+        (17 * WAGE + 1, [5_000, 9_000], [5_000, 20_000]),
+        (18 * WAGE + 1, [5_000, 11_000], [5_000, 20_000]),
+        (19 * WAGE - 1, [5_000, 11_000], [5_000, 20_000]),
+        (19 * WAGE, [5_000, 11_000], [5_000, 23_000]),
+        (20 * WAGE, [5_000, 13_000], [5_000, 23_000]),
+        (20 * WAGE + 1, [5_000, 15_000], [5_000, 25_000]),
+    ] {
+        assert_eq!(funds(3, base, false), before, "{base}");
+        assert_eq!(funds(4, base, false), after, "{base}");
+        assert_eq!(funds(12, base, false), after, "{base}");
+        for month in [3, 4, 12] {
+            assert_eq!(funds(month, base, true), before, "{base}");
+        }
+    }
+}
+
+#[test]
+fn before_the_reform_the_transition_changes_nothing() {
+    let facts = month(100_000_000);
+    let transition = ContributionFacts {
+        pension_transition: true,
+        ..facts
+    };
+    assert_eq!(answer(&transition), answer(&facts));
+}
+
+#[test]
+fn whether_age_still_exempts_after_the_reform_is_not_guessed() {
+    let co = package("co-2027").expect("the package");
+    let asked = |month, exemption| {
+        co.contributions(&ContributionFacts {
+            month,
+            pension_exempt: Some(exemption),
+            ..self::month(4_800_000)
+        })
+    };
+    assert!(asked(3, Exemption::Age).is_ok());
+    for month in [4, 12] {
+        assert!(asked(month, Exemption::Pensioner).is_ok());
+        assert!(matches!(
+            asked(month, Exemption::Age),
+            Err(FiscalError::Unsettled { .. })
+        ));
+    }
+}
+
+#[test]
 fn the_funds_do_not_start_earlier_in_part_of_a_month() {
     // A base of 6,000,000: under four minimum wages, but not under ten days of
     // them.
@@ -116,18 +236,21 @@ fn the_funds_do_not_start_earlier_in_part_of_a_month() {
 
 #[test]
 fn who_is_exempt_pays_neither_pension_nor_its_funds() {
-    let exempt = |fees| {
-        answer(&ContributionFacts {
-            pension_exempt: true,
-            ..month(fees)
-        })
-    };
-    assert_eq!(pesos(exempt(4_800_000).total), 250_100);
-    let answer = exempt(120_000_000);
-    assert!(answer.pension_exempt.met);
-    assert_eq!(answer.pension, None);
-    assert_eq!(answer.solidarity_fund, None);
-    assert_eq!(answer.subsistence_fund, None);
+    for (exemption, subtype) in [(Exemption::Pensioner, "2"), (Exemption::Age, "3")] {
+        let exempt = |fees| {
+            answer(&ContributionFacts {
+                pension_exempt: Some(exemption),
+                ..month(fees)
+            })
+        };
+        assert_eq!(pesos(exempt(4_800_000).total), 250_100);
+        let answer = exempt(120_000_000);
+        let source = answer.pension_exempt.expect("a source");
+        assert!(source.article.ends_with(subtype), "{exemption:?}");
+        assert_eq!(answer.pension, None);
+        assert_eq!(answer.solidarity_fund, None);
+        assert_eq!(answer.subsistence_fund, None);
+    }
 }
 
 #[test]

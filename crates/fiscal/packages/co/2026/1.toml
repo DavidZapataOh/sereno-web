@@ -309,14 +309,26 @@ url = "https://www.medellin.gov.co/normograma/docs/astrea/docs/resolucion_minsal
 published = "2026-07-27"
 consulted = "2026-12-27"
 
-[[parameters.pension_exempt]]
+[[parameters.pension_exempt_pensioner]]
 value = "rule"
 from = "2026-01-01"
 to = "2026-12-31"
 
-[parameters.pension_exempt.source]
+[parameters.pension_exempt_pensioner.source]
 norm = "Resolución 2388 de 2016, modificada por la Resolución 1529 de 2026"
-article = "Anexo Técnico 2, subtipos de cotizante 2 y 3"
+article = "Anexo Técnico 2, subtipo de cotizante 2"
+url = "https://www.medellin.gov.co/normograma/docs/astrea/docs/resolucion_minsaludps_2388_2016.htm"
+published = "2026-07-27"
+consulted = "2026-12-27"
+
+[[parameters.pension_exempt_age]]
+value = "rule"
+from = "2026-01-01"
+to = "2026-12-31"
+
+[parameters.pension_exempt_age.source]
+norm = "Resolución 2388 de 2016, modificada por la Resolución 1529 de 2026"
+article = "Anexo Técnico 2, subtipo de cotizante 3"
 url = "https://www.medellin.gov.co/normograma/docs/astrea/docs/resolucion_minsaludps_2388_2016.htm"
 published = "2026-07-27"
 consulted = "2026-12-27"
