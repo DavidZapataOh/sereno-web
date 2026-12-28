@@ -12,7 +12,7 @@ use std::sync::LazyLock;
 use sha2::{Digest as _, Sha256};
 use time::Date;
 
-pub use filing::{Filing, FilingFacts, Limit};
+pub use filing::{Condition, Filing, FilingFacts, Limit};
 pub use package::{Package, PackageError, Parameter, Source, Value};
 
 static PACKAGES: LazyLock<Vec<Package>> = LazyLock::new(|| {
@@ -80,6 +80,18 @@ impl Package {
                 name: name.to_owned(),
                 on,
             })
+    }
+
+    /// Where the law says something that has no figure.
+    fn rule(&self, name: &str, on: Date) -> Result<&Source, FiscalError> {
+        match self.parameter(name, on)? {
+            Parameter {
+                value: Value::Rule,
+                source,
+                ..
+            } => Ok(source),
+            _ => Err(self.wrong_unit(name)),
+        }
     }
 
     fn wrong_unit(&self, name: &str) -> FiscalError {

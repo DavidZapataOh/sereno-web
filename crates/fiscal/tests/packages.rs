@@ -106,7 +106,7 @@ fn the_hash_is_the_published_one() {
         hashes,
         [(
             "co-2026",
-            "d5456cae691df6303d305b038dd455ff5dda1594cd4024d5fd9d96f63f3acd16".to_owned()
+            "1934c2e05760ecf5969d8eb916d8ae2d8b650cd2ac9c1f5630a76de2f9169547".to_owned()
         )]
     );
 }

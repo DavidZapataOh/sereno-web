@@ -1,8 +1,9 @@
 //! Who must file for 2026, one peso around each limit.
 
 use common::{Currency, Money};
-use fiscal::{FilingFacts, FiscalError, Package, package};
+use fiscal::{FilingFacts, FiscalError, Package, Value, package};
 use proptest::prelude::*;
+use time::macros::date;
 
 /// 1,400 and 4,500 UVT of 52,374 pesos, rounded to the thousand by article 868.
 const LIMIT: i64 = 73_324_000;
@@ -23,6 +24,7 @@ const NOTHING: FilingFacts = FilingFacts {
     purchases: pesos(0),
     deposits: pesos(0),
     vat_responsible: false,
+    simple_regime: false,
 };
 
 type Change = fn(&mut FilingFacts, Money);
@@ -49,7 +51,7 @@ fn each_limit_alone_makes_somebody_file_from_its_first_peso() {
             let filing = co().filing(&facts).expect("an answer");
             assert_eq!(filing.must_file, files, "{name} {amount}");
             for limit in &filing.limits {
-                assert_eq!(limit.reached, files && limit.name == name, "{name}");
+                assert_eq!(limit.exceeded, files && limit.name == name, "{name}");
                 let own = if limit.name == name { amount } else { 0 };
                 assert_eq!(limit.amount, pesos(own), "{name}");
             }
@@ -68,22 +70,41 @@ fn the_answer_says_each_limit_and_its_norm() {
             .split_once('(')
             .expect("the Estatuto")
             .1;
-        (limit.name, limit.uvt, limit.limit, law)
+        (limit.name, limit.uvt, limit.limit, limit.inclusive, law)
     });
     let limit = pesos(LIMIT);
     assert_eq!(
         said,
         [
-            ("filing_equity", 4_500, pesos(EQUITY), "art. 592 num. 1 ET)"),
-            ("filing_income", 1_400, limit, "art. 592 num. 1 ET)"),
+            (
+                "filing_equity",
+                4_500,
+                pesos(EQUITY),
+                false,
+                "art. 592 num. 1 ET)"
+            ),
+            ("filing_income", 1_400, limit, true, "art. 592 num. 1 ET)"),
             (
                 "filing_card_spending",
                 1_400,
                 limit,
+                false,
                 "art. 594-3 lit. a ET)"
             ),
-            ("filing_purchases", 1_400, limit, "art. 594-3 lit. b ET)"),
-            ("filing_deposits", 1_400, limit, "art. 594-3 lit. c ET)"),
+            (
+                "filing_purchases",
+                1_400,
+                limit,
+                false,
+                "art. 594-3 lit. b ET)"
+            ),
+            (
+                "filing_deposits",
+                1_400,
+                limit,
+                false,
+                "art. 594-3 lit. c ET)"
+            ),
         ]
     );
 }
@@ -95,7 +116,38 @@ fn who_is_responsible_for_vat_files_whatever_they_had() {
         ..NOTHING
     });
     let filing = filing.expect("an answer");
-    assert!(filing.must_file && filing.limits.iter().all(|limit| !limit.reached));
+    assert!(filing.must_file && filing.limits.iter().all(|limit| !limit.exceeded));
+    assert!(filing.vat_responsible.met && !filing.simple_regime.met);
+    let article = &filing.vat_responsible.source.article;
+    assert_eq!(article, "art. 1.6.1.13.2.7 num. 2 (art. 592 num. 1 ET)");
+}
+
+#[test]
+fn who_is_in_the_simple_regime_never_files_this_return() {
+    let filing = co().filing(&FilingFacts {
+        income: pesos(LIMIT * 2),
+        vat_responsible: true,
+        simple_regime: true,
+        ..NOTHING
+    });
+    let filing = filing.expect("an answer");
+    assert!(!filing.must_file && filing.simple_regime.met);
+    assert!(filing.limits[1].exceeded && filing.vat_responsible.met);
+    let article = &filing.simple_regime.source.article;
+    assert_eq!(article, "art. 1.6.1.13.2.7 num. 4");
+}
+
+#[test]
+fn the_limits_are_those_of_the_last_day_of_the_year() {
+    let mut changed = co().clone();
+    let uvt = changed.parameters.get_mut("uvt").expect("the UVT");
+    uvt.push(uvt[0].clone());
+    uvt[0].to = date!(2026 - 12 - 30);
+    uvt[1].from = date!(2026 - 12 - 31);
+    uvt[1].value = Value::Pesos(100_000);
+    assert_eq!(changed.check(), Ok(()));
+    let filing = changed.filing(&NOTHING).expect("an answer");
+    assert_eq!(filing.limits[1].limit, pesos(140_000_000));
 }
 
 #[test]
@@ -123,6 +175,14 @@ fn a_limit_missing_or_in_another_unit_is_never_guessed() {
     assert!(matches!(
         mixed.filing(&NOTHING),
         Err(FiscalError::WrongUnit { name, .. }) if name == "filing_income"
+    ));
+    let mut figure = co().clone();
+    let uvt = figure.parameters["uvt"].clone();
+    let simple = "filing_simple_regime";
+    figure.parameters.insert(simple.to_owned(), uvt);
+    assert!(matches!(
+        figure.filing(&NOTHING),
+        Err(FiscalError::WrongUnit { name, .. }) if name == simple
     ));
 }
 

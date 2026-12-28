@@ -39,6 +39,8 @@ pub enum Value {
     Pesos(u32),
     /// What the law gives in UVT.
     Uvt(u32),
+    /// What the law says without a figure.
+    Rule,
 }
 
 /// Where the law says it.
