@@ -45,6 +45,7 @@ jobs:
           --config="$GITHUB_WORKSPACE/apps/web/lighthouserc.json"
           --collect.url="$TARGET_URL/"
           --collect.url="$TARGET_URL/medidor"
+          --collect.url="$TARGET_URL/debo-declarar"
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

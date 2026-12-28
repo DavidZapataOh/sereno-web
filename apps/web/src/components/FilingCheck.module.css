@@ -1,0 +1,334 @@
+.check {
+  display: grid;
+  gap: 20px;
+  align-items: start;
+}
+
+.form {
+  display: grid;
+  gap: 20px;
+  min-inline-size: 0;
+}
+
+.group,
+.result {
+  min-inline-size: 0;
+  margin: 0;
+  padding: clamp(22px, 2.4vw, 34px);
+  border: 1px solid rgb(15 20 48 / 0.05);
+  border-radius: 28px;
+  background: #fff;
+  box-shadow: var(--shadow-card);
+}
+
+/* A legend sits on the border unless it floats. */
+.group legend {
+  float: inline-start;
+  inline-size: 100%;
+  padding: 0;
+  font-size: 1.45rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.group legend + * {
+  clear: both;
+}
+
+.note {
+  padding-block-start: 6px;
+  color: var(--ink-2);
+}
+
+.question {
+  padding-block-start: 20px;
+}
+
+.question label {
+  font-weight: 600;
+}
+
+.amount {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-block-size: 56px;
+  margin-block-start: 8px;
+  padding-inline: 18px;
+  border: 1.5px solid rgb(15 20 48 / 0.16);
+  border-radius: 16px;
+  background: var(--mist-50);
+  font-size: 1.3rem;
+  font-weight: 600;
+  transition:
+    border-color var(--dur) var(--ease-exhale),
+    box-shadow var(--dur) var(--ease-exhale);
+}
+
+.amount:focus-within {
+  border-color: var(--night-900);
+  box-shadow: 0 0 0 4px rgb(247 181 56 / 0.35);
+}
+
+.amount input {
+  flex: 1;
+  align-self: stretch;
+  min-inline-size: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font: inherit;
+  caret-color: var(--lantern-600);
+}
+
+.amount input::placeholder {
+  color: var(--ink-3);
+}
+
+.help {
+  margin-block-start: 8px;
+  color: var(--ink-3);
+  font-size: 0.9rem;
+}
+
+.option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-block-size: 48px;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.note + .option {
+  margin-block-start: 10px;
+}
+
+.option input {
+  flex: none;
+  inline-size: 20px;
+  block-size: 20px;
+  margin: 0;
+  accent-color: var(--night-900);
+}
+
+.peek {
+  position: sticky;
+  inset-block-end: 12px;
+  z-index: 3;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  min-block-size: 56px;
+  padding-inline: 22px;
+  border-radius: 999px;
+  background: var(--night-900);
+  color: #fff;
+  text-decoration: none;
+  box-shadow: 0 14px 34px -12px rgb(15 20 48 / 0.6);
+}
+
+.peek span {
+  color: var(--lantern-300);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.result {
+  scroll-margin-block-start: 20px;
+}
+
+.result h2 {
+  font-size: clamp(1.7rem, 2.4vw, 2.2rem);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+
+.why {
+  margin-block-start: 12px;
+  color: var(--ink-2);
+}
+
+.date {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 48px;
+  margin-block-start: 16px;
+  padding-inline: 22px;
+  border-radius: 999px;
+  background: var(--lantern-400);
+  color: var(--night-900);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.result h3 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.view,
+.result > h3 {
+  margin-block-start: 24px;
+  padding-block-start: 22px;
+  border-block-start: 1px solid rgb(15 20 48 / 0.08);
+}
+
+.view dl {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0 0;
+}
+
+.view dl > div:not(.bar),
+.limits li > div:first-child {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.view dd {
+  margin: 0;
+  font-size: 1.2rem;
+  font-weight: 700;
+}
+
+.view dt {
+  color: var(--ink-2);
+}
+
+.view p {
+  margin-block-start: 12px;
+  color: var(--ink-2);
+  font-size: 0.95rem;
+}
+
+.bar {
+  display: flex;
+  block-size: 12px;
+  border-radius: 999px;
+  background: rgb(15 20 48 / 0.08);
+  overflow: hidden;
+}
+
+.view dl .bar {
+  margin-block-end: 8px;
+}
+
+.bar span {
+  background: var(--water);
+  transition: inline-size 600ms var(--ease-exhale);
+}
+
+.view [data-source="deposited"] {
+  --part: var(--water);
+}
+.view [data-source="transfers"] {
+  --part: var(--sky);
+}
+.view [data-source="loans"] {
+  --part: var(--rose);
+}
+.view [data-source="others"] {
+  --part: var(--lantern-400);
+}
+
+.view .bar span {
+  background: var(--part);
+}
+
+.parts {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--ink-2);
+  font-size: 0.95rem;
+}
+
+.parts li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.parts li::before {
+  content: "";
+  flex: none;
+  inline-size: 10px;
+  block-size: 10px;
+  border-radius: 50%;
+  background: var(--part);
+}
+
+.parts li span {
+  margin-inline-start: auto;
+}
+
+.limits {
+  display: grid;
+  gap: 16px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.limits .bar {
+  block-size: 8px;
+  margin-block-start: 6px;
+}
+
+.limits [data-exceeded="true"] .bar span {
+  background: var(--lantern-400);
+}
+
+.limits p {
+  margin-block-start: 4px;
+  color: var(--ink-3);
+  font-size: 0.875rem;
+}
+
+.limits a {
+  display: inline-block;
+  padding-block: 4px;
+  color: inherit;
+  text-underline-offset: 3px;
+}
+
+@media (min-width: 1000px) {
+  .check {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 440px);
+    gap: 24px;
+  }
+
+  .peek {
+    display: none;
+  }
+
+  .result {
+    position: sticky;
+    inset-block-start: 20px;
+    max-block-size: calc(100dvh - 40px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bar span,
+  .amount {
+    transition: none;
+  }
+}
+
+/* What is being answered stays clear of the answer at the bottom. */
+@media (max-width: 999px) {
+  :root:has(.peek) {
+    scroll-padding-block-end: 100px;
+  }
+}

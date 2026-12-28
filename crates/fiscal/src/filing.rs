@@ -18,9 +18,10 @@ pub struct FilingFacts {
     pub card_spending: Money,
     /// However they were paid, the credit card included.
     pub purchases: Money,
-    /// All that came into their accounts, theirs or not: loans too. DIAN leaves
-    /// out a transfer between own accounts only when it is proven to be the
-    /// same money (Oficio 28264 de 2019). Investments count as well.
+    /// All that came into their accounts, theirs or not: loans too (Oficio
+    /// DIAN 28264 de 2019), and transfers between own accounts (Concepto DIAN
+    /// 3343 de 2007), though that oficio lets them leave one out if they prove
+    /// that it is the same money, moved within one bank. Investments count as well, but not renewing one.
     pub deposits: Money,
     /// Whether they were responsible for VAT on December 31.
     pub vat_responsible: bool,
