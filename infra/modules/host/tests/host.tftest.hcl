@@ -226,12 +226,12 @@ run "role_least_privilege" {
   assert {
     condition = alltrue([
       for s in jsondecode(aws_iam_role_policy.host.policy).Statement :
-      s.Effect == "Allow" && alltrue([for a in flatten([s.Action]) : !endswith(a, "*")]) && (
+      s.Effect == "Deny" || alltrue([for a in flatten([s.Action]) : !endswith(a, "*")]) && (
         alltrue([for r in flatten([s.Resource]) : r != "*"])
         || flatten([s.Action]) == ["backup:DescribeRestoreJob", "backup:PutRestoreValidationResult"]
       )
     ])
-    error_message = "Every statement names its actions and resources; no wildcards, except the restore-job actions that support no resource-level permissions."
+    error_message = "Every statement that allows something names its actions and resources; no wildcards, except the restore-job actions that support no resource-level permissions."
   }
 }
 
