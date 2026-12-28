@@ -36,9 +36,13 @@ const canonical = (value) =>
   );
 const sha256 = (text) => createHash("sha256").update(text).digest("hex");
 
-test("gives the receipts that each revision gave", async () => {
-  for (const text of packages()) {
-    const { id, revision } = JSON.parse(text);
+// Only of the newest, which is the one that answers: those of before are
+// checked in Rust.
+test("gives the receipts that the newest revisions gave", async () => {
+  const newest = new Map(
+    packages().map((text) => [JSON.parse(text).id, JSON.parse(text).revision]),
+  );
+  for (const [id, revision] of newest) {
     const lines = `${await read(`${CASES}${id}-${revision}.jsonl`)}`.trim();
     for (const line of lines.split("\n")) {
       const { question, receipt_hash } = JSON.parse(line);

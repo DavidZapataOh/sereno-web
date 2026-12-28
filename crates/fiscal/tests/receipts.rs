@@ -65,11 +65,13 @@ fn a_receipt_is_the_one_anybody_would_compute() {
 
 #[test]
 fn every_revision_still_gives_the_receipts_it_gave() {
-    for package in packages() {
-        let (id, revision) = (&package.id, package.revision);
+    let revisions = [("co-2026", 1, 239), ("co-2027", 1, 251)];
+    assert_eq!(revisions.len(), packages().len());
+    for (package, (id, revision, count)) in packages().iter().zip(revisions) {
+        assert_eq!((package.id.as_str(), package.revision), (id, revision));
         let path = format!("{RECEIPTS}/{id}-{revision}.jsonl");
         let text = fs::read_to_string(&path).expect(&path);
-        assert!(text.lines().count() >= 50, "{path} is too short");
+        assert_eq!(text.lines().count(), count, "{path}");
         for (line, number) in text.lines().zip(1..) {
             let Line {
                 question,
