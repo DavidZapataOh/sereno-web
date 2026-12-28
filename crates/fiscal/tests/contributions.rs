@@ -134,6 +134,8 @@ fn health_grows_with_the_base_from_2027() {
     }
     // Under a minimum wage, as only part of a month can be.
     assert_eq!(health(1, 10, 642_582), (125_000, 80_400));
+    // The days do not bring a bracket closer.
+    assert_eq!(health(1, 10, 6_000_000), (130_000, 780_000));
 }
 
 #[test]

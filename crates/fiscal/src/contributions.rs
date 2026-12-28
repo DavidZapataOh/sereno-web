@@ -9,10 +9,14 @@ use crate::{Condition, FiscalError, Package, Source, Value};
 /// A month of somebody paid only by contracts for their personal services. With
 /// risks up to class III they add up all of them and contribute once (Resolución
 /// 2388 de 2016, contributor 59).
+///
+/// From April 2027 most clients withhold it, each on its own contract (Ley 2646
+/// de 2026, art. 161). How they coordinate is left to a decree, so what they
+/// withhold may not add up to this.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ContributionFacts {
-    /// The month they worked, from 1 to 12. It is paid in the next one.
+    /// The month they worked, from 1 to 12.
     pub month: u8,
     /// What they earned in the month with all the contracts, without VAT.
     pub fees: Money,
@@ -125,7 +129,8 @@ impl Package {
     ///
     /// The law sets who must by what they earn in a month, and not how to measure
     /// a part of one. Here it is at the pace of a whole month, as the law does
-    /// with the base.
+    /// with the base. The brackets are of the base itself, whatever the days, as
+    /// the law writes them.
     ///
     /// It answers `contributions@1`: once a receipt of it has been signed, a
     /// correction is another function.
