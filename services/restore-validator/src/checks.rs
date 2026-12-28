@@ -1,8 +1,13 @@
 //! What the validator proves about a restored copy, signed in as `restore_validator`,
-//! which may read only the recovery marker and the migration history.
+//! which may read only the recovery marker, the migration history and the ledgers.
 
+use common::UserId;
 use jiff::Timestamp;
-use sqlx::PgPool;
+use sqlx::{PgPool, types::Uuid};
+use store::{Store, StoreError};
+
+/// How many broken ledgers a failure names: its message has little room.
+const NAMED: usize = 3;
 
 /// The result of one [`RestoreCheck`].
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -22,22 +27,28 @@ pub trait RestoreCheck {
 #[derive(Clone, Copy, Debug)]
 pub enum Check {
     SchemaVersion(SchemaVersionCheck),
+    Ledgers(LedgersCheck),
 }
 
 impl Check {
-    pub const ALL: [Self; 1] = [Self::SchemaVersion(SchemaVersionCheck)];
+    pub const ALL: [Self; 2] = [
+        Self::SchemaVersion(SchemaVersionCheck),
+        Self::Ledgers(LedgersCheck),
+    ];
 }
 
 impl RestoreCheck for Check {
     fn name(&self) -> &'static str {
         match self {
             Self::SchemaVersion(check) => check.name(),
+            Self::Ledgers(check) => check.name(),
         }
     }
 
     async fn run(&self, db: &PgPool) -> CheckOutcome {
         match self {
             Self::SchemaVersion(check) => check.run(db).await,
+            Self::Ledgers(check) => check.run(db).await,
         }
     }
 }
@@ -75,6 +86,61 @@ impl RestoreCheck for SchemaVersionCheck {
             detail,
         }
     }
+}
+
+/// Everybody's ledger is whole: each transaction is what was posted, and none is
+/// missing up to the last.
+#[derive(Clone, Copy, Debug)]
+pub struct LedgersCheck;
+
+impl RestoreCheck for LedgersCheck {
+    fn name(&self) -> &'static str {
+        "ledgers"
+    }
+
+    async fn run(&self, db: &PgPool) -> CheckOutcome {
+        let (passed, detail) = match broken_ledgers(db).await {
+            Ok((people, broken)) if broken.is_empty() => (true, format!("{people} whole")),
+            Ok((people, broken)) => (
+                false,
+                format!(
+                    "{} of {people} broken: {}",
+                    broken.len(),
+                    broken[..broken.len().min(NAMED)].join(", ")
+                ),
+            ),
+            Err(error) => (false, format!("cannot read the ledgers: {error}")),
+        };
+        CheckOutcome {
+            name: self.name(),
+            passed,
+            detail,
+        }
+    }
+}
+
+/// How many people there are, and whose ledger is broken and where.
+async fn broken_ledgers(db: &PgPool) -> Result<(usize, Vec<String>), StoreError> {
+    let mut tx = db.begin().await?;
+    // The policy for each person's own rows reads it, even here.
+    sqlx::query("SELECT set_config('app.user_id', $1, true)")
+        .bind(Uuid::nil().to_string())
+        .execute(&mut *tx)
+        .await?;
+    let people: Vec<Uuid> = sqlx::query_scalar("SELECT user_id FROM person ORDER BY user_id")
+        .fetch_all(&mut *tx)
+        .await?;
+    tx.commit().await?;
+
+    let store = Store::new(db.clone());
+    let mut broken = Vec::new();
+    for &person in &people {
+        let mut work = store.unit_of_work(UserId::new(person)).await?;
+        if let Some(sequence) = work.broken_link().await? {
+            broken.push(format!("{person} at {sequence}"));
+        }
+    }
+    Ok((people.len(), broken))
 }
 
 fn show(version: Option<i64>) -> String {

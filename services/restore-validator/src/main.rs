@@ -21,7 +21,7 @@ use telemetry::{TelemetryConfig, TelemetryGuard};
 use tokio::time::{Instant, sleep};
 
 /// The database user the restored copy is read as: it may read only the
-/// recovery marker and the migration history.
+/// recovery marker, the migration history and the ledgers.
 const DB_USER: &str = "restore_validator";
 /// A restore job reports COMPLETED when the instance exists; it may still be
 /// finishing its own setup. The wait stays well inside the 2 h validation window.

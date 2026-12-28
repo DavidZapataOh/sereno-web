@@ -205,7 +205,7 @@ resource "aws_iam_role_policy" "host" {
           Action   = ["rds-db:connect"]
           Resource = local.db_user_arns
         },
-        # restore_validator reads only the recovery marker and the migration history of a restored copy.
+        # restore_validator reads only the recovery marker, the migration history and the ledgers.
         {
           Sid      = "ConnectToRestoredCopies"
           Effect   = "Allow"
