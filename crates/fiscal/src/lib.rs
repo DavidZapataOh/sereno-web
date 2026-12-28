@@ -7,6 +7,7 @@ mod contributions;
 mod filing;
 mod package;
 mod receipt;
+mod signature;
 mod uvt;
 
 use std::sync::LazyLock;
@@ -22,6 +23,7 @@ pub use contributions::{
 pub use filing::{Condition, Filing, FilingFacts, Limit, Uvt};
 pub use package::{Activity, Bracket, Package, PackageError, Parameter, Source, Value};
 pub use receipt::{Answer, Question, Receipt, ReplayError, Schema};
+pub use signature::{PublicKey, SignatureError, SignedReceipt};
 
 static PACKAGES: LazyLock<Vec<Package>> = LazyLock::new(|| {
     serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/packages.json")))

@@ -116,8 +116,8 @@ impl Receipt {
     }
 }
 
-fn hexadecimal(hash: [u8; 32]) -> String {
-    hash.map(|byte| format!("{byte:02x}")).concat()
+pub(crate) fn hexadecimal<const N: usize>(bytes: [u8; N]) -> String {
+    bytes.map(|byte| format!("{byte:02x}")).concat()
 }
 
 #[cfg(test)]

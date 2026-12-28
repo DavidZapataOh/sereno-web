@@ -1,0 +1,157 @@
+{
+  "receipt": {
+    "schema": "sereno.receipt/v1",
+    "package": "co-2026",
+    "revision": 1,
+    "package_hash": "6d1990b56d97dad0900af54c058ffdf1a2b14a7cb5929c8fcb3383f24ece2698",
+    "question_hash": "fd29b97f93f5d0f07fdf245f262d460f642c25a4a4d85b9489b5f715eff1a0cc",
+    "answer": {
+      "filing@1": {
+        "limits": [
+          {
+            "amount": {
+              "amount_minor": "0",
+              "currency": "COP"
+            },
+            "exceeded": false,
+            "inclusive": false,
+            "limit": {
+              "amount_minor": "23568300000",
+              "currency": "COP"
+            },
+            "name": "filing_equity",
+            "source": {
+              "article": "art. 51 (art. 592 num. 1 ET)",
+              "consulted": "2026-12-27",
+              "norm": "Ley 1111 de 2006",
+              "published": "2006-12-27",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/estatuto_tributario_pr024.html"
+            },
+            "uvt": 4500
+          },
+          {
+            "amount": {
+              "amount_minor": "7400000000",
+              "currency": "COP"
+            },
+            "exceeded": true,
+            "inclusive": true,
+            "limit": {
+              "amount_minor": "7332400000",
+              "currency": "COP"
+            },
+            "name": "filing_income",
+            "source": {
+              "article": "art. 51 (art. 592 num. 1 ET)",
+              "consulted": "2026-12-27",
+              "norm": "Ley 1111 de 2006",
+              "published": "2006-12-27",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/estatuto_tributario_pr024.html"
+            },
+            "uvt": 1400
+          },
+          {
+            "amount": {
+              "amount_minor": "0",
+              "currency": "COP"
+            },
+            "exceeded": false,
+            "inclusive": false,
+            "limit": {
+              "amount_minor": "7332400000",
+              "currency": "COP"
+            },
+            "name": "filing_card_spending",
+            "source": {
+              "article": "art. 19 (art. 594-3 lit. a ET)",
+              "consulted": "2026-12-27",
+              "norm": "Ley 1819 de 2016",
+              "published": "2016-12-29",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/estatuto_tributario_pr024.html"
+            },
+            "uvt": 1400
+          },
+          {
+            "amount": {
+              "amount_minor": "0",
+              "currency": "COP"
+            },
+            "exceeded": false,
+            "inclusive": false,
+            "limit": {
+              "amount_minor": "7332400000",
+              "currency": "COP"
+            },
+            "name": "filing_purchases",
+            "source": {
+              "article": "art. 19 (art. 594-3 lit. b ET)",
+              "consulted": "2026-12-27",
+              "norm": "Ley 1819 de 2016",
+              "published": "2016-12-29",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/estatuto_tributario_pr024.html"
+            },
+            "uvt": 1400
+          },
+          {
+            "amount": {
+              "amount_minor": "0",
+              "currency": "COP"
+            },
+            "exceeded": false,
+            "inclusive": false,
+            "limit": {
+              "amount_minor": "7332400000",
+              "currency": "COP"
+            },
+            "name": "filing_deposits",
+            "source": {
+              "article": "art. 19 (art. 594-3 lit. c ET)",
+              "consulted": "2026-12-27",
+              "norm": "Ley 1819 de 2016",
+              "published": "2016-12-29",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/estatuto_tributario_pr024.html"
+            },
+            "uvt": 1400
+          }
+        ],
+        "must_file": true,
+        "simple_regime": {
+          "met": false,
+          "source": {
+            "article": "art. 1.6.1.13.2.7 num. 4",
+            "consulted": "2026-12-27",
+            "norm": "Decreto 1625 de 2016, sustituido por el Decreto 2229 de 2023",
+            "published": "2023-12-22",
+            "url": "https://normograma.dian.gov.co/dian/compilacion/docs/decreto_1625_2016.htm"
+          }
+        },
+        "uvt": {
+          "amount": {
+            "amount_minor": "5237400",
+            "currency": "COP"
+          },
+          "source": {
+            "article": "art. 1",
+            "consulted": "2026-12-27",
+            "norm": "Resolución DIAN 000238 de 2025",
+            "published": "2025-12-17",
+            "url": "https://normograma.dian.gov.co/dian/compilacion/docs/resolucion_dian_0238_2025.htm"
+          }
+        },
+        "vat_responsible": {
+          "met": false,
+          "source": {
+            "article": "art. 1.6.1.13.2.7 num. 2 (art. 592 num. 1 ET)",
+            "consulted": "2026-12-27",
+            "norm": "Decreto 1625 de 2016, sustituido por el Decreto 2229 de 2023",
+            "published": "2023-12-22",
+            "url": "https://normograma.dian.gov.co/dian/compilacion/docs/decreto_1625_2016.htm"
+          }
+        }
+      }
+    }
+  },
+  "issued_at": "2026-12-28T00:30:15.5Z",
+  "key": "receipts-1",
+  "signature": "7699f489251d00890e9828600a9e21004bd2e5ebae5afdeff34a391e11edaa0a27e04f98bfdf85e047c2994e10d54eca6467a4cebfdf7f17a06339877b72e608"
+}

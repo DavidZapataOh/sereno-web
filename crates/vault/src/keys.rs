@@ -17,7 +17,7 @@ use serde::{Serialize, de::DeserializeOwned};
 use zeroize::Zeroizing;
 
 use crate::{
-    BoxError, DocumentKey, VaultError,
+    BoxError, DocumentKey, ReceiptSigner, VaultError,
     sealing::{Entity, Place, Sealer, USER},
 };
 
@@ -26,9 +26,14 @@ const KIND: &str = "type";
 const KMS_KEY: &str = "kms-arn";
 const ACTIVE: &str = "branch:ACTIVE";
 
-/// The id of the one key that is nobody's: the library makes each with another
-/// for searches, and that one makes the fingerprints of documents.
+/// The id of the key that makes the fingerprints of documents. Like those that
+/// sign receipts it is nobody's, and what is used of it is the other key that
+/// the library makes with each, for searches.
 const EVERYBODY: &str = "everybody";
+
+fn receipts(version: u16) -> String {
+    format!("receipts-{version}")
+}
 
 #[derive(Debug, Clone)]
 pub struct KeyStoreConfig {
@@ -225,22 +230,32 @@ impl Vault {
     /// Returns [`VaultError::NoKey`] until [`KeyAdmin::create_document_key`] has
     /// made it, and another error when the keys cannot be reached.
     pub async fn document_key(&self) -> Result<DocumentKey, VaultError> {
-        let read = self
-            .store
-            .keys
-            .get_beacon_key()
-            .branch_key_identifier(EVERYBODY);
+        let secret = self.common_secret(EVERYBODY).await?;
+        Ok(DocumentKey::new(&secret))
+    }
+
+    /// What signs receipts. Read it once, when a service starts.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`VaultError::NoKey`] until [`KeyAdmin::create_receipt_key`] has
+    /// made that version, and another error when the keys cannot be reached.
+    pub async fn receipt_signer(&self, version: u16) -> Result<ReceiptSigner, VaultError> {
+        let id = receipts(version);
+        let secret = self.common_secret(&id).await?;
+        ReceiptSigner::new(id, &secret)
+    }
+
+    async fn common_secret(&self, id: &str) -> Result<Zeroizing<[u8; 32]>, VaultError> {
+        let read = self.store.keys.get_beacon_key().branch_key_identifier(id);
         let read = match read.send().await {
             Ok(read) => read,
-            Err(_) if !self.store.has_key(EVERYBODY).await? => return Err(VaultError::NoKey),
+            Err(_) if !self.store.has_key(id).await? => return Err(VaultError::NoKey),
             Err(error) => return Err(VaultError::unavailable(error)),
         };
-        let secret = read
-            .beacon_key_materials
+        read.beacon_key_materials
             .and_then(|materials| materials.beacon_key)
-            .and_then(|key| key.as_ref().try_into().map(Zeroizing::new).ok());
-        secret
-            .map(|secret| DocumentKey::new(&secret))
+            .and_then(|key| key.as_ref().try_into().map(Zeroizing::new).ok())
             .ok_or(VaultError::Decode)
     }
 
@@ -362,6 +377,19 @@ impl KeyAdmin {
     /// Returns an error when the store cannot be reached.
     pub async fn create_document_key(&self) -> Result<(), VaultError> {
         self.make(EVERYBODY).await
+    }
+
+    /// Makes that version of the key of [`Vault::receipt_signer`], unless there
+    /// is one. A new version when the last may be known to somebody else; the
+    /// receipts of before are still checked with their own. Never one that was
+    /// made and is missing: it would be another key under the same name, and the
+    /// receipts of the first would seem forged.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the store cannot be reached.
+    pub async fn create_receipt_key(&self, version: u16) -> Result<(), VaultError> {
+        self.make(&receipts(version)).await
     }
 
     async fn make(&self, id: &str) -> Result<(), VaultError> {

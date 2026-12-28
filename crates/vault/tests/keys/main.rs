@@ -25,7 +25,9 @@ use aws_sdk_s3::{
     types::Object,
 };
 use aws_smithy_mocks::{MockResponse, RuleMode, mock, mock_client};
-use common::UserId;
+use common::{Currency, Money, UserId};
+use fiscal::{FilingFacts, PublicKey, Question, packages};
+use time::OffsetDateTime;
 use vault::{DocumentKey, DocumentKind, Entity, Place, Vault, VaultError};
 
 use crate::world::{KEPT_FOR, KEY_ARN, World, dynamodb, somebody};
@@ -209,6 +211,47 @@ async fn a_document_is_known_again_by_every_process() {
     world.kms.down.store(true, Ordering::SeqCst);
     let down = world.vault().await.document_key().await.map(drop);
     assert!(matches!(down, Err(VaultError::Unavailable(_))), "{down:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_receipt_is_checked_with_the_key_that_signed_it() {
+    let world = World::start().await;
+    let admin = world.admin();
+    let missing = world.vault().await.receipt_signer(1).await.map(drop);
+    assert!(matches!(missing, Err(VaultError::NoKey)), "{missing:?}");
+
+    let nothing = Money::new(0, Currency::COP);
+    let question = Question::Filing(FilingFacts {
+        equity: nothing,
+        income: nothing,
+        card_spending: nothing,
+        purchases: nothing,
+        deposits: nothing,
+        vat_responsible: false,
+        simple_regime: false,
+    });
+    let now = OffsetDateTime::now_utc();
+    let (mut keys, mut receipts) = (Vec::new(), Vec::new());
+    for version in [1, 2] {
+        admin.create_receipt_key(version).await.expect("made");
+        let signer = world.vault().await.receipt_signer(version).await;
+        let signer = signer.expect("a signer");
+        let receipt = packages()[0].receipt(&question).expect("a receipt");
+        receipts.push(receipt.sign(now, signer.id(), |message| signer.sign(message)));
+        keys.push(PublicKey {
+            id: signer.id().to_owned(),
+            bytes: signer.public_key(),
+        });
+    }
+    assert_ne!(keys[0].bytes, keys[1].bytes);
+    for receipt in &receipts {
+        let (receipt, issued_at) = receipt.verify(&keys).expect("ours");
+        assert_eq!((receipt.replay(&question), issued_at), (Ok(()), now));
+    }
+
+    admin.create_receipt_key(1).await.expect("the same one");
+    let again = world.vault().await.receipt_signer(1).await;
+    assert_eq!(again.expect("a signer").public_key(), keys[0].bytes);
 }
 
 #[tokio::test(flavor = "multi_thread")]
