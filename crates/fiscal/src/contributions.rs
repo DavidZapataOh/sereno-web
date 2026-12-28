@@ -26,6 +26,10 @@ pub struct ContributionFacts {
     /// Whether they have a pension already, or never contributed to one and are
     /// 50 or older if a woman and 55 if a man.
     pub pension_exempt: bool,
+    /// Whether the pension reform leaves them under the law of before, for having
+    /// 750 weeks if a woman and 900 if a man when it starts, on April 1, 2027
+    /// (Ley 2381 de 2024, art. 75).
+    pub pension_transition: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -179,7 +183,11 @@ impl Package {
             Some(share(self.rate("pension", on)?)?)
         };
         let solidarity_fund = fund("solidarity_fund")?;
-        let subsistence_fund = fund("subsistence_fund")?;
+        let subsistence_fund = fund(if facts.pension_transition {
+            "subsistence_fund_transition"
+        } else {
+            "subsistence_fund"
+        })?;
         let risk = facts.risk.map(risk).transpose()?;
 
         let own = risk.as_ref().filter(|risk| !risk.by_client.met);

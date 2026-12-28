@@ -51,8 +51,8 @@ fn a_parameter_is_given_with_its_norm_and_only_for_its_days() {
         Err(FiscalError::UnknownParameter { .. })
     ));
     assert_eq!(
-        package("co-2027"),
-        Err(FiscalError::UnknownPackage("co-2027".to_owned()))
+        package("co-2028"),
+        Err(FiscalError::UnknownPackage("co-2028".to_owned()))
     );
 }
 
@@ -104,11 +104,18 @@ fn the_hash_is_the_published_one() {
         .collect();
     assert_eq!(
         hashes,
-        [(
-            "co-2026",
-            1,
-            "24da34b48e56fcc42cad32e9826f9953fb2cbf08d3b588bfec6436cfdf928e05".to_owned()
-        )]
+        [
+            (
+                "co-2026",
+                1,
+                "fc2405aa2a36b2b13aa0d4add86aa8d860db041b63c8474dbdc9845e1144b3b7".to_owned()
+            ),
+            (
+                "co-2027",
+                1,
+                "61a241462e4dd0e061c91ffee2408dd95573ea2b740dd07793ed83b5ebe6e9bc".to_owned()
+            )
+        ]
     );
 }
 

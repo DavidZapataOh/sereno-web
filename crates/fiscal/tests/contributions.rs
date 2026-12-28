@@ -13,6 +13,7 @@ const fn month(fees: i64) -> ContributionFacts {
         days: 30,
         risk: Some(RiskClass::I),
         pension_exempt: false,
+        pension_transition: false,
     }
 }
 
@@ -98,6 +99,43 @@ fn the_funds_start_at_four_minimum_wages_and_grow_from_sixteen() {
         (25 * WAGE, 15_000),
     ] {
         assert_eq!(rates(base), (Some(5_000), Some(subsistence)), "{base}");
+    }
+}
+
+#[test]
+fn the_reform_raises_the_fund_from_april_2027_but_for_the_transition() {
+    const WAGE: i64 = 1_927_746;
+    let co = package("co-2027").expect("the package");
+    let fund = |month, base: i64, pension_transition| {
+        let facts = ContributionFacts {
+            month,
+            fees: Money::new(base * 250, Currency::COP),
+            pension_transition,
+            ..self::month(0)
+        };
+        let answer = co.contributions(&facts).expect("an answer");
+        assert_eq!(pesos(answer.base.amount), base);
+        let rate = |fund: Option<fiscal::Contribution<'_>>| fund.map_or(0, |fund| fund.rate);
+        rate(answer.solidarity_fund) + rate(answer.subsistence_fund)
+    };
+    for (base, before, after) in [
+        (4 * WAGE - 1, 0, 0),
+        (4 * WAGE, 10_000, 15_000),
+        (7 * WAGE - 1, 10_000, 15_000),
+        (7 * WAGE, 10_000, 18_000),
+        (11 * WAGE - 1, 10_000, 18_000),
+        (11 * WAGE, 10_000, 25_000),
+        (19 * WAGE - 1, 16_000, 25_000),
+        (19 * WAGE, 16_000, 28_000),
+        (20 * WAGE, 18_000, 28_000),
+        (20 * WAGE + 1, 20_000, 30_000),
+    ] {
+        assert_eq!(fund(3, base, false), before, "{base}");
+        assert_eq!(fund(4, base, false), after, "{base}");
+        assert_eq!(fund(12, base, false), after, "{base}");
+        for month in [3, 4, 12] {
+            assert_eq!(fund(month, base, true), before, "{base}");
+        }
     }
 }
 

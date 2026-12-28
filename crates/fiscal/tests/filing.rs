@@ -151,6 +151,13 @@ fn the_limits_are_those_of_the_last_day_of_the_year() {
 }
 
 #[test]
+fn a_year_whose_uvt_is_not_known_has_no_answer() {
+    let next = package("co-2027").expect("the package");
+    let missing = next.filing(&NOTHING).expect_err("no answer");
+    assert!(matches!(missing, FiscalError::UnknownParameter { .. }));
+}
+
+#[test]
 fn what_is_not_an_amount_of_pesos_is_refused() {
     for (name, change, _) in LIMITS {
         for wrong in [pesos(-1), Money::new(100, Currency::USD)] {

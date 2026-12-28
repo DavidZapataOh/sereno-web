@@ -17,10 +17,10 @@ before(() => init({ module_or_path: wasm }));
 
 test("answers every case as the engine in Rust does", () => {
   assert.equal(filing.length, 3);
-  assert.equal(contributions.length, 7);
+  assert.equal(contributions.length, 10);
   for (const { question, receipt } of [...filing, ...contributions]) {
     const asked = JSON.stringify(question);
-    assert.deepEqual(JSON.parse(answer("co-2026", asked)), receipt);
+    assert.deepEqual(JSON.parse(answer(receipt.package, asked)), receipt);
     replay(JSON.stringify(receipt), asked);
   }
 });
