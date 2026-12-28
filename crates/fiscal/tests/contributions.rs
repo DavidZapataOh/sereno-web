@@ -68,6 +68,7 @@ fn part_of_a_month_has_its_part_of_the_minimum() {
         let answer = answer(&facts);
         assert_eq!(pesos(answer.base.amount), base, "{days}");
         assert_eq!(answer.base.minimum.amount, answer.base.amount);
+        assert_eq!(answer.part_of_month.met, days < 30, "{days}");
         assert_eq!(pesos(answer.base.maximum.amount), 25 * WAGE);
     }
 }
