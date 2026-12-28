@@ -212,6 +212,13 @@ resource "aws_iam_role_policy" "host" {
           Action   = ["rds-db:connect"]
           Resource = [local.restore_validator_db_user_arn]
         },
+        # It can list everybody and read their ledgers, so never on the database in use.
+        {
+          Sid      = "KeepTheValidatorOutOfTheDatabaseInUse"
+          Effect   = "Deny"
+          Action   = ["rds-db:connect"]
+          Resource = [replace(local.restore_validator_db_user_arn, "dbuser:*/", "dbuser:${var.db_resource_id}/")]
+        },
         {
           Sid      = "FindRestoredCopies"
           Effect   = "Allow"

@@ -88,8 +88,8 @@ impl RestoreCheck for SchemaVersionCheck {
     }
 }
 
-/// Everybody's ledger is whole: each transaction is what was posted, and none is
-/// missing up to the last.
+/// Everybody's transactions are what was posted, and none is missing up to the
+/// last.
 #[derive(Clone, Copy, Debug)]
 pub struct LedgersCheck;
 
@@ -121,23 +121,18 @@ impl RestoreCheck for LedgersCheck {
 
 /// How many people there are, and whose ledger is broken and where.
 async fn broken_ledgers(db: &PgPool) -> Result<(usize, Vec<String>), StoreError> {
-    let mut tx = db.begin().await?;
-    // The policy for each person's own rows reads it, even here.
-    sqlx::query("SELECT set_config('app.user_id', $1, true)")
-        .bind(Uuid::nil().to_string())
-        .execute(&mut *tx)
-        .await?;
     let people: Vec<Uuid> = sqlx::query_scalar("SELECT user_id FROM person ORDER BY user_id")
-        .fetch_all(&mut *tx)
+        .fetch_all(db)
         .await?;
-    tx.commit().await?;
-
     let store = Store::new(db.clone());
     let mut broken = Vec::new();
     for &person in &people {
         let mut work = store.unit_of_work(UserId::new(person)).await?;
-        if let Some(sequence) = work.broken_link().await? {
-            broken.push(format!("{person} at {sequence}"));
+        match work.broken_link().await {
+            Ok(None) => {}
+            Ok(Some(sequence)) => broken.push(format!("{person} at {sequence}")),
+            Err(StoreError::Decode(error)) => broken.push(format!("{person}: {error}")),
+            Err(error) => return Err(error),
         }
     }
     Ok((people.len(), broken))

@@ -512,14 +512,24 @@ async fn restore_validator_reads_the_marker_the_history_and_the_ledgers_only() {
         allowed,
         tables.map(|table| (table.to_owned(), "SELECT".to_owned()))
     );
-    let sealed: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM information_schema.column_privileges \
-         WHERE grantee = 'restore_validator' AND table_name IN ('person', 'account') AND column_name = 'sealed'",
+    let columns: Vec<String> = sqlx::query_scalar(
+        "SELECT table_name || '.' || column_name FROM information_schema.column_privileges \
+         WHERE grantee = 'restore_validator' AND table_name IN ('person', 'account') ORDER BY 1",
     )
-    .fetch_one(&pool)
+    .fetch_all(&pool)
     .await
     .expect("grants");
-    assert_eq!(sealed, 0);
+    assert_eq!(
+        columns,
+        [
+            "account.id",
+            "account.kind",
+            "account.user_id",
+            "person.ledger_hash",
+            "person.ledger_sequence",
+            "person.user_id",
+        ]
+    );
 }
 
 #[tokio::test]

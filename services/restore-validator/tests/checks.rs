@@ -70,7 +70,9 @@ fn within_both_budgets_and_every_check_passing_succeeds() {
     let (status, message) = verdict(&m(secs(360), mins(60)), &[outcome("schema_version", true)]);
     assert_eq!(status, ValidationStatus::Successful, "{message}");
     assert!(
-        message.contains("rpo 360 s") && message.contains("rto 3600 s"),
+        message.ends_with("; schema_version: ok")
+            && message.contains("rpo 360 s")
+            && message.contains("rto 3600 s"),
         "{message}"
     );
 }
@@ -158,20 +160,26 @@ async fn whole_ledgers_pass_and_broken_ones_are_named() {
     assert!(nobody.passed, "{}", nobody.detail);
 
     let store = Store::new(pool_as(&migrated, "app_api", 1).await);
-    let (ana, luis, _) = (
+    let (ana, luis, eva) = (
         somebody(&store).await,
         somebody(&store).await,
         somebody(&store).await,
     );
+    let new = UserId::new(Uuid::now_v7());
+    let mut work = store.unit_of_work(new).await.expect("begin");
+    work.create_person(&[1; 33]).await.expect("person");
+    work.commit().await.expect("commit");
     let whole = LedgersCheck.run(&validator).await;
-    assert_eq!((whole.passed, whole.detail.as_str()), (true, "3 whole"));
+    assert_eq!((whole.passed, whole.detail.as_str()), (true, "4 whole"));
 
     // As a damaged copy would be, past every rule of the database.
     sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
         "BEGIN; SET LOCAL session_replication_role = replica;
          UPDATE posting SET amount_minor = amount_minor * 2 WHERE user_id = '{ana}' AND sequence = 2;
          DELETE FROM posting WHERE user_id = '{luis}' AND sequence = 3;
-         DELETE FROM ledger_transaction WHERE user_id = '{luis}' AND sequence = 3; COMMIT"
+         DELETE FROM ledger_transaction WHERE user_id = '{luis}' AND sequence = 3;
+         UPDATE ledger_transaction SET hash = sha256('x') WHERE user_id = '{eva}' AND sequence = 1;
+         UPDATE person SET ledger_sequence = 1 WHERE user_id = '{new}'; COMMIT"
     )))
     .execute(&migrated)
     .await
@@ -180,7 +188,7 @@ async fn whole_ledgers_pass_and_broken_ones_are_named() {
     assert!(!damaged.passed);
     assert_eq!(
         damaged.detail,
-        format!("2 of 3 broken: {ana} at 2, {luis} at 3")
+        format!("4 of 4 broken: {ana} at 2, {luis} at 3, {eva} at 1")
     );
 }
 

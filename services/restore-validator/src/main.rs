@@ -167,6 +167,8 @@ async fn validate(
         .map_err(|error| format!("cannot sign in as {DB_USER}: {error}"))?;
     let db: PgPool = PgPoolOptions::new()
         .max_connections(1)
+        // A new connection would need another token: these last 15 minutes.
+        .max_lifetime(None)
         .acquire_timeout(Duration::from_secs(30))
         .connect_with(options)
         .await
