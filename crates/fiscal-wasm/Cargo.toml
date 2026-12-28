@@ -15,7 +15,3 @@ wasm-bindgen.workspace = true
 
 [lints]
 workspace = true
-
-# https://wasm-bindgen.github.io/wasm-pack/book/cargo-toml-configuration.html
-[package.metadata.wasm-pack.profile.custom]
-wasm-opt = ["-Oz"]

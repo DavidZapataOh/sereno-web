@@ -32,5 +32,3 @@ minimumReleaseAgeExclude:
 allowBuilds:
   core-js: false
   esbuild: false
-  # Downloads its binary.
-  wasm-pack: true

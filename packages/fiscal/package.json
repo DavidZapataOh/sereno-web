@@ -7,8 +7,5 @@
   "scripts": {
     "build": "bash build.sh",
     "test": "node --test"
-  },
-  "devDependencies": {
-    "wasm-pack": "0.15.1"
   }
 }

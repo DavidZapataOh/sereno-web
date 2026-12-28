@@ -1,5 +1,5 @@
-// The engine in WebAssembly gives, to the letter, the receipts that the one in
-// Rust gives: both answer the same cases.
+// The engine in WebAssembly gives the receipts that the one in Rust gives: both
+// answer the same cases.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { before, test } from "node:test";
@@ -26,10 +26,16 @@ test("says why there is no answer", () => {
   const [{ question, receipt }, other] = filing;
   const asked = JSON.stringify(question);
   assert.throws(() => answer("co-1999", asked), /there is no package co-1999/);
-  assert.throws(() => answer("co-2026", "{}"), Error);
+  assert.throws(() => answer("co-2026", "{}"), /expected value/);
   assert.throws(
     () => replay(JSON.stringify(receipt), JSON.stringify(other.question)),
     /another question/,
+  );
+  const touched = structuredClone(receipt);
+  touched.answer["filing@1"].must_file = false;
+  assert.throws(
+    () => replay(JSON.stringify(touched), asked),
+    /does not say what the package/,
   );
 });
 

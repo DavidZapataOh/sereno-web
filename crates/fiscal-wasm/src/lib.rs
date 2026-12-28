@@ -1,5 +1,5 @@
-//! The tax engine in the browser. Questions and receipts cross as JSON, the
-//! same text that is hashed: a JavaScript number would lose cents.
+//! The tax engine in the browser. Questions and receipts cross as JSON, with
+//! amounts as text: a JavaScript number does not hold every one.
 
 use fiscal::{Question, Receipt, package};
 use wasm_bindgen::prelude::*;
