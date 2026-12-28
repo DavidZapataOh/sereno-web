@@ -19,12 +19,13 @@ use std::{
 use aws_sdk_dynamodb::config::{BehaviorVersion, Credentials, Region};
 use aws_sdk_s3::{
     operation::{
-        head_object::{HeadObjectError, HeadObjectOutput},
-        put_object::{PutObjectError, PutObjectOutput},
+        list_objects_v2::{ListObjectsV2Error, ListObjectsV2Output},
+        put_object::PutObjectError,
     },
-    types::error::NotFound,
+    types::Object,
 };
 use aws_smithy_mocks::{MockResponse, RuleMode, mock, mock_client};
+use common::UserId;
 use vault::{Entity, Place, Vault, VaultError};
 
 use crate::world::{KEPT_FOR, KEY_ARN, World, dynamodb, somebody};
@@ -134,23 +135,54 @@ async fn a_key_is_not_destroyed_before_it_is_on_the_list() {
     assert_eq!(world.rows().await, 3);
 }
 
+/// S3 whose list answers in turn: `None` fails, and the last answer repeats.
+fn listing(answers: &'static [Option<bool>], user: UserId) -> aws_sdk_s3::Client {
+    let asked = AtomicUsize::new(0);
+    let list = mock!(aws_sdk_s3::Client::list_objects_v2).then_compute_response(move |_| {
+        let turn = asked.fetch_add(1, Ordering::SeqCst).min(answers.len() - 1);
+        let Some(listed) = answers[turn] else {
+            return MockResponse::Error(ListObjectsV2Error::unhandled("S3 is down"));
+        };
+        let object = Object::builder().key(format!("destroyed-keys/{user}"));
+        MockResponse::Output(
+            ListObjectsV2Output::builder()
+                .set_contents(listed.then(|| vec![object.build()]))
+                .build(),
+        )
+    });
+    mock_client!(aws_sdk_s3, RuleMode::MatchAny, [&list])
+}
+
 /// Destroyed after the list was read and before the key was made.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_key_made_while_it_was_being_destroyed_does_not_stay() {
     let world = World::start().await;
-    let ana = somebody();
-    let reads = AtomicUsize::new(0);
-    let head = mock!(aws_sdk_s3::Client::head_object).then_compute_response(move |_| {
-        if reads.fetch_add(1, Ordering::SeqCst) == 0 {
-            return MockResponse::Error(HeadObjectError::NotFound(NotFound::builder().build()));
-        }
-        MockResponse::Output(HeadObjectOutput::builder().build())
-    });
-    let put =
-        mock!(aws_sdk_s3::Client::put_object).then_output(|| PutObjectOutput::builder().build());
-    let s3 = mock_client!(aws_sdk_s3, RuleMode::MatchAny, [&head, &put]);
-    let made = world.admin_with(&s3).create(ana.user).await;
+    let ana = somebody().user;
+    let admin = world.admin_with(&listing(&[Some(false), Some(true)], ana));
+    let made = admin.create(ana).await;
     assert!(matches!(made, Err(VaultError::Destroyed)), "{made:?}");
+    assert_eq!(world.rows().await, 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_creation_cut_short_leaves_no_key_once_tried_again() {
+    let world = World::start().await;
+    let ana = somebody().user;
+    let admin = world.admin_with(&listing(&[Some(false), None, Some(true)], ana));
+    let made = admin.create(ana).await;
+    assert!(matches!(made, Err(VaultError::Unavailable(_))), "{made:?}");
+    assert_eq!(world.rows().await, 3);
+    let again = admin.create(ana).await;
+    assert!(matches!(again, Err(VaultError::Destroyed)), "{again:?}");
+    assert_eq!(world.rows().await, 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nobody_gets_a_key_while_the_list_cannot_be_read() {
+    let world = World::start().await;
+    let ana = somebody().user;
+    let made = world.admin_with(&listing(&[None], ana)).create(ana).await;
+    assert!(matches!(made, Err(VaultError::Unavailable(_))), "{made:?}");
     assert_eq!(world.rows().await, 0);
 }
 

@@ -12,7 +12,6 @@ use aws_sdk_dynamodb::{
     operation::get_item::GetItemInput,
     types::AttributeValue,
 };
-use aws_sdk_s3::operation::head_object::HeadObjectError;
 use common::UserId;
 use serde::{Serialize, de::DeserializeOwned};
 use zeroize::Zeroizing;
@@ -268,8 +267,8 @@ fn listed(user: UserId) -> String {
 /// Makes, renews and destroys keys. On the KMS key it needs
 /// `GenerateDataKeyWithoutPlaintext`, `ReEncryptFrom` and `ReEncryptTo`; on the
 /// table, `GetItem`, `PutItem`, `ConditionCheckItem`, `Query` and `DeleteItem`;
-/// on the bucket, `ListBucket`, and `GetObject` and `PutObject` under
-/// `destroyed-keys/`.
+/// on the bucket, `ListBucket`, `PutObject` under `destroyed-keys/`, and
+/// `GenerateDataKey` on the KMS key that encrypts it.
 ///
 /// That prefix lists whose keys were destroyed. The bucket is never restored
 /// from a copy, so it still tells which keys to destroy again when the store
@@ -309,7 +308,9 @@ impl KeyAdmin {
     /// process that still had the old one would seal with it, and nobody could
     /// open that later. Any other error when AWS cannot be reached.
     pub async fn create(&self, user: UserId) -> Result<(), VaultError> {
+        // A creation cut short may have left them a key.
         if self.is_listed(user).await? {
+            self.delete_all(user).await?;
             return Err(VaultError::Destroyed);
         }
         let id = user.to_string();
@@ -354,14 +355,15 @@ impl KeyAdmin {
         }
     }
 
-    /// Lists the person as destroyed, then destroys every version of their key and returns how many rows of
-    /// the store it took. A process that had it in memory stops using it
-    /// after [`KeyStoreConfig::kept_for`]; the store's own backups keep it until they expire.
+    /// Lists the person as destroyed, then destroys every version of their key
+    /// and returns how many rows of the store it took. A process that had it in
+    /// memory stops using it after [`KeyStoreConfig::kept_for`]; the store's own
+    /// backups keep it until they expire.
     ///
     /// # Errors
     ///
-    /// Returns an error when the store cannot be reached. Calling it again
-    /// destroys what was left.
+    /// Returns an error when AWS cannot be reached. Without the list nothing is
+    /// destroyed; calling it again destroys what was left.
     pub async fn destroy(&self, user: UserId) -> Result<usize, VaultError> {
         self.s3
             .put_object()
@@ -373,25 +375,23 @@ impl KeyAdmin {
         self.delete_all(user).await
     }
 
+    /// Asks for the list, not for the object: a bucket that is not there would
+    /// answer the same as a person who is not listed.
     async fn is_listed(&self, user: UserId) -> Result<bool, VaultError> {
+        let name = listed(user);
         let found = self
             .s3
-            .head_object()
+            .list_objects_v2()
             .bucket(&self.bucket)
-            .key(listed(user))
+            .prefix(&name)
+            .max_keys(1)
             .send()
-            .await;
-        match found {
-            Ok(_) => Ok(true),
-            Err(error)
-                if error
-                    .as_service_error()
-                    .is_some_and(HeadObjectError::is_not_found) =>
-            {
-                Ok(false)
-            }
-            Err(error) => Err(VaultError::unavailable(error)),
-        }
+            .await
+            .map_err(VaultError::unavailable)?;
+        Ok(found
+            .contents()
+            .iter()
+            .any(|object| object.key() == Some(&name)))
     }
 
     async fn delete_all(&self, user: UserId) -> Result<usize, VaultError> {

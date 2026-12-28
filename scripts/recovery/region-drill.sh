@@ -304,10 +304,10 @@ replicated() {
 }
 deadline=$((SECONDS + replication_wait))
 until replicated; do
-  [ "$SECONDS" -lt "$deadline" ] || die "the probe document or release $version did not reach the replicas in ${replication_wait}s"
+  [ "$SECONDS" -lt "$deadline" ] || die "the probe document, the list of destroyed keys or release $version did not reach the replicas in ${replication_wait}s"
   sleep "$poll"
 done
-log "the probe document and release $version reached the replicas"
+log "the probe document, the list of destroyed keys and release $version reached the replicas"
 
 # Both resources at once: the database's backup and copy take longest.
 backup_and_copy "$db_arn" 1500 1200 >"$work/db.copy" &

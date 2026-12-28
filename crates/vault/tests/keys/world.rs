@@ -29,11 +29,11 @@ use aws_sdk_s3::{
     operation::{
         delete_object::DeleteObjectOutput,
         get_object::{GetObjectError, GetObjectOutput},
-        head_object::{HeadObjectError, HeadObjectOutput},
+        list_objects_v2::ListObjectsV2Output,
         put_object::{PutObjectError, PutObjectOutput},
     },
     primitives::ByteStream,
-    types::error::{NoSuchKey, NotFound},
+    types::{Object, error::NoSuchKey},
 };
 use aws_smithy_mocks::{MockResponse, RuleMode, mock, mock_client};
 use common::UserId;
@@ -177,16 +177,21 @@ pub fn bucket(objects: &Objects) -> aws_sdk_s3::Client {
             DeleteObjectOutput::builder().build()
         });
     let kept = Arc::clone(objects);
-    let head = mock!(aws_sdk_s3::Client::head_object)
+    let list = mock!(aws_sdk_s3::Client::list_objects_v2)
         .match_requests(|request| request.bucket() == Some("documents"))
-        .then_compute_response(move |request| {
-            let key = request.key().unwrap_or_default();
-            if kept.lock().expect("objects").contains_key(key) {
-                return MockResponse::Output(HeadObjectOutput::builder().build());
-            }
-            MockResponse::Error(HeadObjectError::NotFound(NotFound::builder().build()))
+        .then_compute_output(move |request| {
+            let prefix = request.prefix().unwrap_or_default();
+            let kept = kept.lock().expect("objects");
+            let found = kept.keys().filter(|key| key.starts_with(prefix));
+            ListObjectsV2Output::builder()
+                .set_contents(Some(
+                    found
+                        .map(|key| Object::builder().key(key).build())
+                        .collect(),
+                ))
+                .build()
         });
-    mock_client!(aws_sdk_s3, RuleMode::MatchAny, [&put, &get, &delete, &head])
+    mock_client!(aws_sdk_s3, RuleMode::MatchAny, [&put, &get, &delete, &list])
 }
 
 /// `DynamoDB` local never gives an old row, so asking for one is an error here.

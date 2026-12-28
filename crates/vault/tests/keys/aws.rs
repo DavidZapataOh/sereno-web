@@ -8,6 +8,7 @@ use std::{
 
 use aws_config::{BehaviorVersion, Region, SdkConfig};
 use aws_credential_types::Credentials;
+use aws_sdk_dynamodb::{error::ProvideErrorMetadata as _, types::AttributeValue};
 use tokio::task::JoinSet;
 use uuid::Uuid;
 use vault::{Files, KeyAdmin, KeyStoreConfig, MAX_FILE_BYTES, Vault, VaultError};
@@ -96,6 +97,16 @@ async fn a_key_lives_and_dies_in_aws() {
         as_server.destroy(ana.user).await,
         Err(VaultError::Unavailable(_))
     ));
+    // It stops at the list, so the table is asked on its own.
+    let refused = aws_sdk_dynamodb::Client::new(&server)
+        .delete_item()
+        .table_name(var("DRILL_TABLE"))
+        .key("branch-key-id", AttributeValue::S(ana.user.to_string()))
+        .key("type", AttributeValue::S("branch:ACTIVE".to_owned()))
+        .send()
+        .await
+        .expect_err("the server deletes keys");
+    assert_eq!(refused.code(), Some("AccessDeniedException"));
     let nobody = vault(&server, &here).await.seal(&somebody(), &"x").await;
     assert!(matches!(nobody, Err(VaultError::NoKey)), "{nobody:?}");
 
