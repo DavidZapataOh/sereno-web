@@ -66,6 +66,7 @@ tracing-opentelemetry = { version = "=0.34.0", default-features = false }
 tracing-subscriber = { version = "=0.3.23", default-features = false, features = ["env-filter", "registry", "std"] }
 url = "=2.5.9"
 uuid = { version = "=1.29.0", default-features = false, features = ["std", "serde"] }
+wasm-bindgen = "=0.2.130"
 zeroize = "=1.9.1"
 proptest = "=1.12.0"
 prost = "=0.14.4"
