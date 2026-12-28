@@ -291,8 +291,32 @@ from = "2026-01-01"
 to = "2026-12-31"
 
 [parameters.occupational_risk_payer.source]
-norm = "Decreto 1072 de 2015"
+norm = "Decreto 1072 de 2015, modificado por el Decreto 1273 de 2018"
 article = "art. 2.2.4.2.2.13"
 url = "https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=72173"
-published = "2015-05-26"
+published = "2018-07-23"
+consulted = "2026-12-27"
+
+[[parameters.contribution_part_of_month]]
+value = "rule"
+from = "2026-01-01"
+to = "2026-12-31"
+
+[parameters.contribution_part_of_month.source]
+norm = "Resolución 2388 de 2016, modificada por la Resolución 1529 de 2026"
+article = "Anexo Técnico 2, tipo de cotizante 59"
+url = "https://www.medellin.gov.co/normograma/docs/astrea/docs/resolucion_minsaludps_2388_2016.htm"
+published = "2026-07-27"
+consulted = "2026-12-27"
+
+[[parameters.pension_exempt]]
+value = "rule"
+from = "2026-01-01"
+to = "2026-12-31"
+
+[parameters.pension_exempt.source]
+norm = "Resolución 2388 de 2016, modificada por la Resolución 1529 de 2026"
+article = "Anexo Técnico 2, subtipos de cotizante 2 y 3"
+url = "https://www.medellin.gov.co/normograma/docs/astrea/docs/resolucion_minsaludps_2388_2016.htm"
+published = "2026-07-27"
 consulted = "2026-12-27"

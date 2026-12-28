@@ -12,6 +12,7 @@ const fn month(fees: i64) -> ContributionFacts {
         fees: Money::new(fees * 100, Currency::COP),
         days: 30,
         risk: Some(RiskClass::I),
+        pension_exempt: false,
     }
 }
 
@@ -100,6 +101,35 @@ fn the_funds_start_at_four_minimum_wages_and_grow_from_sixteen() {
 }
 
 #[test]
+fn the_funds_do_not_start_earlier_in_part_of_a_month() {
+    // A base of 6,000,000: under four minimum wages, but not under ten days of
+    // them.
+    let answer = answer(&ContributionFacts {
+        days: 10,
+        ..month(15_000_000)
+    });
+    assert!(answer.part_of_month.met);
+    assert_eq!(answer.solidarity_fund, None);
+    assert_eq!(answer.subsistence_fund, None);
+}
+
+#[test]
+fn who_is_exempt_pays_neither_pension_nor_its_funds() {
+    let exempt = |fees| {
+        answer(&ContributionFacts {
+            pension_exempt: true,
+            ..month(fees)
+        })
+    };
+    assert_eq!(pesos(exempt(4_800_000).total), 250_100);
+    let answer = exempt(120_000_000);
+    assert!(answer.pension_exempt.met);
+    assert_eq!(answer.pension, None);
+    assert_eq!(answer.solidarity_fund, None);
+    assert_eq!(answer.subsistence_fund, None);
+}
+
+#[test]
 fn whoever_hires_them_pays_the_risk_from_the_fourth_class() {
     let without = answer(&ContributionFacts {
         risk: None,
@@ -160,7 +190,7 @@ proptest! {
         prop_assert!(less.total.amount_minor() <= answer.total.amount_minor());
         prop_assert!(answer.base.amount.amount_minor() <= 25 * WAGE * 100);
         let risk = answer.risk.expect("a risk").contribution;
-        let all = [Some(answer.health), Some(answer.pension), answer.solidarity_fund, answer.subsistence_fund, Some(risk)];
+        let all = [Some(answer.health), answer.pension, answer.solidarity_fund, answer.subsistence_fund, Some(risk)];
         let amounts: Vec<_> = all.into_iter().flatten().map(|one| one.amount.amount_minor()).collect();
         prop_assert!(amounts.iter().all(|amount| amount % 10_000 == 0));
         prop_assert_eq!(amounts.iter().sum::<i64>(), answer.total.amount_minor());

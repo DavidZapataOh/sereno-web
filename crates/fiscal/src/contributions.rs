@@ -1,12 +1,14 @@
+use std::iter;
+
 use common::{Currency, Money};
 use serde::{Deserialize, Serialize};
 use time::{Date, Month};
 
 use crate::{Condition, FiscalError, Package, Source, Value};
 
-/// A month of somebody paid only by contracts for their personal services. They
-/// add up all of them and contribute once (Resolución 2388 de 2016, contributor
-/// 59).
+/// A month of somebody paid only by contracts for their personal services. With
+/// risks up to class III they add up all of them and contribute once (Resolución
+/// 2388 de 2016, contributor 59).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ContributionFacts {
@@ -14,13 +16,16 @@ pub struct ContributionFacts {
     pub month: u8,
     /// What they earned in the month with all the contracts, without VAT.
     pub fees: Money,
-    /// The days of the month under contract, 30 for a whole one whatever its
-    /// length.
+    /// 30, whatever the length of the month. Fewer only when they start or stop
+    /// working in it under contracts of more than a month: the days of those.
     pub days: u8,
-    /// The highest of their contracts of more than a month. Without one there is
-    /// none to pay. Somebody with contracts both up to III and above does not
-    /// fit: each side pays for its own.
+    /// The highest of their contracts of more than a month, or of any length in
+    /// classes IV and V. Without one there is none to pay. More than one contract
+    /// does not fit when any is in IV or V: each client pays for its own.
     pub risk: Option<RiskClass>,
+    /// Whether they have a pension already, or never contributed to one and are
+    /// 50 or older if a woman and 55 if a man.
+    pub pension_exempt: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -38,9 +43,14 @@ pub struct Contributions<'a> {
     /// Whether the law makes them. When it does not, the amounts are what they
     /// would pay if they chose to.
     pub required: Condition<'a>,
+    /// Makes the minimum smaller, and measures whether they must by what they
+    /// would have earned in a whole month.
+    pub part_of_month: Condition<'a>,
     pub base: Base<'a>,
     pub health: Contribution<'a>,
-    pub pension: Contribution<'a>,
+    /// Frees them from pension and its funds.
+    pub pension_exempt: Condition<'a>,
+    pub pension: Option<Contribution<'a>>,
     /// The two accounts of the Fondo de Solidaridad Pensional. Each is rounded
     /// by itself, as the form asks.
     pub solidarity_fund: Option<Contribution<'a>>,
@@ -100,8 +110,9 @@ impl Package {
     /// What somebody contributes for a month, by article 89 of the Ley 2277 de
     /// 2022 and article 18 of the Ley 100 de 1993.
     ///
-    /// The law sets who must by what they earn in a month. For a part of one,
-    /// here it is what they would have earned in all of it at the same pace.
+    /// The law sets who must by what they earn in a month, and not how to measure
+    /// a part of one. Here it is at the pace of a whole month, as the law does
+    /// with the base.
     ///
     /// It answers `contributions@1`: once a receipt of it has been signed, a
     /// correction is another function.
@@ -144,25 +155,36 @@ impl Package {
                 source,
             })
         };
-        let fund = |name| self.bracket(name, base, on)?.map(share).transpose();
+        let fund = |name| {
+            if facts.pension_exempt {
+                Ok(None)
+            } else {
+                self.bracket(name, base, on)?.map(share).transpose()
+            }
+        };
+        let condition = |name, met| {
+            let source = self.rule(name, on)?;
+            Ok(Condition { met, source })
+        };
         let risk = |class: RiskClass| {
             Ok(Risk {
-                by_client: Condition {
-                    met: class > RiskClass::III,
-                    source: self.rule("occupational_risk_payer", on)?,
-                },
+                by_client: condition("occupational_risk_payer", class > RiskClass::III)?,
                 contribution: share(self.rate(class.parameter(), on)?)?,
             })
         };
         let health = share(self.rate("health", on)?)?;
-        let pension = share(self.rate("pension", on)?)?;
+        let pension = if facts.pension_exempt {
+            None
+        } else {
+            Some(share(self.rate("pension", on)?)?)
+        };
         let solidarity_fund = fund("solidarity_fund")?;
         let subsistence_fund = fund("subsistence_fund")?;
         let risk = facts.risk.map(risk).transpose()?;
 
         let own = risk.as_ref().filter(|risk| !risk.by_client.met);
-        let total = [&health, &pension]
-            .into_iter()
+        let total = iter::once(&health)
+            .chain(&pension)
             .chain(&solidarity_fund)
             .chain(&subsistence_fund)
             .chain(own.map(|risk| &risk.contribution))
@@ -173,6 +195,7 @@ impl Package {
                 met: cents * 30 >= wages * 100 * days,
                 source: duty,
             },
+            part_of_month: condition("contribution_part_of_month", facts.days < 30)?,
             base: Base {
                 amount: pesos(base)?,
                 rate,
@@ -187,6 +210,7 @@ impl Package {
                 },
             },
             health,
+            pension_exempt: condition("pension_exempt", facts.pension_exempt)?,
             pension,
             solidarity_fund,
             subsistence_fund,

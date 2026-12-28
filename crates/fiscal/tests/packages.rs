@@ -107,7 +107,7 @@ fn the_hash_is_the_published_one() {
         [(
             "co-2026",
             1,
-            "fdd2ee17d92a227f123b6d2eb366f93c6d6fca3088b909b9e12d60a26c5fbf21".to_owned()
+            "24da34b48e56fcc42cad32e9826f9953fb2cbf08d3b588bfec6436cfdf928e05".to_owned()
         )]
     );
 }

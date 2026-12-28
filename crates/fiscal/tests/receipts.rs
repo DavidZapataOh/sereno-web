@@ -15,7 +15,8 @@ struct Case {
 /// responsible for VAT and nothing else, and in the simple regime.
 const FILING: &str = include_str!("receipts/filing-1.json");
 /// The same way: one contract, less than the minimum wage, twelve days of a
-/// month, and each side of the funds and of who pays the risk.
+/// month, each side of the funds and of who pays the risk, and exempt from
+/// pension.
 const CONTRIBUTIONS: &str = include_str!("receipts/contributions-1.json");
 
 fn cases(text: &str) -> serde_json::Result<Vec<Case>> {
@@ -32,7 +33,7 @@ fn a_receipt_is_the_one_anybody_would_compute() {
         .iter()
         .find(|package| package.id == "co-2026" && package.revision == 1);
     let then = then.expect("a revision is never removed");
-    for (text, count) in [(FILING, 3), (CONTRIBUTIONS, 6)] {
+    for (text, count) in [(FILING, 3), (CONTRIBUTIONS, 7)] {
         let written: Vec<Value> = serde_json::from_str(text).expect("JSON");
         assert_eq!(written.len(), count);
         for (case, written) in cases(text).expect("the cases").iter().zip(written) {
