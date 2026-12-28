@@ -7,7 +7,7 @@ const chromium = { browserName: "chromium" as const };
 function staticProject(width: number, height: number) {
   return {
     name: `static-${width}`,
-    testMatch: /parity|bundle|links/,
+    testMatch: /parity|bundle|links|tax-rules/,
     use: {
       ...chromium,
       viewport: { width, height },

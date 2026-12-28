@@ -17,7 +17,7 @@ export const RULES = {
 export type Year = keyof typeof RULES;
 
 /** The limits for filing need the UVT of the year, and the one of 2027 is not set yet. */
-const FILING_YEAR: Year = 2026;
+export const FILING_YEAR: Year = 2026;
 
 /** The year whose rules hold today in Colombia. */
 export function yearOf(now: Date): Year {

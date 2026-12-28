@@ -1,10 +1,11 @@
 // The engine in WebAssembly gives the receipts that the one in Rust gives: both
 // answer the same cases.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { before, test } from "node:test";
 import { brotliCompressSync } from "node:zlib";
-import init, { answer, replay } from "@sereno/fiscal";
+import init, { answer, packages, replay } from "@sereno/fiscal";
 
 const CASES = "../../crates/fiscal/tests/receipts/";
 const read = (path) => readFile(new URL(path, import.meta.url));
@@ -23,6 +24,15 @@ test("answers every case as the engine in Rust does", () => {
     assert.deepEqual(JSON.parse(answer(receipt.package, asked)), receipt);
     replay(JSON.stringify(receipt), asked);
   }
+});
+
+test("publishes the packages whose hash is in the receipts", () => {
+  const hashes = packages().map((text) =>
+    createHash("sha256").update(text).digest("hex"),
+  );
+  assert.equal(new Set(hashes).size, 2);
+  for (const { receipt } of [...filing, ...contributions])
+    assert.ok(hashes.includes(receipt.package_hash), receipt.package);
 });
 
 test("says why there is no answer", () => {

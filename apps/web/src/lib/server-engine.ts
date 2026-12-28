@@ -1,7 +1,7 @@
 import "server-only";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { answer, initSync } from "@sereno/fiscal";
+import { answer, initSync, packages } from "@sereno/fiscal";
 
 // Read as a file: importing it as a module makes Turbopack trace every dependency of the project.
 initSync({
@@ -10,4 +10,4 @@ initSync({
   ),
 });
 
-export { answer };
+export { answer, packages };

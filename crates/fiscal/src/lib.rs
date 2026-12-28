@@ -129,8 +129,18 @@ impl Package {
         }
     }
 
-    /// SHA-256 of the package in canonical JSON (RFC 8785): anyone can compute
-    /// it again from what is published.
+    /// The package in canonical JSON (RFC 8785), as it is published.
+    ///
+    /// # Panics
+    ///
+    /// Never: a package is only text, whole numbers and dates.
+    #[must_use]
+    pub fn canonical(&self) -> String {
+        serde_json_canonicalizer::to_string(self).expect("it is plain JSON")
+    }
+
+    /// SHA-256 of [`Self::canonical`]: anyone can compute it again from what is
+    /// published.
     ///
     /// # Panics
     ///
