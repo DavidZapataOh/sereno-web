@@ -7,6 +7,7 @@
           "amount_minor": "480000000",
           "currency": "COP"
         },
+        "business": [],
         "days": 30,
         "risk": "I",
         "pension_exempt": null,
@@ -17,15 +18,15 @@
       "schema": "sereno.receipt/v1",
       "package": "co-2026",
       "revision": 1,
-      "package_hash": "af5f04fe8a84fc4bd9c425289ad59ef8b26c48d1612c0796415fa2bb9c6af7fb",
-      "question_hash": "13a9ffbdfb298e8e13ed771e51a22fce5049d0bc96b32942d3ea30b10fc84a01",
+      "package_hash": "2a7a06827f9fd32ae9e34821c690b9ad2d0a19526b599f51ac1afb3f14449e37",
+      "question_hash": "518a0e592f860cba6ea2b84929850ac918422255201b03a2042297581dde82b8",
       "answer": {
         "contributions@1": {
           "required": {
             "met": true,
             "source": {
               "norm": "Ley 2277 de 2022",
-              "article": "art. 89 inc. 3",
+              "article": "art. 89 incs. 1 y 3",
               "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
               "published": "2022-12-13",
               "consulted": "2026-12-27"
@@ -42,6 +43,7 @@
             }
           },
           "pension_exempt": null,
+          "costs": [],
           "base": {
             "amount": {
               "amount_minor": "192000000",
@@ -50,7 +52,7 @@
             "rate": 400000,
             "source": {
               "norm": "Ley 2277 de 2022",
-              "article": "art. 89 inc. 3",
+              "article": "art. 89 incs. 1 y 3",
               "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
               "published": "2022-12-13",
               "consulted": "2026-12-27"
@@ -161,6 +163,7 @@
           "amount_minor": "170000000",
           "currency": "COP"
         },
+        "business": [],
         "days": 30,
         "risk": null,
         "pension_exempt": null,
@@ -171,15 +174,15 @@
       "schema": "sereno.receipt/v1",
       "package": "co-2026",
       "revision": 1,
-      "package_hash": "af5f04fe8a84fc4bd9c425289ad59ef8b26c48d1612c0796415fa2bb9c6af7fb",
-      "question_hash": "44a8f4d5e7e7a22824cd3d4275e78d7333c4b6db83a9763ba74674efb4120124",
+      "package_hash": "2a7a06827f9fd32ae9e34821c690b9ad2d0a19526b599f51ac1afb3f14449e37",
+      "question_hash": "3956084cdd1f7e7559b1adb67db38e3b0af9bafe988ff013e9f2c9cea13d6850",
       "answer": {
         "contributions@1": {
           "required": {
             "met": false,
             "source": {
               "norm": "Ley 2277 de 2022",
-              "article": "art. 89 inc. 3",
+              "article": "art. 89 incs. 1 y 3",
               "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
               "published": "2022-12-13",
               "consulted": "2026-12-27"
@@ -196,6 +199,7 @@
             }
           },
           "pension_exempt": null,
+          "costs": [],
           "base": {
             "amount": {
               "amount_minor": "175090500",
@@ -204,7 +208,7 @@
             "rate": 400000,
             "source": {
               "norm": "Ley 2277 de 2022",
-              "article": "art. 89 inc. 3",
+              "article": "art. 89 incs. 1 y 3",
               "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
               "published": "2022-12-13",
               "consulted": "2026-12-27"
@@ -290,6 +294,7 @@
           "amount_minor": "200000000",
           "currency": "COP"
         },
+        "business": [],
         "days": 12,
         "risk": "V",
         "pension_exempt": null,
@@ -300,15 +305,15 @@
       "schema": "sereno.receipt/v1",
       "package": "co-2026",
       "revision": 1,
-      "package_hash": "af5f04fe8a84fc4bd9c425289ad59ef8b26c48d1612c0796415fa2bb9c6af7fb",
-      "question_hash": "4011dd5eec61f3dc33ac584016b0217f9f9d2844ce6092e2decda6af3f7f15c8",
+      "package_hash": "2a7a06827f9fd32ae9e34821c690b9ad2d0a19526b599f51ac1afb3f14449e37",
+      "question_hash": "b53a80a008af3837d45bf2cf065ffe3cfc5f7c8ec214492bdaa01c89409f0f01",
       "answer": {
         "contributions@1": {
           "required": {
             "met": true,
             "source": {
               "norm": "Ley 2277 de 2022",
-              "article": "art. 89 inc. 3",
+              "article": "art. 89 incs. 1 y 3",
               "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
               "published": "2022-12-13",
               "consulted": "2026-12-27"
@@ -325,6 +330,7 @@
             }
           },
           "pension_exempt": null,
+          "costs": [],
           "base": {
             "amount": {
               "amount_minor": "80000000",
@@ -333,7 +339,7 @@
             "rate": 400000,
             "source": {
               "norm": "Ley 2277 de 2022",
-              "article": "art. 89 inc. 3",
+              "article": "art. 89 incs. 1 y 3",
               "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
               "published": "2022-12-13",
               "consulted": "2026-12-27"
@@ -444,6 +450,7 @@
           "amount_minor": "4202172000",
           "currency": "COP"
         },
+        "business": [],
         "days": 30,
         "risk": "II",
         "pension_exempt": null,
@@ -454,15 +461,15 @@
       "schema": "sereno.receipt/v1",
       "package": "co-2026",
       "revision": 1,
-      "package_hash": "af5f04fe8a84fc4bd9c425289ad59ef8b26c48d1612c0796415fa2bb9c6af7fb",
-      "question_hash": "a3faaeb44769f9afe2b7ff68187745234055dc0580e1f7adc7a0ea367aa9487f",
+      "package_hash": "2a7a06827f9fd32ae9e34821c690b9ad2d0a19526b599f51ac1afb3f14449e37",
+      "question_hash": "1f16dec9029913c462a09c9db856506194ba9c638f4108b554ecfeb886c78c1c",
       "answer": {
         "contributions@1": {
           "required": {
             "met": true,
             "source": {
               "norm": "Ley 2277 de 2022",
-              "article": "art. 89 inc. 3",
+              "article": "art. 89 incs. 1 y 3",
               "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
               "published": "2022-12-13",
               "consulted": "2026-12-27"
@@ -479,6 +486,7 @@
             }
           },
           "pension_exempt": null,
+          "costs": [],
           "base": {
             "amount": {
               "amount_minor": "1680868800",
@@ -487,7 +495,7 @@
             "rate": 400000,
             "source": {
               "norm": "Ley 2277 de 2022",
-              "article": "art. 89 inc. 3",
+              "article": "art. 89 incs. 1 y 3",
               "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
               "published": "2022-12-13",
               "consulted": "2026-12-27"
@@ -624,6 +632,7 @@
           "amount_minor": "7441346300",
           "currency": "COP"
         },
+        "business": [],
         "days": 30,
         "risk": "III",
         "pension_exempt": null,
@@ -634,15 +643,15 @@
       "schema": "sereno.receipt/v1",
       "package": "co-2026",
       "revision": 1,
-      "package_hash": "af5f04fe8a84fc4bd9c425289ad59ef8b26c48d1612c0796415fa2bb9c6af7fb",
-      "question_hash": "a108ce01bbe2b25fc3c4997b7080f88967ffb417c9e2148bd776ff7fcea0ed25",
+      "package_hash": "2a7a06827f9fd32ae9e34821c690b9ad2d0a19526b599f51ac1afb3f14449e37",
+      "question_hash": "9aecbb443681eed72e53c4733699f04542471513d572dbd28a903e86989d13ee",
       "answer": {
         "contributions@1": {
           "required": {
             "met": true,
             "source": {
               "norm": "Ley 2277 de 2022",
-              "article": "art. 89 inc. 3",
+              "article": "art. 89 incs. 1 y 3",
               "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
               "published": "2022-12-13",
               "consulted": "2026-12-27"
@@ -659,6 +668,7 @@
             }
           },
           "pension_exempt": null,
+          "costs": [],
           "base": {
             "amount": {
               "amount_minor": "2976538600",
@@ -667,7 +677,7 @@
             "rate": 400000,
             "source": {
               "norm": "Ley 2277 de 2022",
-              "article": "art. 89 inc. 3",
+              "article": "art. 89 incs. 1 y 3",
               "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
               "published": "2022-12-13",
               "consulted": "2026-12-27"
@@ -804,6 +814,7 @@
           "amount_minor": "12000000000",
           "currency": "COP"
         },
+        "business": [],
         "days": 30,
         "risk": "IV",
         "pension_exempt": null,
@@ -814,15 +825,15 @@
       "schema": "sereno.receipt/v1",
       "package": "co-2026",
       "revision": 1,
-      "package_hash": "af5f04fe8a84fc4bd9c425289ad59ef8b26c48d1612c0796415fa2bb9c6af7fb",
-      "question_hash": "25471451f8f84edca87972f4111407d436748cfe1c159009d4b65f10d28fa3d4",
+      "package_hash": "2a7a06827f9fd32ae9e34821c690b9ad2d0a19526b599f51ac1afb3f14449e37",
+      "question_hash": "bc0b5d8888562781fac63311f509a0c58e168a8210b9134c3583912e683a7aac",
       "answer": {
         "contributions@1": {
           "required": {
             "met": true,
             "source": {
               "norm": "Ley 2277 de 2022",
-              "article": "art. 89 inc. 3",
+              "article": "art. 89 incs. 1 y 3",
               "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
               "published": "2022-12-13",
               "consulted": "2026-12-27"
@@ -839,6 +850,7 @@
             }
           },
           "pension_exempt": null,
+          "costs": [],
           "base": {
             "amount": {
               "amount_minor": "4377262500",
@@ -847,7 +859,7 @@
             "rate": 400000,
             "source": {
               "norm": "Ley 2277 de 2022",
-              "article": "art. 89 inc. 3",
+              "article": "art. 89 incs. 1 y 3",
               "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
               "published": "2022-12-13",
               "consulted": "2026-12-27"
@@ -984,6 +996,7 @@
           "amount_minor": "6000000000",
           "currency": "COP"
         },
+        "business": [],
         "days": 30,
         "risk": "I",
         "pension_exempt": "pensioner",
@@ -994,15 +1007,15 @@
       "schema": "sereno.receipt/v1",
       "package": "co-2026",
       "revision": 1,
-      "package_hash": "af5f04fe8a84fc4bd9c425289ad59ef8b26c48d1612c0796415fa2bb9c6af7fb",
-      "question_hash": "720e0bffa3077d534541d5e41aade78ccdfa9cca62658cfc8f2371e24b12a033",
+      "package_hash": "2a7a06827f9fd32ae9e34821c690b9ad2d0a19526b599f51ac1afb3f14449e37",
+      "question_hash": "2162e20dfd4a7e748dbddbecd3c333f046bc04efeb2371a6e36e5d955634ba5b",
       "answer": {
         "contributions@1": {
           "required": {
             "met": true,
             "source": {
               "norm": "Ley 2277 de 2022",
-              "article": "art. 89 inc. 3",
+              "article": "art. 89 incs. 1 y 3",
               "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
               "published": "2022-12-13",
               "consulted": "2026-12-27"
@@ -1025,6 +1038,7 @@
             "published": "2026-07-27",
             "consulted": "2026-12-27"
           },
+          "costs": [],
           "base": {
             "amount": {
               "amount_minor": "2400000000",
@@ -1033,7 +1047,7 @@
             "rate": 400000,
             "source": {
               "norm": "Ley 2277 de 2022",
-              "article": "art. 89 inc. 3",
+              "article": "art. 89 incs. 1 y 3",
               "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
               "published": "2022-12-13",
               "consulted": "2026-12-27"
@@ -1131,6 +1145,7 @@
           "amount_minor": "4000000000",
           "currency": "COP"
         },
+        "business": [],
         "days": 30,
         "risk": "I",
         "pension_exempt": null,
@@ -1141,15 +1156,15 @@
       "schema": "sereno.receipt/v1",
       "package": "co-2027",
       "revision": 1,
-      "package_hash": "06fbf17cb9d8376a0ce8d77381bd53866dcca693103f23707772ec68987773c4",
-      "question_hash": "8b6a780b9be3421dfa5c02a97c555eeb2057379dd33023172122a74488fd8ef1",
+      "package_hash": "4b65173cd37676b090ab3ea5a6ce1d3d9ed612af92fa50f22c7ed9a0efdbf61d",
+      "question_hash": "15b06bbf330775dac8e5ab5a1b5106f211062dbd4b1c41239fd04c31c06e249c",
       "answer": {
         "contributions@1": {
           "required": {
             "met": true,
             "source": {
               "norm": "Ley 2277 de 2022",
-              "article": "art. 89 inc. 3",
+              "article": "art. 89 incs. 1 y 3",
               "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
               "published": "2022-12-13",
               "consulted": "2026-12-27"
@@ -1166,6 +1181,7 @@
             }
           },
           "pension_exempt": null,
+          "costs": [],
           "base": {
             "amount": {
               "amount_minor": "1600000000",
@@ -1174,7 +1190,7 @@
             "rate": 400000,
             "source": {
               "norm": "Ley 2277 de 2022",
-              "article": "art. 89 inc. 3",
+              "article": "art. 89 incs. 1 y 3",
               "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
               "published": "2022-12-13",
               "consulted": "2026-12-27"
@@ -1311,6 +1327,7 @@
           "amount_minor": "4000000000",
           "currency": "COP"
         },
+        "business": [],
         "days": 30,
         "risk": "I",
         "pension_exempt": null,
@@ -1321,15 +1338,15 @@
       "schema": "sereno.receipt/v1",
       "package": "co-2027",
       "revision": 1,
-      "package_hash": "06fbf17cb9d8376a0ce8d77381bd53866dcca693103f23707772ec68987773c4",
-      "question_hash": "c4a47a8646fb90291565f7ac8a331fa3b6c1f8cc2954113b52834393db347791",
+      "package_hash": "4b65173cd37676b090ab3ea5a6ce1d3d9ed612af92fa50f22c7ed9a0efdbf61d",
+      "question_hash": "f2f91ad583a3f1a2811e45f3dff74dfe1345fd128d5612a677e1f00fd30920e4",
       "answer": {
         "contributions@1": {
           "required": {
             "met": true,
             "source": {
               "norm": "Ley 2277 de 2022",
-              "article": "art. 89 inc. 3",
+              "article": "art. 89 incs. 1 y 3",
               "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
               "published": "2022-12-13",
               "consulted": "2026-12-27"
@@ -1346,6 +1363,7 @@
             }
           },
           "pension_exempt": null,
+          "costs": [],
           "base": {
             "amount": {
               "amount_minor": "1600000000",
@@ -1354,7 +1372,7 @@
             "rate": 400000,
             "source": {
               "norm": "Ley 2277 de 2022",
-              "article": "art. 89 inc. 3",
+              "article": "art. 89 incs. 1 y 3",
               "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
               "published": "2022-12-13",
               "consulted": "2026-12-27"
@@ -1491,6 +1509,7 @@
           "amount_minor": "9500000000",
           "currency": "COP"
         },
+        "business": [],
         "days": 30,
         "risk": "II",
         "pension_exempt": null,
@@ -1501,15 +1520,15 @@
       "schema": "sereno.receipt/v1",
       "package": "co-2027",
       "revision": 1,
-      "package_hash": "06fbf17cb9d8376a0ce8d77381bd53866dcca693103f23707772ec68987773c4",
-      "question_hash": "1133e67c2989afd86416ccf84cf4b48c670fd7b36f3069d4dd9e46fe8e82efa3",
+      "package_hash": "4b65173cd37676b090ab3ea5a6ce1d3d9ed612af92fa50f22c7ed9a0efdbf61d",
+      "question_hash": "9e908c8b024e991a0a211309126ff522f1542be44a0c09e8ff2f6bf9a684f207",
       "answer": {
         "contributions@1": {
           "required": {
             "met": true,
             "source": {
               "norm": "Ley 2277 de 2022",
-              "article": "art. 89 inc. 3",
+              "article": "art. 89 incs. 1 y 3",
               "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
               "published": "2022-12-13",
               "consulted": "2026-12-27"
@@ -1526,6 +1545,7 @@
             }
           },
           "pension_exempt": null,
+          "costs": [],
           "base": {
             "amount": {
               "amount_minor": "3800000000",
@@ -1534,7 +1554,7 @@
             "rate": 400000,
             "source": {
               "norm": "Ley 2277 de 2022",
-              "article": "art. 89 inc. 3",
+              "article": "art. 89 incs. 1 y 3",
               "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
               "published": "2022-12-13",
               "consulted": "2026-12-27"
@@ -1671,6 +1691,7 @@
           "amount_minor": "1600000000",
           "currency": "COP"
         },
+        "business": [],
         "days": 30,
         "risk": "I",
         "pension_exempt": null,
@@ -1681,15 +1702,15 @@
       "schema": "sereno.receipt/v1",
       "package": "co-2027",
       "revision": 1,
-      "package_hash": "06fbf17cb9d8376a0ce8d77381bd53866dcca693103f23707772ec68987773c4",
-      "question_hash": "3494646690a3c8b9280a03e26cabcbec726d24060a46c8434cf9f49d3de6871d",
+      "package_hash": "4b65173cd37676b090ab3ea5a6ce1d3d9ed612af92fa50f22c7ed9a0efdbf61d",
+      "question_hash": "41ff18879656dad89b39bd86d1e382623f9b233eba3bb2e06b6799ae8a93250f",
       "answer": {
         "contributions@1": {
           "required": {
             "met": true,
             "source": {
               "norm": "Ley 2277 de 2022",
-              "article": "art. 89 inc. 3",
+              "article": "art. 89 incs. 1 y 3",
               "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
               "published": "2022-12-13",
               "consulted": "2026-12-27"
@@ -1706,6 +1727,7 @@
             }
           },
           "pension_exempt": null,
+          "costs": [],
           "base": {
             "amount": {
               "amount_minor": "640000000",
@@ -1714,7 +1736,7 @@
             "rate": 400000,
             "source": {
               "norm": "Ley 2277 de 2022",
-              "article": "art. 89 inc. 3",
+              "article": "art. 89 incs. 1 y 3",
               "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
               "published": "2022-12-13",
               "consulted": "2026-12-27"
@@ -1825,6 +1847,7 @@
           "amount_minor": "500000000",
           "currency": "COP"
         },
+        "business": [],
         "days": 30,
         "risk": "I",
         "pension_exempt": null,
@@ -1835,15 +1858,15 @@
       "schema": "sereno.receipt/v1",
       "package": "co-2027",
       "revision": 1,
-      "package_hash": "06fbf17cb9d8376a0ce8d77381bd53866dcca693103f23707772ec68987773c4",
-      "question_hash": "6013b8e17c603b3d2466b18bb1502788be4fdd2b819bef968050f5d2fa126328",
+      "package_hash": "4b65173cd37676b090ab3ea5a6ce1d3d9ed612af92fa50f22c7ed9a0efdbf61d",
+      "question_hash": "61bad20ed3f5bcd3fe7fb7bc1491cad6cb2e90a486c2a04d84ea8bad0749f855",
       "answer": {
         "contributions@1": {
           "required": {
             "met": true,
             "source": {
               "norm": "Ley 2277 de 2022",
-              "article": "art. 89 inc. 3",
+              "article": "art. 89 incs. 1 y 3",
               "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
               "published": "2022-12-13",
               "consulted": "2026-12-27"
@@ -1860,6 +1883,7 @@
             }
           },
           "pension_exempt": null,
+          "costs": [],
           "base": {
             "amount": {
               "amount_minor": "200000000",
@@ -1868,7 +1892,7 @@
             "rate": 400000,
             "source": {
               "norm": "Ley 2277 de 2022",
-              "article": "art. 89 inc. 3",
+              "article": "art. 89 incs. 1 y 3",
               "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
               "published": "2022-12-13",
               "consulted": "2026-12-27"
@@ -1965,6 +1989,618 @@
           },
           "total": {
             "amount_minor": "58050000",
+            "currency": "COP"
+          }
+        }
+      }
+    }
+  },
+  {
+    "question": {
+      "contributions@1": {
+        "month": 4,
+        "fees": {
+          "amount_minor": "0",
+          "currency": "COP"
+        },
+        "business": [
+          {
+            "activity": "P",
+            "income": {
+              "amount_minor": "1234567800",
+              "currency": "COP"
+            },
+            "costs": null
+          }
+        ],
+        "days": 30,
+        "risk": null,
+        "pension_exempt": null,
+        "pension_transition": false
+      }
+    },
+    "receipt": {
+      "schema": "sereno.receipt/v1",
+      "package": "co-2026",
+      "revision": 1,
+      "package_hash": "2a7a06827f9fd32ae9e34821c690b9ad2d0a19526b599f51ac1afb3f14449e37",
+      "question_hash": "b4ef0f2076a55fd22122c10baca39c96f9f0df1435e7bddff6a2f28e21f22adc",
+      "answer": {
+        "contributions@1": {
+          "required": {
+            "met": true,
+            "source": {
+              "norm": "Ley 2277 de 2022",
+              "article": "art. 89 incs. 1 y 3",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
+              "published": "2022-12-13",
+              "consulted": "2026-12-27"
+            }
+          },
+          "part_of_month": {
+            "met": false,
+            "source": {
+              "norm": "Resolución 2388 de 2016, modificada por la Resolución 1529 de 2026",
+              "article": "Anexo Técnico 2, tipo de cotizante 59",
+              "url": "https://www.medellin.gov.co/normograma/docs/astrea/docs/resolucion_minsaludps_2388_2016.htm",
+              "published": "2026-07-27",
+              "consulted": "2026-12-27"
+            }
+          },
+          "pension_exempt": null,
+          "costs": [
+            {
+              "presumed": 683000,
+              "amount": {
+                "amount_minor": "843209807",
+                "currency": "COP"
+              },
+              "net": {
+                "amount_minor": "391357993",
+                "currency": "COP"
+              },
+              "source": {
+                "norm": "Decreto 1601 de 2022",
+                "article": "Anexo, tabla 1 (Decreto 780 de 2016, Título 7 de la Parte 2 del Libro 3)",
+                "url": "https://normograma.supersalud.gov.co/compilacion/docs/decreto_1601_2022.htm",
+                "published": "2022-08-05",
+                "consulted": "2026-12-27"
+              }
+            }
+          ],
+          "base": {
+            "amount": {
+              "amount_minor": "175090500",
+              "currency": "COP"
+            },
+            "rate": 400000,
+            "source": {
+              "norm": "Ley 2277 de 2022",
+              "article": "art. 89 incs. 1 y 3",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
+              "published": "2022-12-13",
+              "consulted": "2026-12-27"
+            },
+            "minimum": {
+              "amount": {
+                "amount_minor": "175090500",
+                "currency": "COP"
+              },
+              "source": {
+                "norm": "Ley 797 de 2003",
+                "article": "art. 5 (art. 18 Ley 100 de 1993)",
+                "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_0100_1993.html",
+                "published": "2003-01-29",
+                "consulted": "2026-12-27"
+              }
+            },
+            "maximum": {
+              "amount": {
+                "amount_minor": "4377262500",
+                "currency": "COP"
+              },
+              "source": {
+                "norm": "Ley 797 de 2003",
+                "article": "art. 5 (art. 18 Ley 100 de 1993)",
+                "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_0100_1993.html",
+                "published": "2003-01-29",
+                "consulted": "2026-12-27"
+              }
+            }
+          },
+          "health": {
+            "rate": 125000,
+            "amount": {
+              "amount_minor": "21890000",
+              "currency": "COP"
+            },
+            "source": {
+              "norm": "Ley 1122 de 2007",
+              "article": "art. 10 (art. 204 Ley 100 de 1993)",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_0100_1993_pr004.html",
+              "published": "2007-01-09",
+              "consulted": "2026-12-27"
+            }
+          },
+          "pension": {
+            "rate": 160000,
+            "amount": {
+              "amount_minor": "28020000",
+              "currency": "COP"
+            },
+            "source": {
+              "norm": "Decreto 4982 de 2007",
+              "article": "art. 1 (art. 2.2.3.1.6 DUR 1833 de 2016)",
+              "url": "https://normativa.colpensiones.gov.co/colpens/compilacion/docs/decreto_4982_2007.htm",
+              "published": "2007-12-27",
+              "consulted": "2026-12-27"
+            }
+          },
+          "solidarity_fund": null,
+          "subsistence_fund": null,
+          "risk": null,
+          "rounding": {
+            "norm": "Decreto 780 de 2016, modificado por el Decreto 1990 de 2016",
+            "article": "art. 3.2.1.5",
+            "url": "https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=77813",
+            "published": "2016-12-06",
+            "consulted": "2026-12-27"
+          },
+          "total": {
+            "amount_minor": "49910000",
+            "currency": "COP"
+          }
+        }
+      }
+    }
+  },
+  {
+    "question": {
+      "contributions@1": {
+        "month": 8,
+        "fees": {
+          "amount_minor": "480000000",
+          "currency": "COP"
+        },
+        "business": [
+          {
+            "activity": "M",
+            "income": {
+              "amount_minor": "1000000000",
+              "currency": "COP"
+            },
+            "costs": null
+          },
+          {
+            "activity": "J",
+            "income": {
+              "amount_minor": "600000000",
+              "currency": "COP"
+            },
+            "costs": {
+              "amount_minor": "100000000",
+              "currency": "COP"
+            }
+          },
+          {
+            "activity": "G",
+            "income": {
+              "amount_minor": "200000000",
+              "currency": "COP"
+            },
+            "costs": {
+              "amount_minor": "900000000",
+              "currency": "COP"
+            }
+          }
+        ],
+        "days": 30,
+        "risk": "I",
+        "pension_exempt": null,
+        "pension_transition": false
+      }
+    },
+    "receipt": {
+      "schema": "sereno.receipt/v1",
+      "package": "co-2026",
+      "revision": 1,
+      "package_hash": "2a7a06827f9fd32ae9e34821c690b9ad2d0a19526b599f51ac1afb3f14449e37",
+      "question_hash": "6e978a6cb69b2c3c475079f2f36398dc49485cc8e6584732a33a3177f34329cf",
+      "answer": {
+        "contributions@1": {
+          "required": {
+            "met": true,
+            "source": {
+              "norm": "Ley 2277 de 2022",
+              "article": "art. 89 incs. 1 y 3",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
+              "published": "2022-12-13",
+              "consulted": "2026-12-27"
+            }
+          },
+          "part_of_month": {
+            "met": false,
+            "source": {
+              "norm": "Resolución 2388 de 2016, modificada por la Resolución 1529 de 2026",
+              "article": "Anexo Técnico 2, tipo de cotizante 59",
+              "url": "https://www.medellin.gov.co/normograma/docs/astrea/docs/resolucion_minsaludps_2388_2016.htm",
+              "published": "2026-07-27",
+              "consulted": "2026-12-27"
+            }
+          },
+          "pension_exempt": null,
+          "costs": [
+            {
+              "presumed": 620400,
+              "amount": {
+                "amount_minor": "620400000",
+                "currency": "COP"
+              },
+              "net": {
+                "amount_minor": "379600000",
+                "currency": "COP"
+              },
+              "source": {
+                "norm": "Resolución UGPP 532 de 2024, modificada por la Resolución 566 de 2025",
+                "article": "art. 2 lit. a",
+                "url": "https://normativa.colpensiones.gov.co/compilacion/docs/resolucion_ugpp_0532_2024.htm",
+                "published": "2024-05-28",
+                "consulted": "2026-12-27"
+              }
+            },
+            {
+              "presumed": null,
+              "amount": {
+                "amount_minor": "100000000",
+                "currency": "COP"
+              },
+              "net": {
+                "amount_minor": "500000000",
+                "currency": "COP"
+              },
+              "source": {
+                "norm": "Ley 2277 de 2022",
+                "article": "art. 89 inc. 2 y par. 1",
+                "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
+                "published": "2022-12-13",
+                "consulted": "2026-12-27"
+              }
+            },
+            {
+              "presumed": null,
+              "amount": {
+                "amount_minor": "900000000",
+                "currency": "COP"
+              },
+              "net": {
+                "amount_minor": "0",
+                "currency": "COP"
+              },
+              "source": {
+                "norm": "Ley 2277 de 2022",
+                "article": "art. 89 inc. 2 y par. 1",
+                "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
+                "published": "2022-12-13",
+                "consulted": "2026-12-27"
+              }
+            }
+          ],
+          "base": {
+            "amount": {
+              "amount_minor": "543840000",
+              "currency": "COP"
+            },
+            "rate": 400000,
+            "source": {
+              "norm": "Ley 2277 de 2022",
+              "article": "art. 89 incs. 1 y 3",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
+              "published": "2022-12-13",
+              "consulted": "2026-12-27"
+            },
+            "minimum": {
+              "amount": {
+                "amount_minor": "175090500",
+                "currency": "COP"
+              },
+              "source": {
+                "norm": "Ley 797 de 2003",
+                "article": "art. 5 (art. 18 Ley 100 de 1993)",
+                "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_0100_1993.html",
+                "published": "2003-01-29",
+                "consulted": "2026-12-27"
+              }
+            },
+            "maximum": {
+              "amount": {
+                "amount_minor": "4377262500",
+                "currency": "COP"
+              },
+              "source": {
+                "norm": "Ley 797 de 2003",
+                "article": "art. 5 (art. 18 Ley 100 de 1993)",
+                "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_0100_1993.html",
+                "published": "2003-01-29",
+                "consulted": "2026-12-27"
+              }
+            }
+          },
+          "health": {
+            "rate": 125000,
+            "amount": {
+              "amount_minor": "67980000",
+              "currency": "COP"
+            },
+            "source": {
+              "norm": "Ley 1122 de 2007",
+              "article": "art. 10 (art. 204 Ley 100 de 1993)",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_0100_1993_pr004.html",
+              "published": "2007-01-09",
+              "consulted": "2026-12-27"
+            }
+          },
+          "pension": {
+            "rate": 160000,
+            "amount": {
+              "amount_minor": "87020000",
+              "currency": "COP"
+            },
+            "source": {
+              "norm": "Decreto 4982 de 2007",
+              "article": "art. 1 (art. 2.2.3.1.6 DUR 1833 de 2016)",
+              "url": "https://normativa.colpensiones.gov.co/colpens/compilacion/docs/decreto_4982_2007.htm",
+              "published": "2007-12-27",
+              "consulted": "2026-12-27"
+            }
+          },
+          "solidarity_fund": null,
+          "subsistence_fund": null,
+          "risk": {
+            "by_client": {
+              "met": false,
+              "source": {
+                "norm": "Decreto 1072 de 2015, modificado por el Decreto 1273 de 2018",
+                "article": "art. 2.2.4.2.2.13",
+                "url": "https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=72173",
+                "published": "2018-07-23",
+                "consulted": "2026-12-27"
+              }
+            },
+            "contribution": {
+              "rate": 5220,
+              "amount": {
+                "amount_minor": "2840000",
+                "currency": "COP"
+              },
+              "source": {
+                "norm": "Decreto 1072 de 2015",
+                "article": "art. 2.2.4.3.5",
+                "url": "https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=72173",
+                "published": "2015-05-26",
+                "consulted": "2026-12-27"
+              }
+            }
+          },
+          "rounding": {
+            "norm": "Decreto 780 de 2016, modificado por el Decreto 1990 de 2016",
+            "article": "art. 3.2.1.5",
+            "url": "https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=77813",
+            "published": "2016-12-06",
+            "consulted": "2026-12-27"
+          },
+          "total": {
+            "amount_minor": "157840000",
+            "currency": "COP"
+          }
+        }
+      }
+    }
+  },
+  {
+    "question": {
+      "contributions@1": {
+        "month": 6,
+        "fees": {
+          "amount_minor": "0",
+          "currency": "COP"
+        },
+        "business": [
+          {
+            "activity": "capital",
+            "income": {
+              "amount_minor": "3000000100",
+              "currency": "COP"
+            },
+            "costs": null
+          },
+          {
+            "activity": "rest",
+            "income": {
+              "amount_minor": "777777700",
+              "currency": "COP"
+            },
+            "costs": null
+          }
+        ],
+        "days": 30,
+        "risk": null,
+        "pension_exempt": null,
+        "pension_transition": false
+      }
+    },
+    "receipt": {
+      "schema": "sereno.receipt/v1",
+      "package": "co-2027",
+      "revision": 1,
+      "package_hash": "4b65173cd37676b090ab3ea5a6ce1d3d9ed612af92fa50f22c7ed9a0efdbf61d",
+      "question_hash": "5034304f1a2a3c90fe66619872357dc40a6315a3ff8badff96a2f94c5f1f5b55",
+      "answer": {
+        "contributions@1": {
+          "required": {
+            "met": true,
+            "source": {
+              "norm": "Ley 2277 de 2022",
+              "article": "art. 89 incs. 1 y 3",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
+              "published": "2022-12-13",
+              "consulted": "2026-12-27"
+            }
+          },
+          "part_of_month": {
+            "met": false,
+            "source": {
+              "norm": "Resolución 2388 de 2016, modificada por la Resolución 1529 de 2026",
+              "article": "Anexo Técnico 2, tipo de cotizante 59",
+              "url": "https://www.medellin.gov.co/normograma/docs/astrea/docs/resolucion_minsaludps_2388_2016.htm",
+              "published": "2026-07-27",
+              "consulted": "2026-12-27"
+            }
+          },
+          "pension_exempt": null,
+          "costs": [
+            {
+              "presumed": 280800,
+              "amount": {
+                "amount_minor": "842400028",
+                "currency": "COP"
+              },
+              "net": {
+                "amount_minor": "2157600072",
+                "currency": "COP"
+              },
+              "source": {
+                "norm": "Resolución UGPP 532 de 2024, modificada por la Resolución 566 de 2025",
+                "article": "art. 2 lit. a",
+                "url": "https://normativa.colpensiones.gov.co/compilacion/docs/resolucion_ugpp_0532_2024.htm",
+                "published": "2024-05-28",
+                "consulted": "2026-12-27"
+              }
+            },
+            {
+              "presumed": 625300,
+              "amount": {
+                "amount_minor": "486344395",
+                "currency": "COP"
+              },
+              "net": {
+                "amount_minor": "291433305",
+                "currency": "COP"
+              },
+              "source": {
+                "norm": "Resolución UGPP 532 de 2024, modificada por la Resolución 566 de 2025",
+                "article": "art. 2 lit. a",
+                "url": "https://normativa.colpensiones.gov.co/compilacion/docs/resolucion_ugpp_0532_2024.htm",
+                "published": "2024-05-28",
+                "consulted": "2026-12-27"
+              }
+            }
+          ],
+          "base": {
+            "amount": {
+              "amount_minor": "979613400",
+              "currency": "COP"
+            },
+            "rate": 400000,
+            "source": {
+              "norm": "Ley 2277 de 2022",
+              "article": "art. 89 incs. 1 y 3",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
+              "published": "2022-12-13",
+              "consulted": "2026-12-27"
+            },
+            "minimum": {
+              "amount": {
+                "amount_minor": "192774600",
+                "currency": "COP"
+              },
+              "source": {
+                "norm": "Ley 797 de 2003",
+                "article": "art. 5 (art. 18 Ley 100 de 1993)",
+                "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_0100_1993.html",
+                "published": "2003-01-29",
+                "consulted": "2026-12-27"
+              }
+            },
+            "maximum": {
+              "amount": {
+                "amount_minor": "4819365000",
+                "currency": "COP"
+              },
+              "source": {
+                "norm": "Ley 797 de 2003",
+                "article": "art. 5 (art. 18 Ley 100 de 1993)",
+                "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_0100_1993.html",
+                "published": "2003-01-29",
+                "consulted": "2026-12-27"
+              }
+            }
+          },
+          "health": {
+            "rate": 135000,
+            "amount": {
+              "amount_minor": "132250000",
+              "currency": "COP"
+            },
+            "source": {
+              "norm": "Ley 2646 de 2026",
+              "article": "art. 25 (art. 204 Ley 100 de 1993)",
+              "url": "https://dapre.presidencia.gov.co/normativa/normativa/LEY%20No.%202646%20DEL%2024%20DICIEMBRE%20DE%202026%201.pdf",
+              "published": "2026-12-24",
+              "consulted": "2026-12-27"
+            }
+          },
+          "pension": {
+            "rate": 160000,
+            "amount": {
+              "amount_minor": "156740000",
+              "currency": "COP"
+            },
+            "source": {
+              "norm": "Ley 2381 de 2024 (Sentencia C-264 de 2026)",
+              "article": "art. 20",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2381_2024.html",
+              "published": "2024-07-16",
+              "consulted": "2026-12-27"
+            }
+          },
+          "solidarity_fund": {
+            "rate": 5000,
+            "amount": {
+              "amount_minor": "4900000",
+              "currency": "COP"
+            },
+            "source": {
+              "norm": "Ley 2381 de 2024 (Sentencia C-264 de 2026)",
+              "article": "arts. 20 y 26 num. 1 lit. a",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2381_2024.html",
+              "published": "2024-07-16",
+              "consulted": "2026-12-27"
+            }
+          },
+          "subsistence_fund": {
+            "rate": 10000,
+            "amount": {
+              "amount_minor": "9800000",
+              "currency": "COP"
+            },
+            "source": {
+              "norm": "Ley 2381 de 2024 (Sentencia C-264 de 2026)",
+              "article": "arts. 20 y 26, Subcuenta de Subsistencia, lit. a",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2381_2024.html",
+              "published": "2024-07-16",
+              "consulted": "2026-12-27"
+            }
+          },
+          "risk": null,
+          "rounding": {
+            "norm": "Decreto 780 de 2016, modificado por el Decreto 1990 de 2016",
+            "article": "art. 3.2.1.5",
+            "url": "https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=77813",
+            "published": "2016-12-06",
+            "consulted": "2026-12-27"
+          },
+          "total": {
+            "amount_minor": "303690000",
             "currency": "COP"
           }
         }

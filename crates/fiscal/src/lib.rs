@@ -16,10 +16,11 @@ use sha2::{Digest as _, Sha256};
 use time::Date;
 
 pub use contributions::{
-    Base, Bound, Contribution, ContributionFacts, Contributions, Exemption, Risk, RiskClass,
+    Base, Bound, Business, Contribution, ContributionFacts, Contributions, Costs, Exemption, Risk,
+    RiskClass,
 };
 pub use filing::{Condition, Filing, FilingFacts, Limit};
-pub use package::{Bracket, Package, PackageError, Parameter, Source, Value};
+pub use package::{Activity, Bracket, Package, PackageError, Parameter, Source, Value};
 pub use receipt::{Answer, Question, Receipt, ReplayError, Schema};
 
 static PACKAGES: LazyLock<Vec<Package>> = LazyLock::new(|| {

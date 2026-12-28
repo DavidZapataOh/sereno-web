@@ -49,6 +49,9 @@ pub enum Value {
     /// A rate that grows with the base. It is that of the last one reached, on
     /// all of the base.
     Brackets(Vec<Bracket>),
+    /// A part of the income of each activity, in millionths. One that is not here
+    /// has that of the rest.
+    ByActivity(BTreeMap<Activity, u32>),
     /// What the law says without a figure.
     Rule,
     /// What the law changed without saying yet how it is from then on. Asking
@@ -65,6 +68,39 @@ pub struct Bracket {
     pub inclusive: bool,
     /// In millionths.
     pub rate: u32,
+}
+
+/// The sections of the CIIU, revision 4 for Colombia, and what the law adds to
+/// them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Activity {
+    A,
+    B,
+    C,
+    D,
+    E,
+    F,
+    G,
+    H,
+    I,
+    J,
+    K,
+    L,
+    M,
+    N,
+    O,
+    P,
+    Q,
+    R,
+    S,
+    T,
+    U,
+    /// What is in no section.
+    #[serde(rename = "rest")]
+    Rest,
+    /// What capital yields, as rents and interests.
+    #[serde(rename = "capital")]
+    Capital,
 }
 
 /// Where the law says it.
@@ -95,6 +131,8 @@ pub enum PackageError {
     MoreThanWhole(String),
     #[error("{0} has brackets out of order")]
     Unordered(String),
+    #[error("{0} says nothing of the activities it does not name")]
+    NoRest(String),
     #[error("{0} ends before it starts")]
     Backwards(String),
     #[error("{0} does not have one value for each day of the tax year")]
@@ -151,6 +189,10 @@ impl Value {
             | Self::MinimumWages(_)
             | Self::Rule
             | Self::Unsettled => return None,
+            Self::ByActivity(rates) if !rates.contains_key(&Activity::Rest) => {
+                return Some(PackageError::NoRest);
+            }
+            Self::ByActivity(rates) => (rates.values().copied().collect(), true),
             Self::Rate(rate) => (vec![*rate], true),
             Self::Brackets(brackets) => (
                 brackets.iter().map(|bracket| bracket.rate).collect(),

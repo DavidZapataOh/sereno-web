@@ -108,12 +108,12 @@ fn the_hash_is_the_published_one() {
             (
                 "co-2026",
                 1,
-                "af5f04fe8a84fc4bd9c425289ad59ef8b26c48d1612c0796415fa2bb9c6af7fb".to_owned()
+                "2a7a06827f9fd32ae9e34821c690b9ad2d0a19526b599f51ac1afb3f14449e37".to_owned()
             ),
             (
                 "co-2027",
                 1,
-                "06fbf17cb9d8376a0ce8d77381bd53866dcca693103f23707772ec68987773c4".to_owned()
+                "4b65173cd37676b090ab3ea5a6ce1d3d9ed612af92fa50f22c7ed9a0efdbf61d".to_owned()
             )
         ]
     );
@@ -173,6 +173,12 @@ fn a_malformed_package_is_refused() {
         ("minimum_wages = 0", PackageError::Zero(uvt())),
         ("rate = 0", PackageError::Zero(uvt())),
         ("rate = 1000001", PackageError::MoreThanWhole(uvt())),
+        ("by_activity = { A = 1 }", PackageError::NoRest(uvt())),
+        ("by_activity = { rest = 0 }", PackageError::Zero(uvt())),
+        (
+            "by_activity = { A = 1000001, rest = 1 }",
+            PackageError::MoreThanWhole(uvt()),
+        ),
         ("brackets = []", PackageError::Zero(uvt())),
         (
             "brackets = [{ minimum_wages = 4, inclusive = true, rate = 0 }]",
