@@ -8,6 +8,7 @@ use std::{
 
 use aws_config::{BehaviorVersion, Region, SdkConfig};
 use aws_credential_types::Credentials;
+use aws_sdk_dynamodb::{error::ProvideErrorMetadata as _, types::AttributeValue};
 use tokio::task::JoinSet;
 use uuid::Uuid;
 use vault::{Files, KeyAdmin, KeyStoreConfig, MAX_FILE_BYTES, Vault, VaultError};
@@ -57,7 +58,8 @@ fn admin(aws: &SdkConfig, config: &KeyStoreConfig) -> KeyAdmin {
         aws_sdk_kms::Client::new(aws),
         aws_sdk_dynamodb::Client::new(aws),
     );
-    KeyAdmin::new(&kms, &dynamodb, config).expect("an administrator")
+    let s3 = aws_sdk_s3::Client::new(aws);
+    KeyAdmin::new(&kms, &dynamodb, &s3, var("DRILL_BUCKET"), config).expect("an administrator")
 }
 
 fn report(what: &str, mut took: Vec<Duration>) {
@@ -95,6 +97,16 @@ async fn a_key_lives_and_dies_in_aws() {
         as_server.destroy(ana.user).await,
         Err(VaultError::Unavailable(_))
     ));
+    // It stops at the list, so the table is asked on its own.
+    let refused = aws_sdk_dynamodb::Client::new(&server)
+        .delete_item()
+        .table_name(var("DRILL_TABLE"))
+        .key("branch-key-id", AttributeValue::S(ana.user.to_string()))
+        .key("type", AttributeValue::S("branch:ACTIVE".to_owned()))
+        .send()
+        .await
+        .expect_err("the server deletes keys");
+    assert_eq!(refused.code(), Some("AccessDeniedException"));
     let nobody = vault(&server, &here).await.seal(&somebody(), &"x").await;
     assert!(matches!(nobody, Err(VaultError::NoKey)), "{nobody:?}");
 
@@ -186,6 +198,8 @@ async fn a_key_lives_and_dies_in_aws() {
     // Destroyed: at once for whoever starts, and soon for whoever had it.
     vault.open::<usize>(&ana, &sealed[3]).await.expect("opened");
     assert_eq!(keys.destroy(ana.user).await.expect("destroyed"), 6);
+    let again = keys.create(ana.user).await;
+    assert!(matches!(again, Err(VaultError::Destroyed)), "{again:?}");
     let restarted = self::vault(&server, &here).await;
     for sealed in &sealed {
         let opened = restarted.open::<usize>(&ana, sealed).await;

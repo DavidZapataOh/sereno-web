@@ -318,7 +318,7 @@ run "prod_keeps_certificates_on_the_host" {
     condition = toset(flatten([
       for s in jsondecode(aws_iam_role_policy.host.policy).Statement : s.Resource if contains(flatten([s.Action]), "s3:GetObject")
       ])) == toset([
-      "arn:aws:s3:::sereno-staging-documents-111111111111/*",
+      "arn:aws:s3:::sereno-staging-documents-111111111111/documents/*",
       "arn:aws:s3:::sereno-artifacts-111111111111/releases/*",
       "arn:aws:s3:::sereno-artifacts-111111111111/config/otelcol/*",
       "arn:aws:s3:::sereno-artifacts-111111111111/config/host/*",

@@ -61,7 +61,7 @@ policy="$(jq -nc --arg key "$key" --arg replica "$replica" --arg bucket "arn:aws
      Condition: {StringEquals: {"kms:ViaService": "s3.us-east-1.amazonaws.com"}}},
     {Effect: "Allow", Action: "dynamodb:GetItem", Resource: $table},
     {Effect: "Allow", Action: "s3:ListBucket", Resource: $bucket},
-    {Effect: "Allow", Action: ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"], Resource: ($bucket + "/*")}]}')"
+    {Effect: "Allow", Action: ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"], Resource: ($bucket + "/documents/*")}]}')"
 {
   read -r SERVER_ACCESS_KEY_ID
   read -r SERVER_SECRET_ACCESS_KEY
@@ -78,3 +78,9 @@ export DRILL_TABLE="$name" DRILL_BUCKET="$name" DRILL_KEY_ARN="$key" DRILL_REPLI
 cd "$root"
 cargo nextest run --workspace --test keys --locked --run-ignored only --no-capture \
   -E 'test(a_key_lives_and_dies_in_aws)'
+
+# As a copy from before the destruction would bring it back.
+ana="$(aws s3api list-objects-v2 --bucket "$name" --prefix destroyed-keys/ --query 'Contents[0].Key' --output text)"
+aws dynamodb put-item --table-name "$name" \
+  --item "{\"branch-key-id\":{\"S\":\"${ana#destroyed-keys/}\"},\"type\":{\"S\":\"branch:ACTIVE\"}}"
+[ "$(scripts/recovery/destroy-listed-keys.sh "$name" "$name" us-east-1 | tee /dev/stderr)" = "1 people listed, 1 rows destroyed" ]

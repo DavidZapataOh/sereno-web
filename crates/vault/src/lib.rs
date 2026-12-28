@@ -20,6 +20,9 @@ pub enum VaultError {
     /// The person has no key: it was never created, or it was destroyed.
     #[error("the person has no key")]
     NoKey,
+    /// Their key was destroyed, and they never get another.
+    #[error("the person's key was destroyed")]
+    Destroyed,
     /// Altered, sealed for another place, or under a key destroyed since.
     #[error("the sealed value does not belong here or was altered")]
     Rejected,
