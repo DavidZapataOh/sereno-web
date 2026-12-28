@@ -381,7 +381,9 @@ impl KeyAdmin {
 
     /// Makes that version of the key of [`Vault::receipt_signer`], unless there
     /// is one. A new version when the last may be known to somebody else; the
-    /// receipts of before are still checked with their own.
+    /// receipts of before are still checked with their own. Never one that was
+    /// made and is missing: it would be another key under the same name, and the
+    /// receipts of the first would seem forged.
     ///
     /// # Errors
     ///

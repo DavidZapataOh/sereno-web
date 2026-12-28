@@ -2,7 +2,7 @@ use ed25519_dalek::{Signature, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use time::{OffsetDateTime, UtcOffset};
 
-use crate::{Receipt, receipt::hexadecimal};
+use crate::{Receipt, receipt::hexadecimal, sha256};
 
 /// A receipt that Sereno gave, and when. It says nothing of whose it is:
 /// whoever keeps it knows. Only checking the signature gives the receipt.
@@ -13,11 +13,13 @@ pub struct SignedReceipt {
     #[serde(with = "time::serde::rfc3339")]
     issued_at: OffsetDateTime,
     key: String,
-    /// Ed25519 over the rest in canonical JSON, in hexadecimal.
+    /// Ed25519 over the SHA-256 of the rest in canonical JSON, in hexadecimal. It
+    /// is of what the text says, not of how: `4500` and `4500.0` are one number.
     signature: String,
 }
 
-/// What the signature is over. The schema of the receipt sets it apart from
+/// What the signature is over, by its hash: KMS takes 4,096 bytes at most, and a
+/// receipt may have more. The schema of the receipt sets it apart from
 /// anything else signed with the same key.
 #[derive(Serialize)]
 struct Signed<'a> {
@@ -88,13 +90,12 @@ impl SignedReceipt {
         Ok((&self.receipt, self.issued_at))
     }
 
-    fn message(&self) -> Vec<u8> {
-        serde_json_canonicalizer::to_vec(&Signed {
+    fn message(&self) -> [u8; 32] {
+        sha256(&Signed {
             receipt: &self.receipt,
             issued_at: self.issued_at,
             key: &self.key,
         })
-        .expect("it is plain JSON")
     }
 }
 

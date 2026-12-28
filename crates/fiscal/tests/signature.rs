@@ -63,6 +63,19 @@ fn another_key_does_not_pass_for_ours() {
     assert_eq!(check(&named_otherwise), Err(SignatureError::UnknownKey));
     let taken_name = [public("receipts-1", 2)];
     assert_eq!(check(&taken_name), Err(SignatureError::Invalid));
+
+    // The neutral point of the curve: without the strict check, this signature
+    // is good for anything.
+    let neutral = |length: usize| [vec![1], vec![0; length - 1]].concat();
+    let anything = receipt().sign(ISSUED, "receipts-1", |_| {
+        neutral(64).try_into().expect("64 bytes")
+    });
+    let weak = PublicKey {
+        id: "receipts-1".to_owned(),
+        bytes: neutral(32).try_into().expect("32 bytes"),
+    };
+    let checked = anything.verify(&[weak]).map(drop);
+    assert_eq!(checked, Err(SignatureError::Invalid));
 }
 
 /// Every value within, however deep, as a pointer to it.
