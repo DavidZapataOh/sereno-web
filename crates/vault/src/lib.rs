@@ -4,10 +4,12 @@
 //! Built on the hierarchical keyring of the AWS Encryption SDK:
 //! <https://docs.aws.amazon.com/encryption-sdk/latest/developer-guide/use-hierarchical-keyring.html>.
 
+mod document;
 mod files;
 mod keys;
 mod sealing;
 
+pub use document::{DocumentKey, DocumentKind};
 pub use files::{Files, MAX_FILE_BYTES};
 pub use keys::{KeyAdmin, KeyStoreConfig, Vault};
 pub use sealing::{Entity, Place};
@@ -17,8 +19,8 @@ pub type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
 #[derive(Debug, thiserror::Error)]
 pub enum VaultError {
-    /// The person has no key: it was never created, or it was destroyed.
-    #[error("the person has no key")]
+    /// There is no key: it was never created, or it was destroyed.
+    #[error("there is no such key")]
     NoKey,
     /// Their key was destroyed, and they never get another.
     #[error("the person's key was destroyed")]

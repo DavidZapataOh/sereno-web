@@ -11,7 +11,9 @@ use aws_credential_types::Credentials;
 use aws_sdk_dynamodb::{error::ProvideErrorMetadata as _, types::AttributeValue};
 use tokio::task::JoinSet;
 use uuid::Uuid;
-use vault::{Files, KeyAdmin, KeyStoreConfig, MAX_FILE_BYTES, Vault, VaultError};
+use vault::{
+    DocumentKey, DocumentKind, Files, KeyAdmin, KeyStoreConfig, MAX_FILE_BYTES, Vault, VaultError,
+};
 
 use crate::world::somebody;
 
@@ -110,6 +112,11 @@ async fn a_key_lives_and_dies_in_aws() {
     let nobody = vault(&server, &here).await.seal(&somebody(), &"x").await;
     assert!(matches!(nobody, Err(VaultError::NoKey)), "{nobody:?}");
 
+    keys.create_document_key().await.expect("made");
+    let read = vault(&server, &here).await.document_key().await;
+    let cc = |key: DocumentKey| key.fingerprint(DocumentKind::Cc, "1020304050");
+    let document = cc(read.expect("the server reads it"));
+
     // What was sealed before three renewals still opens.
     let mut sealed = Vec::new();
     for version in 0..4 {
@@ -129,6 +136,7 @@ async fn a_key_lives_and_dies_in_aws() {
         vault(&server, &here).await,
         recovered.await.expect("a vault"),
     ] {
+        assert_eq!(cc(vault.document_key().await.expect("the key")), document);
         for (version, sealed) in sealed.iter().enumerate() {
             assert_eq!(
                 vault.open::<usize>(&ana, sealed).await.expect("opened"),
