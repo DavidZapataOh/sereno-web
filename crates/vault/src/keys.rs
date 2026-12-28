@@ -354,7 +354,8 @@ impl KeyAdmin {
     }
 
     /// Makes the key of [`Vault::document_key`], unless there is one. Once, when
-    /// the store is new.
+    /// the store is new, and never in one where it is missing: with another,
+    /// nobody's document would be known again.
     ///
     /// # Errors
     ///
