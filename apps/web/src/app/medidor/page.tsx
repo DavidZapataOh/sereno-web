@@ -4,7 +4,9 @@ import sky from "../../../assets/plates/sky-v2-2560.webp";
 import { Nav } from "@/components/Nav";
 import { ThresholdMeter } from "@/components/ThresholdMeter";
 import { Footer } from "@/components/Footer";
-import { SAMPLE_INCOME } from "@/lib/tax-rules";
+import { estimate } from "@/lib/estimate";
+import { SAMPLE_INCOME } from "@/lib/sample";
+import { answer } from "@/lib/server-engine";
 import s from "./meter.module.css";
 
 export const metadata: Metadata = {
@@ -18,7 +20,7 @@ export default async function MeterPage({
 }: PageProps<"/medidor">) {
   const q = await searchParams;
   const raw = Number(String(q["ingreso"] ?? "").replace(/\D/g, ""));
-  const initialIncome = raw > 0 && raw < 10_000_000_000 ? raw : SAMPLE_INCOME;
+  const income = raw > 0 && raw < 10_000_000_000 ? raw : SAMPLE_INCOME;
   return (
     <>
       <header className={s.top}>
@@ -42,7 +44,7 @@ export default async function MeterPage({
         </ul>
       </header>
       <main className={s.main}>
-        <ThresholdMeter full initialIncome={initialIncome} />
+        <ThresholdMeter full initial={estimate(answer, income)} />
         <p className={s.disclaimer}>
           Es una estimación para contratistas con base del 40% y ARL riesgo I.
           Tu planilla final la liquida tu operador de PILA con tus datos.

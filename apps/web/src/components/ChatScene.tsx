@@ -8,18 +8,20 @@ import {
   Alignment,
   RuntimeLoader,
 } from "@rive-app/react-canvas";
-import { applyBindings, chatBindings } from "@/lib/rive-bindings";
+import { applyBindings, type ChatBindings } from "@/lib/rive-bindings";
 
 RuntimeLoader.setWasmUrl("/rive/rive.wasm");
 
-const QUESTION: keyof typeof chatBindings.numbers = "question";
+const QUESTION: keyof ChatBindings["numbers"] = "question";
 
 export default function ChatScene({
+  bindings,
   className,
   active,
   visible,
   onReady,
 }: {
+  bindings: ChatBindings;
   className: string;
   active: number;
   visible: boolean;
@@ -43,13 +45,13 @@ export default function ChatScene({
     const vmi = rive?.viewModelInstance;
     if (!rive || !vmi || started.current) return;
     started.current = true;
-    applyBindings(vmi, chatBindings);
+    applyBindings(vmi, bindings);
     // Two frames so the scene has drawn before it replaces the poster.
     const raf = requestAnimationFrame(() =>
       requestAnimationFrame(() => notify.current()),
     );
     return () => cancelAnimationFrame(raf);
-  }, [rive]);
+  }, [rive, bindings]);
 
   // Each question change passes through the blank state so the scene replays in full.
   useEffect(() => {

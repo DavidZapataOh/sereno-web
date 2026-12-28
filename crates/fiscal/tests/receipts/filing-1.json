@@ -55,6 +55,19 @@
               "consulted": "2026-12-27"
             }
           },
+          "uvt": {
+            "amount": {
+              "amount_minor": "5237400",
+              "currency": "COP"
+            },
+            "source": {
+              "norm": "Resolución DIAN 000238 de 2025",
+              "article": "art. 1",
+              "url": "https://normograma.dian.gov.co/dian/compilacion/docs/resolucion_dian_0238_2025.htm",
+              "published": "2025-12-17",
+              "consulted": "2026-12-27"
+            }
+          },
           "limits": [
             {
               "name": "filing_equity",
@@ -222,6 +235,19 @@
               "consulted": "2026-12-27"
             }
           },
+          "uvt": {
+            "amount": {
+              "amount_minor": "5237400",
+              "currency": "COP"
+            },
+            "source": {
+              "norm": "Resolución DIAN 000238 de 2025",
+              "article": "art. 1",
+              "url": "https://normograma.dian.gov.co/dian/compilacion/docs/resolucion_dian_0238_2025.htm",
+              "published": "2025-12-17",
+              "consulted": "2026-12-27"
+            }
+          },
           "limits": [
             {
               "name": "filing_equity",
@@ -386,6 +412,19 @@
               "article": "art. 1.6.1.13.2.7 num. 2 (art. 592 num. 1 ET)",
               "url": "https://normograma.dian.gov.co/dian/compilacion/docs/decreto_1625_2016.htm",
               "published": "2023-12-22",
+              "consulted": "2026-12-27"
+            }
+          },
+          "uvt": {
+            "amount": {
+              "amount_minor": "5237400",
+              "currency": "COP"
+            },
+            "source": {
+              "norm": "Resolución DIAN 000238 de 2025",
+              "article": "art. 1",
+              "url": "https://normograma.dian.gov.co/dian/compilacion/docs/resolucion_dian_0238_2025.htm",
+              "published": "2025-12-17",
               "consulted": "2026-12-27"
             }
           },

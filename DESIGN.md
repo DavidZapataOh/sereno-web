@@ -357,7 +357,7 @@ Curva "exhalar" `cubic-bezier(0.16, 1, 0.3, 1)` a 320ms para todo cambio de esta
 
 **The Mejora Progresiva Rule.** El estado estático es el estado final. Ninguna información depende de que una animación corra; la animación solo cuenta cómo se llegó ahí.
 
-**The Ejemplo Rule.** Toda cifra mostrada sin datos del usuario sale de `lib/tax-rules.ts` (nunca escrita a mano) y lleva el chip "Ejemplo". No hay testimonios, ratings, logos de prensa ni contadores de usuarios: no existen, y no se fabrican.
+**The Ejemplo Rule.** Toda cifra mostrada sin datos del usuario sale del motor fiscal (`apps/web/src/lib/sample.ts`) (nunca escrita a mano) y lleva el chip "Ejemplo". No hay testimonios, ratings, logos de prensa ni contadores de usuarios: no existen, y no se fabrican.
 
 ## Do's and Don'ts
 

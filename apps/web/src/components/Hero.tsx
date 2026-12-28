@@ -2,12 +2,11 @@ import Image from "next/image";
 import sky from "../../assets/plates/sky-v2-2560.webp";
 import { HeroRive } from "./HeroRive";
 import { Nav } from "./Nav";
-import { SAMPLE, UVT_2026, formatCop, formatPercent } from "@/lib/tax-rules";
+import type { HeroBindings } from "@/lib/rive-bindings";
 import s from "./Hero.module.css";
 
-const { contribution: p, threshold } = SAMPLE;
-
-export function Hero() {
+export function Hero({ bindings }: { bindings: HeroBindings }) {
+  const { strings, numbers } = bindings;
   return (
     <header className={s.hero}>
       <Image
@@ -48,7 +47,7 @@ export function Hero() {
           className={s.stack}
           aria-label="Ejemplo de lo que te muestra Sereno"
         >
-          <HeroRive />
+          <HeroRive bindings={bindings} />
           <svg
             className={s.orbit}
             viewBox="0 0 500 570"
@@ -63,11 +62,8 @@ export function Hero() {
               <h2 className={s.cardTitle}>Planilla de noviembre</h2>
               <span className={s.chip}>Ejemplo</span>
             </header>
-            <p className={`${s.amount} num`}>{formatCop(p.total)}</p>
-            <p className={`${s.breakdown} num`}>
-              Salud {formatCop(p.health)} · Pensión {formatCop(p.pension)} · ARL{" "}
-              {formatCop(p.arl)}
-            </p>
+            <p className={`${s.amount} num`}>{strings.contribution}</p>
+            <p className={`${s.breakdown} num`}>{strings.breakdown}</p>
           </article>
 
           <article className={`${s.card} ${s.cardThreshold}`}>
@@ -81,20 +77,14 @@ export function Hero() {
                 role="meter"
                 aria-valuemin={0}
                 aria-valuemax={100}
-                aria-valuenow={Math.round(threshold.progress * 100)}
+                aria-valuenow={Math.round(numbers.progress * 100)}
                 aria-label="Avance hacia el tope de ingresos para declarar"
               >
-                <span
-                  style={{ inlineSize: formatPercent(threshold.progress) }}
-                />
+                <span style={{ inlineSize: strings.progressText }} />
               </div>
-              <span className={`${s.pct} num`}>
-                {formatPercent(threshold.progress)}
-              </span>
+              <span className={`${s.pct} num`}>{strings.progressText}</span>
             </div>
-            <p className={`${s.remaining} num`}>
-              Te faltan {formatCop(threshold.remaining)}
-            </p>
+            <p className={`${s.remaining} num`}>{strings.remaining}</p>
           </article>
 
           <article className={`${s.card} ${s.cardSource}`}>
@@ -102,9 +92,7 @@ export function Hero() {
               <h2 className={s.cardTitle}>Cada cifra, con su fuente</h2>
               <span className={s.chip}>Ejemplo</span>
             </header>
-            <p className={`${s.source} num`}>
-              UVT 2026 = {formatCop(UVT_2026)}
-            </p>
+            <p className={`${s.source} num`}>{strings.source}</p>
           </article>
         </div>
       </div>

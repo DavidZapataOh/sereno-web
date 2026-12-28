@@ -30,6 +30,11 @@ export default defineConfig({
     staticProject(1440, 900),
     staticProject(1920, 1080),
     {
+      name: "meter",
+      testMatch: /meter/,
+      use: { ...chromium, viewport: { width: 390, height: 844 } },
+    },
+    {
       name: "waitlist",
       testMatch: /waitlist/,
       use: { ...chromium, viewport: { width: 1440, height: 900 } },

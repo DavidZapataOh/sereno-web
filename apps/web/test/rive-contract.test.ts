@@ -1,17 +1,13 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import {
-  chatBindings,
-  heroBindings,
-  splitBindings,
-} from "../src/lib/rive-bindings";
+import { estimate } from "../src/lib/estimate";
+import { sampleBindings } from "../src/lib/rive-bindings";
+import { answer } from "./engine";
 
-test.each([
-  ["hero", heroBindings],
-  ["split", splitBindings],
-  ["chat", chatBindings],
-])("rive view-model contract %s", (scene, b) => {
+const bindings = Object.entries(sampleBindings(estimate(answer, 4_800_000)));
+
+test.each(bindings)("rive view-model contract %s", (scene, b) => {
   const rml = readFileSync(
     join(__dirname, "..", "rive", scene, "scene.rml"),
     "utf8",

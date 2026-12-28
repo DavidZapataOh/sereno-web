@@ -8,11 +8,11 @@ import {
   Alignment,
   RuntimeLoader,
 } from "@rive-app/react-canvas";
-import { applyBindings, splitBindings } from "@/lib/rive-bindings";
+import { applyBindings, type SplitBindings } from "@/lib/rive-bindings";
 
 RuntimeLoader.setWasmUrl("/rive/rive.wasm");
 
-const PROGRESS: keyof typeof splitBindings.numbers = "progress";
+const PROGRESS: keyof SplitBindings["numbers"] = "progress";
 
 /** 0-1: starts once the whole card is in view and ends when its top edge reaches 20% of the viewport. */
 function progressOf(el: HTMLElement) {
@@ -22,10 +22,12 @@ function progressOf(el: HTMLElement) {
 }
 
 export default function SplitScene({
+  bindings,
   className,
   host,
   onReady,
 }: {
+  bindings: SplitBindings;
   className: string;
   host: React.RefObject<HTMLDivElement | null>;
   onReady: () => void;
@@ -49,7 +51,7 @@ export default function SplitScene({
     const el = host.current;
     if (!rive || !vmi || !el || started.current) return;
     started.current = true;
-    applyBindings(vmi, splitBindings);
+    applyBindings(vmi, bindings);
     // Two frames so the scene has drawn before it replaces the poster.
     const ready = requestAnimationFrame(() =>
       requestAnimationFrame(() => notify.current()),
@@ -73,7 +75,7 @@ export default function SplitScene({
       cancelAnimationFrame(raf);
       cancelAnimationFrame(ready);
     };
-  }, [rive, host]);
+  }, [rive, host, bindings]);
 
   return <RiveComponent className={className} aria-hidden="true" />;
 }
