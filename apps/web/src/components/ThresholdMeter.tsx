@@ -1,12 +1,21 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { track, incomeBand } from "@/lib/analytics";
 import {
+  RULES,
   estimate,
   type Engine,
   type Estimate,
   type PensionExemption,
+  type Year,
+  yearOf,
 } from "@/lib/estimate";
 import {
   formatCop,
@@ -41,14 +50,42 @@ function baseNote({ base }: Estimate) {
   return formatRate(base.rate);
 }
 
+function filingNote({ year, filing }: Estimate) {
+  const annual = formatCop(filing.annualIncome);
+  const limit = formatCop(filing.limit);
+  const remaining = formatCop(filing.remaining);
+  if (filing.year !== year) {
+    const pending = `El de ${year} lo fija la DIAN y puede ser distinto.`;
+    return filing.exceeded
+      ? `En un año así sumas ${annual}: pasas el tope de ${filing.year}, que es ${limit}. ${pending}`
+      : `En un año así sumas ${annual}. Te faltan ${remaining} para el tope de ingresos de ${filing.year}. ${pending}`;
+  }
+  return filing.exceeded
+    ? `Con ${annual} en un año pasas el tope de ${limit}: te toca declarar. Declarar no siempre es pagar.`
+    : `En un año así sumas ${annual}. Te faltan ${remaining} para tener que declarar por ingresos.`;
+}
+
+/** Whoever comes back to a page left open sees the rules of today. */
+function onReturn(check: () => void) {
+  document.addEventListener("visibilitychange", check);
+  return () => document.removeEventListener("visibilitychange", check);
+}
+
 type Props = {
   full?: boolean;
   /** Worked out when the page is built: the engine is only downloaded by who uses the meter. */
-  initial: Estimate;
+  samples: Record<Year, Estimate>;
 };
 
 /** Contribution and DIAN threshold meter: a teaser on the home page, the full breakdown on /medidor. */
-export function ThresholdMeter({ full = false, initial }: Props) {
+export function ThresholdMeter({ full = false, samples }: Props) {
+  // The page may have been built before the year changed: the browser says which one it is.
+  const year = useSyncExternalStore<Year>(
+    onReturn,
+    () => yearOf(new Date()),
+    () => 2026,
+  );
+  const initial = samples[year];
   const [income, setIncome] = useState(initial.income);
   const [exemption, setExemption] = useState<PensionExemption | null>(null);
   const [engine, setEngine] = useState<Engine | null>(null);
@@ -74,8 +111,8 @@ export function ThresholdMeter({ full = false, initial }: Props) {
 
   const p = useMemo(() => {
     if (income === initial.income && !exemption) return initial;
-    return engine && income ? estimate(engine, income, exemption) : null;
-  }, [engine, income, exemption, initial]);
+    return engine && income ? estimate(engine, year, income, exemption) : null;
+  }, [engine, year, income, exemption, initial]);
 
   // What was typed or picked before React took over, or restored by the browser, or typed on the
   // home page.
@@ -95,7 +132,7 @@ export function ThresholdMeter({ full = false, initial }: Props) {
       );
     });
     return () => cancelAnimationFrame(id);
-  }, [full, initial]);
+  }, [full, initial.income]);
 
   // Result seen: 1.2 s after the last change, with an income entered.
   useEffect(() => {
@@ -215,7 +252,7 @@ export function ThresholdMeter({ full = false, initial }: Props) {
             )}
             <div className={s.thresholdBlock}>
               <div className={s.resultRow}>
-                <span>Tope DIAN 2026</span>
+                <span>Tope DIAN {p.filing.year}</span>
                 <strong className="num">
                   {formatPercent(p.filing.progress)}
                 </strong>
@@ -225,20 +262,17 @@ export function ThresholdMeter({ full = false, initial }: Props) {
                   style={{ inlineSize: formatPercent(p.filing.progress) }}
                 />
               </div>
-              <p className={`${s.thresholdText} num`}>
-                {p.filing.exceeded
-                  ? `Con ${formatCop(p.filing.annualIncome)} en el año pasas el tope de ${formatCop(p.filing.limit)}: te toca declarar. Declarar no siempre es pagar.`
-                  : `Si sigues así, en el año sumas ${formatCop(p.filing.annualIncome)}. Te faltan ${formatCop(p.filing.remaining)} para tener que declarar por ingresos.`}
-              </p>
+              <p className={`${s.thresholdText} num`}>{filingNote(p)}</p>
             </div>
           </>
         )}
       </div>
 
       <p className={`${s.source} num`}>
-        Estimación con la norma 2026: UVT {formatCop(initial.uvt)}, tope de{" "}
-        {formatNumber(initial.filing.uvt)} UVT, base del{" "}
-        {formatRate(initial.base.rate)} y ARL riesgo I.
+        Estimación con la norma {RULES[year].name}: base del{" "}
+        {formatRate(initial.base.rate)} y ARL riesgo I. Tope de{" "}
+        {formatNumber(initial.filing.uvt)} UVT de {initial.filing.year}, a{" "}
+        {formatCop(initial.uvt)} cada una.
       </p>
       {!full && (
         <a

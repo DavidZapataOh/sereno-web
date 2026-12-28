@@ -2,7 +2,10 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "./test";
 
 const ENGINE = /\.wasm$/;
+const IN_2026 = new Date("2026-12-28T15:00:00Z");
 const PENSIONER = "No, tengo pensión de vejez o invalidez";
+
+test.beforeEach(({ page }) => page.clock.setFixedTime(IN_2026));
 
 function fiscalDownloads(page: Page) {
   const urls: string[] = [];
@@ -83,6 +86,39 @@ test("going back keeps the figure of the answer that is shown", async ({
   await page.goBack({ waitUntil: "networkidle" });
   const picked = await page.getByLabel(PENSIONER).isChecked();
   await expect(result).toContainText(picked ? "$250.100" : "$557.300");
+});
+
+test("the year changes by itself", async ({ page }) => {
+  const result = page.locator("[aria-live=polite]");
+  await page.clock.setFixedTime(new Date("2027-01-01T04:59:00Z"));
+  await page.goto("/medidor");
+  await expect(result).toContainText("$557.300");
+  await page.clock.setFixedTime(new Date("2027-01-01T05:00:00Z"));
+  await page.reload();
+  await expect(result).toContainText("$559.600");
+  await expect(page.getByText("norma de enero a marzo de 2027")).toBeVisible();
+  await page.getByLabel("¿Cuánto te pagan al mes?").fill("20000000");
+  await expect(result).toContainText("Salud 13,5%$1.080.000");
+  await expect(result).toContainText("pasas el tope de 2026");
+  await expect(result).not.toContainText("te toca declarar");
+});
+
+test("a page left open changes too, and keeps what was typed", async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date("2027-01-01T04:59:00Z"));
+  await page.goto("/medidor?ingreso=6000000");
+  const income = page.getByLabel("¿Cuánto te pagan al mes?");
+  await expect(income).toHaveValue("6.000.000");
+  await income.fill("4800000");
+  const result = page.locator("[aria-live=polite]");
+  await expect(result).toContainText("$557.300");
+  await page.clock.setFixedTime(new Date("2027-01-01T05:00:00Z"));
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange")),
+  );
+  await expect(result).toContainText("$559.600");
+  await expect(income).toHaveValue("4.800.000");
 });
 
 test("without the engine it says so, and typing tries again", async ({
