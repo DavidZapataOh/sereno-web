@@ -100,6 +100,7 @@ test("the year changes by itself", async ({ page }) => {
   await page.getByLabel("¿Cuánto te pagan al mes?").fill("20000000");
   await expect(result).toContainText("Salud 13,5%$1.080.000");
   await expect(result).toContainText("pasas el tope de 2026");
+  await expect(result).toContainText("Para 2027 será más bajo");
   await expect(result).not.toContainText("te toca declarar");
 });
 

@@ -55,7 +55,7 @@ function filingNote({ year, filing }: Estimate) {
   const limit = formatCop(filing.limit);
   const remaining = formatCop(filing.remaining);
   if (filing.year !== year) {
-    const pending = `El de ${year} lo fija la DIAN y puede ser distinto.`;
+    const pending = `Para ${year} será más bajo (Ley 2646 de 2026) y falta que la DIAN fije la UVT.`;
     return filing.exceeded
       ? `En un año así sumas ${annual}: pasas el tope de ${filing.year}, que es ${limit}. ${pending}`
       : `En un año así sumas ${annual}. Te faltan ${remaining} para el tope de ingresos de ${filing.year}. ${pending}`;

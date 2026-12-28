@@ -11,6 +11,7 @@ import {
   ACTIVITIES,
   TOPICS,
   describe,
+  monthOf,
   newest,
   period,
   publish,
@@ -44,6 +45,12 @@ export const metadata: Metadata = {
   },
 };
 
+/** Official scans that somebody on mobile data should know about. */
+const HEAVY: Record<string, string> = {
+  "https://dapre.presidencia.gov.co/normativa/normativa/LEY%20No.%202646%20DEL%2024%20DICIEMBRE%20DE%202026%201.pdf":
+    "108 MB",
+};
+
 function Source({ source }: Pick<Parameter, "source">) {
   return (
     <p className={s.source}>
@@ -51,6 +58,7 @@ function Source({ source }: Pick<Parameter, "source">) {
         {source.norm}
       </a>
       <small>{source.article}</small>
+      {HEAVY[source.url] && <small>El archivo pesa {HEAVY[source.url]}</small>}
     </p>
   );
 }
@@ -87,7 +95,7 @@ function missing(name: string, year: number) {
   if (name.endsWith("_transition"))
     return "No aplica: la reforma empieza el 1 de abril de 2027.";
   if (name === "uvt") return `La DIAN no ha fijado la de ${year}.`;
-  return `Lo publicamos cuando la DIAN fije la UVT de ${year}.`;
+  return `Aún no cargamos las reglas de ${year}.`;
 }
 
 export default function TaxRulesPage() {
@@ -166,8 +174,7 @@ export default function TaxRulesPage() {
                   <th scope="col">Actividad</th>
                   {COSTS.map(({ tax_year, from, source }) => (
                     <th key={from} scope="col">
-                      Desde {from === `${tax_year}-01-01` ? "enero" : "mayo"} de{" "}
-                      {tax_year}
+                      Desde {monthOf(from)} de {tax_year}
                       <Source source={source} />
                     </th>
                   ))}

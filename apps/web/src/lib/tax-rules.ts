@@ -88,11 +88,12 @@ const MONTHS =
     " ",
   );
 
+export const monthOf = (day: string) => MONTHS[Number(day.slice(5, 7)) - 1];
+
 /** "De enero a marzo", or nothing when it is the whole year. */
 export function period({ from, to }: Pick<Parameter, "from" | "to">) {
-  const [first, last] = [from, to].map((day) => Number(day.slice(5, 7)) - 1);
-  if (first === 0 && last === 11) return null;
-  return `De ${MONTHS[first]} a ${MONTHS[last]}`;
+  if (from.endsWith("-01-01") && to.endsWith("-12-31")) return null;
+  return `De ${monthOf(from)} a ${monthOf(to)}`;
 }
 
 type Rule = { name: string; note?: string };
@@ -120,9 +121,12 @@ export const TOPICS: Topic[] = [
   {
     id: "declarar",
     title: "Cuándo te toca declarar renta",
-    lede: "Basta con pasar uno de los topes en el año, o con ser responsable del IVA.",
+    lede: "Basta con pasar uno de los topes en el año, o con ser responsable del IVA. La columna de 2026 es para lo que ganaste en 2026, que se declara en 2027. Para lo que ganes en 2027 entendemos que ya aplica la Ley 2646 de 2026, que baja el tope de ingresos y agrega otro, de renta líquida gravable. Publicaremos esas reglas cuando la DIAN fije la UVT de 2027.",
     rules: {
-      filing_income: { name: "Ingresos brutos", note: "Desde este monto." },
+      filing_income: {
+        name: "Ingresos brutos",
+        note: "Desde este monto. No cuentan la venta de activos fijos, como un carro o una casa, ni las loterías, rifas y apuestas.",
+      },
       filing_equity: {
         name: "Patrimonio bruto",
         note: "Más de este monto en lo que tienes al 31 de diciembre, sin restar deudas.",
@@ -152,7 +156,7 @@ export const TOPICS: Topic[] = [
   {
     id: "base",
     title: "Sobre qué se calcula tu planilla",
-    lede: "Para quien trabaja por su cuenta.",
+    lede: "Para quien trabaja por su cuenta. Desde abril de 2027, muchos contratantes tendrán que descontar los aportes de lo que te pagan y girarlos por ti (Ley 2646 de 2026, art. 161).",
     rules: {
       contribution_duty: {
         name: "Desde cuánto te toca cotizar",
@@ -210,7 +214,7 @@ export const TOPICS: Topic[] = [
   {
     id: "sin-pension",
     title: "Quién no cotiza a pensión",
-    lede: "Sí sigue cotizando a salud.",
+    lede: "Sí sigue cotizando a salud. Estos son los casos que hoy calcula Sereno; hay otros, como quien ya recibió la indemnización o la devolución de sus aportes, o quien está en un régimen especial.",
     rules: {
       pension_exempt_pensioner: {
         name: "Quien ya tiene pensión",
@@ -218,6 +222,7 @@ export const TOPICS: Topic[] = [
       },
       pension_exempt_qualified: {
         name: "Quien ya cumplió los requisitos para pensionarse",
+        note: "O para que le paguen la indemnización o le devuelvan sus aportes.",
       },
       pension_exempt_age: {
         name: "Quien nunca cotizó y ya cumplió la edad",
@@ -237,7 +242,7 @@ export const TOPICS: Topic[] = [
       occupational_risk_5: { name: "Riesgo V" },
       occupational_risk_payer: {
         name: "Quién la paga",
-        note: "En riesgo I, II y III, el contratista. En IV y V, quien lo contrata.",
+        note: "En riesgo I, II y III, el contratista. En IV y V, quien lo contrata. Si trabajas por cuenta propia y sin contrato, afiliarte es voluntario, salvo en actividades de alto riesgo.",
       },
     },
   },

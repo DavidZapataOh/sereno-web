@@ -121,6 +121,8 @@
 }
 
 .source a {
+  display: inline-block;
+  padding-block: 4px;
   color: var(--ink-2);
   text-decoration-color: var(--lantern-400);
   text-decoration-thickness: 2px;
@@ -129,7 +131,6 @@
 
 .source small {
   display: block;
-  margin-block-start: 3px;
   color: var(--ink-3);
   font-size: 0.82rem;
   font-weight: 400;
@@ -182,7 +183,10 @@
 }
 
 .files a {
+  display: inline-flex;
+  align-items: center;
   justify-self: start;
+  min-block-size: 44px;
   font-weight: 600;
   text-decoration-color: var(--lantern-400);
   text-decoration-thickness: 2px;
