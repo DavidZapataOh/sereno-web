@@ -103,6 +103,40 @@ fn the_funds_start_at_four_minimum_wages_and_grow_from_sixteen() {
 }
 
 #[test]
+fn health_grows_with_the_base_from_2027() {
+    const WAGE: i64 = 1_927_746;
+    let co = package("co-2027").expect("the package");
+    let health = |month, days, base: i64| {
+        let facts = ContributionFacts {
+            month,
+            days,
+            fees: Money::new(base * 250, Currency::COP),
+            ..self::month(0)
+        };
+        let answer = co.contributions(&facts).expect("an answer");
+        assert_eq!(pesos(answer.base.amount), base);
+        assert_eq!(answer.health.source.norm, "Ley 2646 de 2026");
+        (answer.health.rate, pesos(answer.health.amount))
+    };
+    for (base, rate, amount) in [
+        (WAGE, 125_000, 241_000),
+        (3 * WAGE, 125_000, 723_000),
+        (3 * WAGE + 1, 130_000, 751_900),
+        (4 * WAGE, 130_000, 1_002_500),
+        (4 * WAGE + 1, 135_000, 1_041_000),
+        (10 * WAGE, 135_000, 2_602_500),
+        (10 * WAGE + 1, 140_000, 2_698_900),
+        (25 * WAGE, 140_000, 6_747_200),
+    ] {
+        for month in [1, 12] {
+            assert_eq!(health(month, 30, base), (rate, amount), "{base}");
+        }
+    }
+    // Under a minimum wage, as only part of a month can be.
+    assert_eq!(health(1, 10, 642_582), (125_000, 80_400));
+}
+
+#[test]
 fn the_reform_raises_the_fund_from_april_2027_but_for_the_transition() {
     const WAGE: i64 = 1_927_746;
     let co = package("co-2027").expect("the package");

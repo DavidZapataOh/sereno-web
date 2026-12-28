@@ -29,7 +29,7 @@ fn case() -> Case {
 
 #[test]
 fn a_receipt_is_the_one_anybody_would_compute() {
-    for (text, count) in [(FILING, 3), (CONTRIBUTIONS, 10)] {
+    for (text, count) in [(FILING, 3), (CONTRIBUTIONS, 12)] {
         let written: Vec<Value> = serde_json::from_str(text).expect("JSON");
         assert_eq!(written.len(), count);
         for (case, written) in cases(text).expect("the cases").iter().zip(written) {

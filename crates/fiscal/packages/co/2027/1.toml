@@ -75,15 +75,20 @@ published = "2016-12-06"
 consulted = "2026-12-27"
 
 [[parameters.health]]
-value = { rate = 125000 }
+value = { brackets = [
+  { minimum_wages = 0, inclusive = true, rate = 125000 },
+  { minimum_wages = 3, inclusive = false, rate = 130000 },
+  { minimum_wages = 4, inclusive = false, rate = 135000 },
+  { minimum_wages = 10, inclusive = false, rate = 140000 },
+] }
 from = "2027-01-01"
 to = "2027-12-31"
 
 [parameters.health.source]
-norm = "Ley 1122 de 2007"
-article = "art. 10 (art. 204 Ley 100 de 1993)"
-url = "http://www.secretariasenado.gov.co/senado/basedoc/ley_0100_1993_pr004.html"
-published = "2007-01-09"
+norm = "Ley 2646 de 2026"
+article = "art. 25 (art. 204 Ley 100 de 1993)"
+url = "https://dapre.presidencia.gov.co/normativa/normativa/LEY%20No.%202646%20DEL%2024%20DICIEMBRE%20DE%202026%201.pdf"
+published = "2026-12-24"
 consulted = "2026-12-27"
 
 [[parameters.pension]]

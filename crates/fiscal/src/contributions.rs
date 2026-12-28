@@ -190,7 +190,7 @@ impl Package {
                 contribution: share(self.rate(class.parameter(), on)?)?,
             })
         };
-        let health = share(self.rate("health", on)?)?;
+        let health = share(self.health(base, on)?)?;
         let [pension, solidarity_fund, subsistence_fund] = if exempt.is_some() {
             [None, None, None]
         } else {
@@ -262,6 +262,15 @@ impl Package {
         }
     }
 
+    /// One rate for every base until 2026, and since then one for each bracket.
+    fn health(&self, base: i128, on: Date) -> Result<(u32, &Source), FiscalError> {
+        if let Value::Rate(_) = self.parameter("health", on)?.value {
+            return self.rate("health", on);
+        }
+        self.bracket("health", base, on)?
+            .ok_or_else(|| self.wrong_unit("health"))
+    }
+
     /// In pesos, a figure the law gives in minimum wages.
     fn minimum_wages(&self, name: &str, on: Date) -> Result<(i128, &Source), FiscalError> {
         let parameter = self.parameter(name, on)?;
@@ -287,7 +296,7 @@ impl Package {
         }
     }
 
-    /// The rate for a base in pesos, if it reaches any.
+    /// The rate for the whole of a base in pesos, if it reaches any.
     fn bracket(
         &self,
         name: &str,

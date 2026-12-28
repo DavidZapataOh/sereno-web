@@ -113,7 +113,7 @@ fn the_hash_is_the_published_one() {
             (
                 "co-2027",
                 1,
-                "cde4467664757ba7150f738c07b12e50badcbc0e1a14162957bb842ec638d361".to_owned()
+                "06fbf17cb9d8376a0ce8d77381bd53866dcca693103f23707772ec68987773c4".to_owned()
             )
         ]
     );
