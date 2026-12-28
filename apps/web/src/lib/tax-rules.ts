@@ -6,7 +6,9 @@
 export const UVT_2026 = 52_374;
 export const SMMLV_2026 = 1_750_905; // Decreto 0159 de 2026 (transitional; revisit if it changes)
 export const FILING_THRESHOLD_UVT = 1_400;
-export const FILING_THRESHOLD = FILING_THRESHOLD_UVT * UVT_2026; // gross income for the year
+/** Gross income for the year, to the nearest thousand as article 868 of the Estatuto Tributario orders. */
+export const FILING_THRESHOLD =
+  Math.round((FILING_THRESHOLD_UVT * UVT_2026) / 1_000) * 1_000;
 
 export const RATES = {
   contributionBase: 0.4, // IBC: 40% of a contractor's income
