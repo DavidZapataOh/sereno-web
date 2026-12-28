@@ -172,9 +172,9 @@ export default function TaxCalendarPage() {
             ))}
           </ul>
           <p className={s.note}>
-            Si no estás seguro, el{" "}
-            <Link href="/medidor">medidor gratis de Sereno</Link> te dice cuánto
-            te falta para el tope de ingresos.
+            Si no estás seguro,{" "}
+            <Link href="/debo-declarar">revisa gratis si te toca declarar</Link>{" "}
+            con tus cifras de 2026.
           </p>
         </section>
 

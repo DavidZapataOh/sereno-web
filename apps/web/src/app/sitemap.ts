@@ -12,6 +12,12 @@ export default function sitemap(): MetadataRoute.Sitemap {
       priority: 0.9,
     },
     {
+      url: `${base}/debo-declarar`,
+      lastModified: today,
+      changeFrequency: "monthly",
+      priority: 0.9,
+    },
+    {
       url: `${base}/calendario-tributario-2027`,
       lastModified: today,
       changeFrequency: "weekly",

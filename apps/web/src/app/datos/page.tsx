@@ -45,18 +45,20 @@ export default function PrivacyPage() {
               escribirte antes de tu fecha y cuando Sereno abra.
             </li>
             <li>
-              <strong>El medidor no guarda nada:</strong> el cálculo de tu
-              planilla y del tope pasa en tu navegador. No pedimos cédula,
-              nombre ni extractos.
+              <strong>
+                El medidor y «¿Me toca declarar?» no guardan nada:
+              </strong>{" "}
+              el cálculo de tu planilla y de los topes pasa en tu navegador. No
+              pedimos cédula, nombre ni extractos.
             </li>
             <li>
               <strong>Cómo se usa la página</strong>, para mejorarla: desde
               dónde llegas (por ejemplo, un enlace de Instagram), qué secciones
               ves, en qué haces clic, tu tipo de dispositivo y grabaciones
               anónimas de la navegación. En esas grabaciones lo que escribes y
-              los resultados del medidor aparecen tapados. No usamos cookies ni
-              píxeles de publicidad. Si dejas tu número, guardamos con él de
-              dónde llegaste.
+              los resultados de esos cálculos aparecen tapados. No usamos
+              cookies ni píxeles de publicidad. Si dejas tu número, guardamos
+              con él de dónde llegaste.
             </li>
             <li>
               <strong>Los errores de la página</strong>, para arreglarlos: si
