@@ -73,7 +73,8 @@ pub fn verdict(m: &Measurement, checks: &[CheckOutcome]) -> (ValidationStatus, S
         checks.len() - failed.len(),
         checks.len()
     );
-    for check in &failed {
+    let passed = checks.iter().filter(|check| check.passed);
+    for check in failed.iter().copied().chain(passed) {
         let _ = write!(message, "; {}: {}", check.name, check.detail);
     }
     let status = if fits_rpo && meets_rto && failed.is_empty() {

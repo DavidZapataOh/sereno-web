@@ -168,7 +168,7 @@ run "role_least_privilege" {
 
   assert {
     condition = toset(flatten([
-      for s in jsondecode(aws_iam_role_policy.host.policy).Statement : s.Resource if contains(flatten([s.Action]), "rds-db:connect")
+      for s in jsondecode(aws_iam_role_policy.host.policy).Statement : s.Resource if s.Effect == "Allow" && contains(flatten([s.Action]), "rds-db:connect")
       ])) == toset([
       "arn:aws:rds-db:us-east-1:111111111111:dbuser:db-ABCDEFGHIJKLMNOPQRSTUVWXYZ/app_api",
       "arn:aws:rds-db:us-east-1:111111111111:dbuser:db-ABCDEFGHIJKLMNOPQRSTUVWXYZ/app_worker",
@@ -176,6 +176,13 @@ run "role_least_privilege" {
       "arn:aws:rds-db:us-east-1:111111111111:dbuser:*/restore_validator",
     ])
     error_message = "rds-db:connect is limited to app_api, app_worker and migrator on the stack's database, and to restore_validator on any (restored copies have unknown resource ids)."
+  }
+
+  assert {
+    condition = one(flatten([
+      for s in jsondecode(aws_iam_role_policy.host.policy).Statement : s.Resource if s.Effect == "Deny" && contains(flatten([s.Action]), "rds-db:connect")
+    ])) == "arn:aws:rds-db:us-east-1:111111111111:dbuser:db-ABCDEFGHIJKLMNOPQRSTUVWXYZ/restore_validator"
+    error_message = "restore_validator reads everybody's ledger, so it signs in to restored copies and never to the stack's database."
   }
 
   assert {
@@ -219,12 +226,12 @@ run "role_least_privilege" {
   assert {
     condition = alltrue([
       for s in jsondecode(aws_iam_role_policy.host.policy).Statement :
-      s.Effect == "Allow" && alltrue([for a in flatten([s.Action]) : !endswith(a, "*")]) && (
+      s.Effect == "Deny" || alltrue([for a in flatten([s.Action]) : !endswith(a, "*")]) && (
         alltrue([for r in flatten([s.Resource]) : r != "*"])
         || flatten([s.Action]) == ["backup:DescribeRestoreJob", "backup:PutRestoreValidationResult"]
       )
     ])
-    error_message = "Every statement names its actions and resources; no wildcards, except the restore-job actions that support no resource-level permissions."
+    error_message = "Every statement that allows something names its actions and resources; no wildcards, except the restore-job actions that support no resource-level permissions."
   }
 }
 

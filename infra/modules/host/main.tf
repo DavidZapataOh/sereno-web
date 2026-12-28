@@ -205,12 +205,19 @@ resource "aws_iam_role_policy" "host" {
           Action   = ["rds-db:connect"]
           Resource = local.db_user_arns
         },
-        # restore_validator reads only the recovery marker and the migration history of a restored copy.
+        # restore_validator reads only the recovery marker, the migration history and the ledgers.
         {
           Sid      = "ConnectToRestoredCopies"
           Effect   = "Allow"
           Action   = ["rds-db:connect"]
           Resource = [local.restore_validator_db_user_arn]
+        },
+        # It can list everybody and read their ledgers, so never on the database in use.
+        {
+          Sid      = "KeepTheValidatorOutOfTheDatabaseInUse"
+          Effect   = "Deny"
+          Action   = ["rds-db:connect"]
+          Resource = [replace(local.restore_validator_db_user_arn, "dbuser:*/", "dbuser:${var.db_resource_id}/")]
         },
         {
           Sid      = "FindRestoredCopies"

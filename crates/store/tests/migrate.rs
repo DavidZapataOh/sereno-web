@@ -470,7 +470,7 @@ async fn bootstrap_creates_iam_login_roles() {
 }
 
 #[tokio::test]
-async fn restore_validator_reads_the_marker_and_the_migration_history_only() {
+async fn restore_validator_reads_the_marker_the_history_and_the_ledgers_only() {
     let (_container, pool) = database(1).await;
     let mut tx = pool.begin().await.expect("begin");
     sqlx::query("SET LOCAL ROLE restore_validator")
@@ -491,6 +491,45 @@ async fn restore_validator_reads_the_marker_and_the_migration_history_only() {
         .await
         .expect_err("no INSERT grant");
     assert_eq!(sqlstate(&write).as_deref(), Some("42501"));
+    tx.rollback().await.expect("rollback");
+
+    let allowed: Vec<(String, String)> = sqlx::query_as(
+        "SELECT table_name::text, string_agg(DISTINCT privilege_type, ',') \
+         FROM information_schema.column_privileges WHERE grantee = 'restore_validator' GROUP BY 1 ORDER BY 1",
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("grants");
+    let tables = [
+        "_sqlx_migrations",
+        "account",
+        "ledger_transaction",
+        "person",
+        "posting",
+        "recovery_marker",
+    ];
+    assert_eq!(
+        allowed,
+        tables.map(|table| (table.to_owned(), "SELECT".to_owned()))
+    );
+    let columns: Vec<String> = sqlx::query_scalar(
+        "SELECT table_name || '.' || column_name FROM information_schema.column_privileges \
+         WHERE grantee = 'restore_validator' AND table_name IN ('person', 'account') ORDER BY 1",
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("grants");
+    assert_eq!(
+        columns,
+        [
+            "account.id",
+            "account.kind",
+            "account.user_id",
+            "person.ledger_hash",
+            "person.ledger_sequence",
+            "person.user_id",
+        ]
+    );
 }
 
 #[tokio::test]

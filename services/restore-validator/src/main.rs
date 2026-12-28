@@ -21,7 +21,7 @@ use telemetry::{TelemetryConfig, TelemetryGuard};
 use tokio::time::{Instant, sleep};
 
 /// The database user the restored copy is read as: it may read only the
-/// recovery marker and the migration history.
+/// recovery marker, the migration history and the ledgers.
 const DB_USER: &str = "restore_validator";
 /// A restore job reports COMPLETED when the instance exists; it may still be
 /// finishing its own setup. The wait stays well inside the 2 h validation window.
@@ -167,6 +167,8 @@ async fn validate(
         .map_err(|error| format!("cannot sign in as {DB_USER}: {error}"))?;
     let db: PgPool = PgPoolOptions::new()
         .max_connections(1)
+        // A new connection would need another token: these last 15 minutes.
+        .max_lifetime(None)
         .acquire_timeout(Duration::from_secs(30))
         .connect_with(options)
         .await

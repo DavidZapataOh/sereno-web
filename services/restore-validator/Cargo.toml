@@ -9,16 +9,20 @@ publish.workspace = true
 aws-config.workspace = true
 aws-sdk-backup.workspace = true
 aws-sdk-rds.workspace = true
+common = { path = "../../crates/common" }
 jiff.workspace = true
-sqlx = { workspace = true, features = ["postgres"] }
+sqlx = { workspace = true, features = ["postgres", "uuid"] }
 store = { path = "../../crates/store" }
 telemetry = { path = "../../crates/telemetry" }
 tokio = { workspace = true, features = ["time"] }
 
 [dev-dependencies]
+ledger = { path = "../../crates/ledger" }
 opentelemetry_sdk.workspace = true
 store = { path = "../../crates/store", features = ["testing"] }
 telemetry = { path = "../../crates/telemetry", features = ["testing"] }
+time = { workspace = true, features = ["macros"] }
+uuid = { workspace = true, features = ["v7"] }
 
 [lints]
 workspace = true
