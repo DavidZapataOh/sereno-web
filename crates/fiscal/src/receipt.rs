@@ -1,7 +1,9 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{Filing, FilingFacts, FiscalError, Package, packages, sha256};
+use crate::{
+    ContributionFacts, Contributions, Filing, FilingFacts, FiscalError, Package, packages, sha256,
+};
 
 /// What can be asked, by the name and version of the rule that answers. One
 /// that has given receipts never changes its answers: a correction is another
@@ -10,12 +12,16 @@ use crate::{Filing, FilingFacts, FiscalError, Package, packages, sha256};
 pub enum Question {
     #[serde(rename = "filing@1")]
     Filing(FilingFacts),
+    #[serde(rename = "contributions@1")]
+    Contributions(ContributionFacts),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub enum Answer<'a> {
     #[serde(rename = "filing@1")]
     Filing(Filing<'a>),
+    #[serde(rename = "contributions@1")]
+    Contributions(Contributions<'a>),
 }
 
 /// What was answered, and enough to prove later that it follows from what was
@@ -60,6 +66,7 @@ impl Package {
     pub fn answer(&self, question: &Question) -> Result<Answer<'_>, FiscalError> {
         match question {
             Question::Filing(facts) => self.filing(facts).map(Answer::Filing),
+            Question::Contributions(facts) => self.contributions(facts).map(Answer::Contributions),
         }
     }
 

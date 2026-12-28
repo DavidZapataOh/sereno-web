@@ -1,0 +1,901 @@
+[
+  {
+    "question": {
+      "contributions@1": {
+        "month": 11,
+        "fees": {
+          "amount_minor": "480000000",
+          "currency": "COP"
+        },
+        "days": 30,
+        "risk": "I"
+      }
+    },
+    "receipt": {
+      "schema": "sereno.receipt/v1",
+      "package": "co-2026",
+      "revision": 1,
+      "package_hash": "fdd2ee17d92a227f123b6d2eb366f93c6d6fca3088b909b9e12d60a26c5fbf21",
+      "question_hash": "3b39a7b241426cdafba03a86ba020094c75975b55c64d25003202a932f8b75ac",
+      "answer": {
+        "contributions@1": {
+          "required": {
+            "met": true,
+            "source": {
+              "norm": "Ley 2277 de 2022",
+              "article": "art. 89 inc. 3",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
+              "published": "2022-12-13",
+              "consulted": "2026-12-27"
+            }
+          },
+          "base": {
+            "amount": {
+              "amount_minor": "192000000",
+              "currency": "COP"
+            },
+            "rate": 400000,
+            "source": {
+              "norm": "Ley 2277 de 2022",
+              "article": "art. 89 inc. 3",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
+              "published": "2022-12-13",
+              "consulted": "2026-12-27"
+            },
+            "minimum": {
+              "amount": {
+                "amount_minor": "175090500",
+                "currency": "COP"
+              },
+              "source": {
+                "norm": "Ley 797 de 2003",
+                "article": "art. 5 (art. 18 Ley 100 de 1993)",
+                "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_0100_1993.html",
+                "published": "2003-01-29",
+                "consulted": "2026-12-27"
+              }
+            },
+            "maximum": {
+              "amount": {
+                "amount_minor": "4377262500",
+                "currency": "COP"
+              },
+              "source": {
+                "norm": "Ley 797 de 2003",
+                "article": "art. 5 (art. 18 Ley 100 de 1993)",
+                "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_0100_1993.html",
+                "published": "2003-01-29",
+                "consulted": "2026-12-27"
+              }
+            }
+          },
+          "health": {
+            "rate": 125000,
+            "amount": {
+              "amount_minor": "24000000",
+              "currency": "COP"
+            },
+            "source": {
+              "norm": "Ley 1122 de 2007",
+              "article": "art. 10 (art. 204 Ley 100 de 1993)",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_0100_1993_pr004.html",
+              "published": "2007-01-09",
+              "consulted": "2026-12-27"
+            }
+          },
+          "pension": {
+            "rate": 160000,
+            "amount": {
+              "amount_minor": "30720000",
+              "currency": "COP"
+            },
+            "source": {
+              "norm": "Decreto 4982 de 2007",
+              "article": "art. 1 (art. 2.2.3.1.6 DUR 1833 de 2016)",
+              "url": "https://normativa.colpensiones.gov.co/colpens/compilacion/docs/decreto_4982_2007.htm",
+              "published": "2007-12-27",
+              "consulted": "2026-12-27"
+            }
+          },
+          "solidarity_fund": null,
+          "subsistence_fund": null,
+          "risk": {
+            "by_client": {
+              "met": false,
+              "source": {
+                "norm": "Decreto 1072 de 2015",
+                "article": "art. 2.2.4.2.2.13",
+                "url": "https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=72173",
+                "published": "2015-05-26",
+                "consulted": "2026-12-27"
+              }
+            },
+            "contribution": {
+              "rate": 5220,
+              "amount": {
+                "amount_minor": "1010000",
+                "currency": "COP"
+              },
+              "source": {
+                "norm": "Decreto 1072 de 2015",
+                "article": "art. 2.2.4.3.5",
+                "url": "https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=72173",
+                "published": "2015-05-26",
+                "consulted": "2026-12-27"
+              }
+            }
+          },
+          "rounding": {
+            "norm": "Decreto 780 de 2016, modificado por el Decreto 1990 de 2016",
+            "article": "art. 3.2.1.5",
+            "url": "https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=77813",
+            "published": "2016-12-06",
+            "consulted": "2026-12-27"
+          },
+          "total": {
+            "amount_minor": "55730000",
+            "currency": "COP"
+          }
+        }
+      }
+    }
+  },
+  {
+    "question": {
+      "contributions@1": {
+        "month": 1,
+        "fees": {
+          "amount_minor": "170000000",
+          "currency": "COP"
+        },
+        "days": 30,
+        "risk": null
+      }
+    },
+    "receipt": {
+      "schema": "sereno.receipt/v1",
+      "package": "co-2026",
+      "revision": 1,
+      "package_hash": "fdd2ee17d92a227f123b6d2eb366f93c6d6fca3088b909b9e12d60a26c5fbf21",
+      "question_hash": "2d681fbcdb8b03765af3540b22d77170e215e02ae48c911ec4bc32fce3e4886a",
+      "answer": {
+        "contributions@1": {
+          "required": {
+            "met": false,
+            "source": {
+              "norm": "Ley 2277 de 2022",
+              "article": "art. 89 inc. 3",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
+              "published": "2022-12-13",
+              "consulted": "2026-12-27"
+            }
+          },
+          "base": {
+            "amount": {
+              "amount_minor": "175090500",
+              "currency": "COP"
+            },
+            "rate": 400000,
+            "source": {
+              "norm": "Ley 2277 de 2022",
+              "article": "art. 89 inc. 3",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
+              "published": "2022-12-13",
+              "consulted": "2026-12-27"
+            },
+            "minimum": {
+              "amount": {
+                "amount_minor": "175090500",
+                "currency": "COP"
+              },
+              "source": {
+                "norm": "Ley 797 de 2003",
+                "article": "art. 5 (art. 18 Ley 100 de 1993)",
+                "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_0100_1993.html",
+                "published": "2003-01-29",
+                "consulted": "2026-12-27"
+              }
+            },
+            "maximum": {
+              "amount": {
+                "amount_minor": "4377262500",
+                "currency": "COP"
+              },
+              "source": {
+                "norm": "Ley 797 de 2003",
+                "article": "art. 5 (art. 18 Ley 100 de 1993)",
+                "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_0100_1993.html",
+                "published": "2003-01-29",
+                "consulted": "2026-12-27"
+              }
+            }
+          },
+          "health": {
+            "rate": 125000,
+            "amount": {
+              "amount_minor": "21890000",
+              "currency": "COP"
+            },
+            "source": {
+              "norm": "Ley 1122 de 2007",
+              "article": "art. 10 (art. 204 Ley 100 de 1993)",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_0100_1993_pr004.html",
+              "published": "2007-01-09",
+              "consulted": "2026-12-27"
+            }
+          },
+          "pension": {
+            "rate": 160000,
+            "amount": {
+              "amount_minor": "28020000",
+              "currency": "COP"
+            },
+            "source": {
+              "norm": "Decreto 4982 de 2007",
+              "article": "art. 1 (art. 2.2.3.1.6 DUR 1833 de 2016)",
+              "url": "https://normativa.colpensiones.gov.co/colpens/compilacion/docs/decreto_4982_2007.htm",
+              "published": "2007-12-27",
+              "consulted": "2026-12-27"
+            }
+          },
+          "solidarity_fund": null,
+          "subsistence_fund": null,
+          "risk": null,
+          "rounding": {
+            "norm": "Decreto 780 de 2016, modificado por el Decreto 1990 de 2016",
+            "article": "art. 3.2.1.5",
+            "url": "https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=77813",
+            "published": "2016-12-06",
+            "consulted": "2026-12-27"
+          },
+          "total": {
+            "amount_minor": "49910000",
+            "currency": "COP"
+          }
+        }
+      }
+    }
+  },
+  {
+    "question": {
+      "contributions@1": {
+        "month": 6,
+        "fees": {
+          "amount_minor": "200000000",
+          "currency": "COP"
+        },
+        "days": 12,
+        "risk": "V"
+      }
+    },
+    "receipt": {
+      "schema": "sereno.receipt/v1",
+      "package": "co-2026",
+      "revision": 1,
+      "package_hash": "fdd2ee17d92a227f123b6d2eb366f93c6d6fca3088b909b9e12d60a26c5fbf21",
+      "question_hash": "4969aaca0d3293462c38acb1acd8d6d96407afc026be5bc13dfb0acfc368dc95",
+      "answer": {
+        "contributions@1": {
+          "required": {
+            "met": true,
+            "source": {
+              "norm": "Ley 2277 de 2022",
+              "article": "art. 89 inc. 3",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
+              "published": "2022-12-13",
+              "consulted": "2026-12-27"
+            }
+          },
+          "base": {
+            "amount": {
+              "amount_minor": "80000000",
+              "currency": "COP"
+            },
+            "rate": 400000,
+            "source": {
+              "norm": "Ley 2277 de 2022",
+              "article": "art. 89 inc. 3",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
+              "published": "2022-12-13",
+              "consulted": "2026-12-27"
+            },
+            "minimum": {
+              "amount": {
+                "amount_minor": "70036200",
+                "currency": "COP"
+              },
+              "source": {
+                "norm": "Ley 797 de 2003",
+                "article": "art. 5 (art. 18 Ley 100 de 1993)",
+                "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_0100_1993.html",
+                "published": "2003-01-29",
+                "consulted": "2026-12-27"
+              }
+            },
+            "maximum": {
+              "amount": {
+                "amount_minor": "4377262500",
+                "currency": "COP"
+              },
+              "source": {
+                "norm": "Ley 797 de 2003",
+                "article": "art. 5 (art. 18 Ley 100 de 1993)",
+                "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_0100_1993.html",
+                "published": "2003-01-29",
+                "consulted": "2026-12-27"
+              }
+            }
+          },
+          "health": {
+            "rate": 125000,
+            "amount": {
+              "amount_minor": "10000000",
+              "currency": "COP"
+            },
+            "source": {
+              "norm": "Ley 1122 de 2007",
+              "article": "art. 10 (art. 204 Ley 100 de 1993)",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_0100_1993_pr004.html",
+              "published": "2007-01-09",
+              "consulted": "2026-12-27"
+            }
+          },
+          "pension": {
+            "rate": 160000,
+            "amount": {
+              "amount_minor": "12800000",
+              "currency": "COP"
+            },
+            "source": {
+              "norm": "Decreto 4982 de 2007",
+              "article": "art. 1 (art. 2.2.3.1.6 DUR 1833 de 2016)",
+              "url": "https://normativa.colpensiones.gov.co/colpens/compilacion/docs/decreto_4982_2007.htm",
+              "published": "2007-12-27",
+              "consulted": "2026-12-27"
+            }
+          },
+          "solidarity_fund": null,
+          "subsistence_fund": null,
+          "risk": {
+            "by_client": {
+              "met": true,
+              "source": {
+                "norm": "Decreto 1072 de 2015",
+                "article": "art. 2.2.4.2.2.13",
+                "url": "https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=72173",
+                "published": "2015-05-26",
+                "consulted": "2026-12-27"
+              }
+            },
+            "contribution": {
+              "rate": 69600,
+              "amount": {
+                "amount_minor": "5570000",
+                "currency": "COP"
+              },
+              "source": {
+                "norm": "Decreto 1072 de 2015",
+                "article": "art. 2.2.4.3.5",
+                "url": "https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=72173",
+                "published": "2015-05-26",
+                "consulted": "2026-12-27"
+              }
+            }
+          },
+          "rounding": {
+            "norm": "Decreto 780 de 2016, modificado por el Decreto 1990 de 2016",
+            "article": "art. 3.2.1.5",
+            "url": "https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=77813",
+            "published": "2016-12-06",
+            "consulted": "2026-12-27"
+          },
+          "total": {
+            "amount_minor": "22800000",
+            "currency": "COP"
+          }
+        }
+      }
+    }
+  },
+  {
+    "question": {
+      "contributions@1": {
+        "month": 12,
+        "fees": {
+          "amount_minor": "4202172000",
+          "currency": "COP"
+        },
+        "days": 30,
+        "risk": "II"
+      }
+    },
+    "receipt": {
+      "schema": "sereno.receipt/v1",
+      "package": "co-2026",
+      "revision": 1,
+      "package_hash": "fdd2ee17d92a227f123b6d2eb366f93c6d6fca3088b909b9e12d60a26c5fbf21",
+      "question_hash": "ae92c4f4d90a9dc353fc10c5e0a8e03a7f132dabdb404f98ff2e568623b6a4d5",
+      "answer": {
+        "contributions@1": {
+          "required": {
+            "met": true,
+            "source": {
+              "norm": "Ley 2277 de 2022",
+              "article": "art. 89 inc. 3",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
+              "published": "2022-12-13",
+              "consulted": "2026-12-27"
+            }
+          },
+          "base": {
+            "amount": {
+              "amount_minor": "1680868800",
+              "currency": "COP"
+            },
+            "rate": 400000,
+            "source": {
+              "norm": "Ley 2277 de 2022",
+              "article": "art. 89 inc. 3",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
+              "published": "2022-12-13",
+              "consulted": "2026-12-27"
+            },
+            "minimum": {
+              "amount": {
+                "amount_minor": "175090500",
+                "currency": "COP"
+              },
+              "source": {
+                "norm": "Ley 797 de 2003",
+                "article": "art. 5 (art. 18 Ley 100 de 1993)",
+                "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_0100_1993.html",
+                "published": "2003-01-29",
+                "consulted": "2026-12-27"
+              }
+            },
+            "maximum": {
+              "amount": {
+                "amount_minor": "4377262500",
+                "currency": "COP"
+              },
+              "source": {
+                "norm": "Ley 797 de 2003",
+                "article": "art. 5 (art. 18 Ley 100 de 1993)",
+                "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_0100_1993.html",
+                "published": "2003-01-29",
+                "consulted": "2026-12-27"
+              }
+            }
+          },
+          "health": {
+            "rate": 125000,
+            "amount": {
+              "amount_minor": "210110000",
+              "currency": "COP"
+            },
+            "source": {
+              "norm": "Ley 1122 de 2007",
+              "article": "art. 10 (art. 204 Ley 100 de 1993)",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_0100_1993_pr004.html",
+              "published": "2007-01-09",
+              "consulted": "2026-12-27"
+            }
+          },
+          "pension": {
+            "rate": 160000,
+            "amount": {
+              "amount_minor": "268940000",
+              "currency": "COP"
+            },
+            "source": {
+              "norm": "Decreto 4982 de 2007",
+              "article": "art. 1 (art. 2.2.3.1.6 DUR 1833 de 2016)",
+              "url": "https://normativa.colpensiones.gov.co/colpens/compilacion/docs/decreto_4982_2007.htm",
+              "published": "2007-12-27",
+              "consulted": "2026-12-27"
+            }
+          },
+          "solidarity_fund": {
+            "rate": 5000,
+            "amount": {
+              "amount_minor": "8410000",
+              "currency": "COP"
+            },
+            "source": {
+              "norm": "Decreto 3771 de 2007",
+              "article": "art. 6 num. 1 lit. a (art. 27 Ley 100 de 1993)",
+              "url": "https://normativa.colpensiones.gov.co/colpens/compilacion/docs/decreto_3771_2007.htm",
+              "published": "2007-10-01",
+              "consulted": "2026-12-27"
+            }
+          },
+          "subsistence_fund": {
+            "rate": 5000,
+            "amount": {
+              "amount_minor": "8410000",
+              "currency": "COP"
+            },
+            "source": {
+              "norm": "Decreto 3771 de 2007",
+              "article": "art. 6 num. 2 lits. a y b (art. 27 Ley 100 de 1993)",
+              "url": "https://normativa.colpensiones.gov.co/colpens/compilacion/docs/decreto_3771_2007.htm",
+              "published": "2007-10-01",
+              "consulted": "2026-12-27"
+            }
+          },
+          "risk": {
+            "by_client": {
+              "met": false,
+              "source": {
+                "norm": "Decreto 1072 de 2015",
+                "article": "art. 2.2.4.2.2.13",
+                "url": "https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=72173",
+                "published": "2015-05-26",
+                "consulted": "2026-12-27"
+              }
+            },
+            "contribution": {
+              "rate": 10440,
+              "amount": {
+                "amount_minor": "17550000",
+                "currency": "COP"
+              },
+              "source": {
+                "norm": "Decreto 1072 de 2015",
+                "article": "art. 2.2.4.3.5",
+                "url": "https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=72173",
+                "published": "2015-05-26",
+                "consulted": "2026-12-27"
+              }
+            }
+          },
+          "rounding": {
+            "norm": "Decreto 780 de 2016, modificado por el Decreto 1990 de 2016",
+            "article": "art. 3.2.1.5",
+            "url": "https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=77813",
+            "published": "2016-12-06",
+            "consulted": "2026-12-27"
+          },
+          "total": {
+            "amount_minor": "513420000",
+            "currency": "COP"
+          }
+        }
+      }
+    }
+  },
+  {
+    "question": {
+      "contributions@1": {
+        "month": 2,
+        "fees": {
+          "amount_minor": "7441346300",
+          "currency": "COP"
+        },
+        "days": 30,
+        "risk": "III"
+      }
+    },
+    "receipt": {
+      "schema": "sereno.receipt/v1",
+      "package": "co-2026",
+      "revision": 1,
+      "package_hash": "fdd2ee17d92a227f123b6d2eb366f93c6d6fca3088b909b9e12d60a26c5fbf21",
+      "question_hash": "97f03ff865c917b773e0e1d80c11f9b4c22ae18e46240903be0acc7c790ccf70",
+      "answer": {
+        "contributions@1": {
+          "required": {
+            "met": true,
+            "source": {
+              "norm": "Ley 2277 de 2022",
+              "article": "art. 89 inc. 3",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
+              "published": "2022-12-13",
+              "consulted": "2026-12-27"
+            }
+          },
+          "base": {
+            "amount": {
+              "amount_minor": "2976538600",
+              "currency": "COP"
+            },
+            "rate": 400000,
+            "source": {
+              "norm": "Ley 2277 de 2022",
+              "article": "art. 89 inc. 3",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
+              "published": "2022-12-13",
+              "consulted": "2026-12-27"
+            },
+            "minimum": {
+              "amount": {
+                "amount_minor": "175090500",
+                "currency": "COP"
+              },
+              "source": {
+                "norm": "Ley 797 de 2003",
+                "article": "art. 5 (art. 18 Ley 100 de 1993)",
+                "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_0100_1993.html",
+                "published": "2003-01-29",
+                "consulted": "2026-12-27"
+              }
+            },
+            "maximum": {
+              "amount": {
+                "amount_minor": "4377262500",
+                "currency": "COP"
+              },
+              "source": {
+                "norm": "Ley 797 de 2003",
+                "article": "art. 5 (art. 18 Ley 100 de 1993)",
+                "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_0100_1993.html",
+                "published": "2003-01-29",
+                "consulted": "2026-12-27"
+              }
+            }
+          },
+          "health": {
+            "rate": 125000,
+            "amount": {
+              "amount_minor": "372070000",
+              "currency": "COP"
+            },
+            "source": {
+              "norm": "Ley 1122 de 2007",
+              "article": "art. 10 (art. 204 Ley 100 de 1993)",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_0100_1993_pr004.html",
+              "published": "2007-01-09",
+              "consulted": "2026-12-27"
+            }
+          },
+          "pension": {
+            "rate": 160000,
+            "amount": {
+              "amount_minor": "476250000",
+              "currency": "COP"
+            },
+            "source": {
+              "norm": "Decreto 4982 de 2007",
+              "article": "art. 1 (art. 2.2.3.1.6 DUR 1833 de 2016)",
+              "url": "https://normativa.colpensiones.gov.co/colpens/compilacion/docs/decreto_4982_2007.htm",
+              "published": "2007-12-27",
+              "consulted": "2026-12-27"
+            }
+          },
+          "solidarity_fund": {
+            "rate": 5000,
+            "amount": {
+              "amount_minor": "14890000",
+              "currency": "COP"
+            },
+            "source": {
+              "norm": "Decreto 3771 de 2007",
+              "article": "art. 6 num. 1 lit. a (art. 27 Ley 100 de 1993)",
+              "url": "https://normativa.colpensiones.gov.co/colpens/compilacion/docs/decreto_3771_2007.htm",
+              "published": "2007-10-01",
+              "consulted": "2026-12-27"
+            }
+          },
+          "subsistence_fund": {
+            "rate": 9000,
+            "amount": {
+              "amount_minor": "26790000",
+              "currency": "COP"
+            },
+            "source": {
+              "norm": "Decreto 3771 de 2007",
+              "article": "art. 6 num. 2 lits. a y b (art. 27 Ley 100 de 1993)",
+              "url": "https://normativa.colpensiones.gov.co/colpens/compilacion/docs/decreto_3771_2007.htm",
+              "published": "2007-10-01",
+              "consulted": "2026-12-27"
+            }
+          },
+          "risk": {
+            "by_client": {
+              "met": false,
+              "source": {
+                "norm": "Decreto 1072 de 2015",
+                "article": "art. 2.2.4.2.2.13",
+                "url": "https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=72173",
+                "published": "2015-05-26",
+                "consulted": "2026-12-27"
+              }
+            },
+            "contribution": {
+              "rate": 24360,
+              "amount": {
+                "amount_minor": "72510000",
+                "currency": "COP"
+              },
+              "source": {
+                "norm": "Decreto 1072 de 2015",
+                "article": "art. 2.2.4.3.5",
+                "url": "https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=72173",
+                "published": "2015-05-26",
+                "consulted": "2026-12-27"
+              }
+            }
+          },
+          "rounding": {
+            "norm": "Decreto 780 de 2016, modificado por el Decreto 1990 de 2016",
+            "article": "art. 3.2.1.5",
+            "url": "https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=77813",
+            "published": "2016-12-06",
+            "consulted": "2026-12-27"
+          },
+          "total": {
+            "amount_minor": "962510000",
+            "currency": "COP"
+          }
+        }
+      }
+    }
+  },
+  {
+    "question": {
+      "contributions@1": {
+        "month": 3,
+        "fees": {
+          "amount_minor": "12000000000",
+          "currency": "COP"
+        },
+        "days": 30,
+        "risk": "IV"
+      }
+    },
+    "receipt": {
+      "schema": "sereno.receipt/v1",
+      "package": "co-2026",
+      "revision": 1,
+      "package_hash": "fdd2ee17d92a227f123b6d2eb366f93c6d6fca3088b909b9e12d60a26c5fbf21",
+      "question_hash": "9b04f8e3858a6e8c875212edd98381618ea58c46bf86af59c10023329e56348b",
+      "answer": {
+        "contributions@1": {
+          "required": {
+            "met": true,
+            "source": {
+              "norm": "Ley 2277 de 2022",
+              "article": "art. 89 inc. 3",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
+              "published": "2022-12-13",
+              "consulted": "2026-12-27"
+            }
+          },
+          "base": {
+            "amount": {
+              "amount_minor": "4377262500",
+              "currency": "COP"
+            },
+            "rate": 400000,
+            "source": {
+              "norm": "Ley 2277 de 2022",
+              "article": "art. 89 inc. 3",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2277_2022_pr002.html",
+              "published": "2022-12-13",
+              "consulted": "2026-12-27"
+            },
+            "minimum": {
+              "amount": {
+                "amount_minor": "175090500",
+                "currency": "COP"
+              },
+              "source": {
+                "norm": "Ley 797 de 2003",
+                "article": "art. 5 (art. 18 Ley 100 de 1993)",
+                "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_0100_1993.html",
+                "published": "2003-01-29",
+                "consulted": "2026-12-27"
+              }
+            },
+            "maximum": {
+              "amount": {
+                "amount_minor": "4377262500",
+                "currency": "COP"
+              },
+              "source": {
+                "norm": "Ley 797 de 2003",
+                "article": "art. 5 (art. 18 Ley 100 de 1993)",
+                "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_0100_1993.html",
+                "published": "2003-01-29",
+                "consulted": "2026-12-27"
+              }
+            }
+          },
+          "health": {
+            "rate": 125000,
+            "amount": {
+              "amount_minor": "547160000",
+              "currency": "COP"
+            },
+            "source": {
+              "norm": "Ley 1122 de 2007",
+              "article": "art. 10 (art. 204 Ley 100 de 1993)",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_0100_1993_pr004.html",
+              "published": "2007-01-09",
+              "consulted": "2026-12-27"
+            }
+          },
+          "pension": {
+            "rate": 160000,
+            "amount": {
+              "amount_minor": "700370000",
+              "currency": "COP"
+            },
+            "source": {
+              "norm": "Decreto 4982 de 2007",
+              "article": "art. 1 (art. 2.2.3.1.6 DUR 1833 de 2016)",
+              "url": "https://normativa.colpensiones.gov.co/colpens/compilacion/docs/decreto_4982_2007.htm",
+              "published": "2007-12-27",
+              "consulted": "2026-12-27"
+            }
+          },
+          "solidarity_fund": {
+            "rate": 5000,
+            "amount": {
+              "amount_minor": "21890000",
+              "currency": "COP"
+            },
+            "source": {
+              "norm": "Decreto 3771 de 2007",
+              "article": "art. 6 num. 1 lit. a (art. 27 Ley 100 de 1993)",
+              "url": "https://normativa.colpensiones.gov.co/colpens/compilacion/docs/decreto_3771_2007.htm",
+              "published": "2007-10-01",
+              "consulted": "2026-12-27"
+            }
+          },
+          "subsistence_fund": {
+            "rate": 15000,
+            "amount": {
+              "amount_minor": "65660000",
+              "currency": "COP"
+            },
+            "source": {
+              "norm": "Decreto 3771 de 2007",
+              "article": "art. 6 num. 2 lits. a y b (art. 27 Ley 100 de 1993)",
+              "url": "https://normativa.colpensiones.gov.co/colpens/compilacion/docs/decreto_3771_2007.htm",
+              "published": "2007-10-01",
+              "consulted": "2026-12-27"
+            }
+          },
+          "risk": {
+            "by_client": {
+              "met": true,
+              "source": {
+                "norm": "Decreto 1072 de 2015",
+                "article": "art. 2.2.4.2.2.13",
+                "url": "https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=72173",
+                "published": "2015-05-26",
+                "consulted": "2026-12-27"
+              }
+            },
+            "contribution": {
+              "rate": 43500,
+              "amount": {
+                "amount_minor": "190420000",
+                "currency": "COP"
+              },
+              "source": {
+                "norm": "Decreto 1072 de 2015",
+                "article": "art. 2.2.4.3.5",
+                "url": "https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=72173",
+                "published": "2015-05-26",
+                "consulted": "2026-12-27"
+              }
+            }
+          },
+          "rounding": {
+            "norm": "Decreto 780 de 2016, modificado por el Decreto 1990 de 2016",
+            "article": "art. 3.2.1.5",
+            "url": "https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=77813",
+            "published": "2016-12-06",
+            "consulted": "2026-12-27"
+          },
+          "total": {
+            "amount_minor": "1335080000",
+            "currency": "COP"
+          }
+        }
+      }
+    }
+  }
+]

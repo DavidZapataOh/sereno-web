@@ -3,6 +3,7 @@
 
 #![deny(clippy::float_arithmetic)]
 
+mod contributions;
 mod filing;
 mod package;
 mod receipt;
@@ -14,8 +15,11 @@ use serde::Serialize;
 use sha2::{Digest as _, Sha256};
 use time::Date;
 
+pub use contributions::{
+    Base, Bound, Contribution, ContributionFacts, Contributions, Risk, RiskClass,
+};
 pub use filing::{Condition, Filing, FilingFacts, Limit};
-pub use package::{Package, PackageError, Parameter, Source, Value};
+pub use package::{Bracket, Package, PackageError, Parameter, Source, Value};
 pub use receipt::{Answer, Question, Receipt, ReplayError, Schema};
 
 static PACKAGES: LazyLock<Vec<Package>> = LazyLock::new(|| {
@@ -41,6 +45,8 @@ pub enum FiscalError {
     WrongUnit { package: String, name: String },
     #[error("{0} is not an amount of pesos")]
     NotPesos(&'static str),
+    #[error("there is no such number of {0}")]
+    OutOfRange(&'static str),
     #[error("the amount is too large")]
     Overflow,
 }
