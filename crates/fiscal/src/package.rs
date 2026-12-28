@@ -37,6 +37,8 @@ pub struct Parameter {
 #[serde(rename_all = "snake_case")]
 pub enum Value {
     Pesos(u32),
+    /// What the law gives in UVT.
+    Uvt(u32),
 }
 
 /// Where the law says it.
@@ -117,7 +119,7 @@ impl Parameter {
             published,
             consulted,
         } = &self.source;
-        let error = if self.value == Value::Pesos(0) {
+        let error = if matches!(self.value, Value::Pesos(0) | Value::Uvt(0)) {
             PackageError::Zero
         } else if self.from > self.to {
             PackageError::Backwards

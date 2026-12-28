@@ -3,6 +3,7 @@
 
 #![deny(clippy::float_arithmetic)]
 
+mod filing;
 mod package;
 mod uvt;
 
@@ -11,6 +12,7 @@ use std::sync::LazyLock;
 use sha2::{Digest as _, Sha256};
 use time::Date;
 
+pub use filing::{Filing, FilingFacts, Limit};
 pub use package::{Package, PackageError, Parameter, Source, Value};
 
 static PACKAGES: LazyLock<Vec<Package>> = LazyLock::new(|| {
@@ -32,6 +34,10 @@ pub enum FiscalError {
         name: String,
         on: Date,
     },
+    #[error("{package} does not give {name} in the unit it is used in")]
+    WrongUnit { package: String, name: String },
+    #[error("{0} is not an amount of pesos")]
+    NotPesos(&'static str),
     #[error("the amount is too large")]
     Overflow,
 }
@@ -74,6 +80,13 @@ impl Package {
                 name: name.to_owned(),
                 on,
             })
+    }
+
+    fn wrong_unit(&self, name: &str) -> FiscalError {
+        FiscalError::WrongUnit {
+            package: self.id.clone(),
+            name: name.to_owned(),
+        }
     }
 
     /// SHA-256 of the package in canonical JSON (RFC 8785): anyone can compute
