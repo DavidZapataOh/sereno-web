@@ -2,7 +2,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
-    ContributionFacts, Contributions, Filing, FilingFacts, FiscalError, Package, packages, sha256,
+    ContributionFacts, Contributions, Filing, Filing2, FilingFacts, FilingFacts2, FiscalError,
+    Package, packages, sha256,
 };
 
 /// What can be asked, by the name and version of the rule that answers. One
@@ -12,6 +13,8 @@ use crate::{
 pub enum Question {
     #[serde(rename = "filing@1")]
     Filing(FilingFacts),
+    #[serde(rename = "filing@2")]
+    Filing2(FilingFacts2),
     #[serde(rename = "contributions@1")]
     Contributions(ContributionFacts),
 }
@@ -20,6 +23,8 @@ pub enum Question {
 pub enum Answer<'a> {
     #[serde(rename = "filing@1")]
     Filing(Filing<'a>),
+    #[serde(rename = "filing@2")]
+    Filing2(Filing2<'a>),
     #[serde(rename = "contributions@1")]
     Contributions(Contributions<'a>),
 }
@@ -66,6 +71,7 @@ impl Package {
     pub fn answer(&self, question: &Question) -> Result<Answer<'_>, FiscalError> {
         match question {
             Question::Filing(facts) => self.filing(facts).map(Answer::Filing),
+            Question::Filing2(facts) => self.filing_2(facts).map(Answer::Filing2),
             Question::Contributions(facts) => self.contributions(facts).map(Answer::Contributions),
         }
     }
