@@ -89,9 +89,33 @@ consulted = "2026-12-27"
 [[parameters.pension]]
 value = { rate = 160000 }
 from = "2027-01-01"
+to = "2027-03-31"
+
+[parameters.pension.source]
+norm = "Decreto 4982 de 2007"
+article = "art. 1 (art. 2.2.3.1.6 DUR 1833 de 2016)"
+url = "https://normativa.colpensiones.gov.co/colpens/compilacion/docs/decreto_4982_2007.htm"
+published = "2007-12-27"
+consulted = "2026-12-27"
+
+[[parameters.pension]]
+value = { rate = 160000 }
+from = "2027-04-01"
 to = "2027-12-31"
 
 [parameters.pension.source]
+norm = "Ley 2381 de 2024 (Sentencia C-264 de 2026)"
+article = "art. 20"
+url = "http://www.secretariasenado.gov.co/senado/basedoc/ley_2381_2024.html"
+published = "2024-07-16"
+consulted = "2026-12-27"
+
+[[parameters.pension_transition]]
+value = { rate = 160000 }
+from = "2027-01-01"
+to = "2027-12-31"
+
+[parameters.pension_transition.source]
 norm = "Decreto 4982 de 2007"
 article = "art. 1 (art. 2.2.3.1.6 DUR 1833 de 2016)"
 url = "https://normativa.colpensiones.gov.co/colpens/compilacion/docs/decreto_4982_2007.htm"
@@ -101,9 +125,33 @@ consulted = "2026-12-27"
 [[parameters.solidarity_fund]]
 value = { brackets = [{ minimum_wages = 4, inclusive = true, rate = 5000 }] }
 from = "2027-01-01"
+to = "2027-03-31"
+
+[parameters.solidarity_fund.source]
+norm = "Decreto 3771 de 2007"
+article = "art. 6 num. 1 lit. a (art. 27 Ley 100 de 1993)"
+url = "https://normativa.colpensiones.gov.co/colpens/compilacion/docs/decreto_3771_2007.htm"
+published = "2007-10-01"
+consulted = "2026-12-27"
+
+[[parameters.solidarity_fund]]
+value = { brackets = [{ minimum_wages = 4, inclusive = true, rate = 5000 }] }
+from = "2027-04-01"
 to = "2027-12-31"
 
 [parameters.solidarity_fund.source]
+norm = "Ley 2381 de 2024 (Sentencia C-264 de 2026)"
+article = "arts. 20 y 26 num. 1 lit. a"
+url = "http://www.secretariasenado.gov.co/senado/basedoc/ley_2381_2024.html"
+published = "2024-07-16"
+consulted = "2026-12-27"
+
+[[parameters.solidarity_fund_transition]]
+value = { brackets = [{ minimum_wages = 4, inclusive = true, rate = 5000 }] }
+from = "2027-01-01"
+to = "2027-12-31"
+
+[parameters.solidarity_fund_transition.source]
 norm = "Decreto 3771 de 2007"
 article = "art. 6 num. 1 lit. a (art. 27 Ley 100 de 1993)"
 url = "https://normativa.colpensiones.gov.co/colpens/compilacion/docs/decreto_3771_2007.htm"
@@ -142,7 +190,7 @@ to = "2027-12-31"
 
 [parameters.subsistence_fund.source]
 norm = "Ley 2381 de 2024 (Sentencia C-264 de 2026)"
-article = "art. 20, menos el 0,5 % de la Subcuenta de Solidaridad"
+article = "arts. 20 y 26, Subcuenta de Subsistencia, lit. a"
 url = "http://www.secretariasenado.gov.co/senado/basedoc/ley_2381_2024.html"
 published = "2024-07-16"
 consulted = "2026-12-27"
@@ -250,14 +298,38 @@ url = "https://www.medellin.gov.co/normograma/docs/astrea/docs/resolucion_minsal
 published = "2026-07-27"
 consulted = "2026-12-27"
 
-[[parameters.pension_exempt]]
+[[parameters.pension_exempt_pensioner]]
 value = "rule"
 from = "2027-01-01"
 to = "2027-12-31"
 
-[parameters.pension_exempt.source]
+[parameters.pension_exempt_pensioner.source]
 norm = "Resolución 2388 de 2016, modificada por la Resolución 1529 de 2026"
-article = "Anexo Técnico 2, subtipos de cotizante 2 y 3"
+article = "Anexo Técnico 2, subtipo de cotizante 2"
 url = "https://www.medellin.gov.co/normograma/docs/astrea/docs/resolucion_minsaludps_2388_2016.htm"
 published = "2026-07-27"
+consulted = "2026-12-27"
+
+[[parameters.pension_exempt_age]]
+value = "rule"
+from = "2027-01-01"
+to = "2027-03-31"
+
+[parameters.pension_exempt_age.source]
+norm = "Resolución 2388 de 2016, modificada por la Resolución 1529 de 2026"
+article = "Anexo Técnico 2, subtipo de cotizante 3"
+url = "https://www.medellin.gov.co/normograma/docs/astrea/docs/resolucion_minsaludps_2388_2016.htm"
+published = "2026-07-27"
+consulted = "2026-12-27"
+
+[[parameters.pension_exempt_age]]
+value = "unsettled"
+from = "2027-04-01"
+to = "2027-12-31"
+
+[parameters.pension_exempt_age.source]
+norm = "Ley 2381 de 2024 (Sentencia C-264 de 2026)"
+article = "art. 12 nums. 1 y 3"
+url = "http://www.secretariasenado.gov.co/senado/basedoc/ley_2381_2024.html"
+published = "2024-07-16"
 consulted = "2026-12-27"

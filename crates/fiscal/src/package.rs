@@ -51,6 +51,9 @@ pub enum Value {
     Brackets(Vec<Bracket>),
     /// What the law says without a figure.
     Rule,
+    /// What the law changed without saying yet how it is from then on. Asking
+    /// for it is an error, never a guess.
+    Unsettled,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -143,7 +146,11 @@ impl Value {
             Self::Pesos(0) | Self::Uvt(0) | Self::MinimumWages(0) => {
                 return Some(PackageError::Zero);
             }
-            Self::Pesos(_) | Self::Uvt(_) | Self::MinimumWages(_) | Self::Rule => return None,
+            Self::Pesos(_)
+            | Self::Uvt(_)
+            | Self::MinimumWages(_)
+            | Self::Rule
+            | Self::Unsettled => return None,
             Self::Rate(rate) => (vec![*rate], true),
             Self::Brackets(brackets) => (
                 brackets.iter().map(|bracket| bracket.rate).collect(),

@@ -23,13 +23,22 @@ pub struct ContributionFacts {
     /// classes IV and V. Without one there is none to pay. More than one contract
     /// does not fit when any is in IV or V: each client pays for its own.
     pub risk: Option<RiskClass>,
-    /// Whether they have a pension already, or never contributed to one and are
-    /// 50 or older if a woman and 55 if a man.
-    pub pension_exempt: bool,
+    /// Why they do not contribute to pension, if they do not.
+    pub pension_exempt: Option<Exemption>,
     /// Whether the pension reform leaves them under the law of before, for having
     /// 750 weeks if a woman and 900 if a man when it starts, on April 1, 2027
     /// (Ley 2381 de 2024, art. 75).
     pub pension_transition: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Exemption {
+    /// They have a pension already.
+    Pensioner,
+    /// They never contributed to one and are 50 or older if a woman and 55 if a
+    /// man.
+    Age,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -52,8 +61,8 @@ pub struct Contributions<'a> {
     pub part_of_month: Condition<'a>,
     pub base: Base<'a>,
     pub health: Contribution<'a>,
-    /// Frees them from pension and its funds.
-    pub pension_exempt: Condition<'a>,
+    /// What frees them from pension and its funds.
+    pub pension_exempt: Option<&'a Source>,
     pub pension: Option<Contribution<'a>>,
     /// The two accounts of the Fondo de Solidaridad Pensional. Each is rounded
     /// by itself, as the form asks.
@@ -159,13 +168,18 @@ impl Package {
                 source,
             })
         };
-        let fund = |name| {
-            if facts.pension_exempt {
-                Ok(None)
-            } else {
-                self.bracket(name, base, on)?.map(share).transpose()
-            }
-        };
+        let exempt = facts
+            .pension_exempt
+            .map(|exemption| {
+                self.rule(
+                    match exemption {
+                        Exemption::Pensioner => "pension_exempt_pensioner",
+                        Exemption::Age => "pension_exempt_age",
+                    },
+                    on,
+                )
+            })
+            .transpose()?;
         let condition = |name, met| {
             let source = self.rule(name, on)?;
             Ok(Condition { met, source })
@@ -177,17 +191,18 @@ impl Package {
             })
         };
         let health = share(self.rate("health", on)?)?;
-        let pension = if facts.pension_exempt {
-            None
+        let [pension, solidarity_fund, subsistence_fund] = if exempt.is_some() {
+            [None, None, None]
         } else {
-            Some(share(self.rate("pension", on)?)?)
+            let [pension, solidarity, subsistence] = self.pension_law(facts.pension_transition);
+            [
+                Some(share(self.rate(pension, on)?)?),
+                self.bracket(solidarity, base, on)?.map(share).transpose()?,
+                self.bracket(subsistence, base, on)?
+                    .map(share)
+                    .transpose()?,
+            ]
         };
-        let solidarity_fund = fund("solidarity_fund")?;
-        let subsistence_fund = fund(if facts.pension_transition {
-            "subsistence_fund_transition"
-        } else {
-            "subsistence_fund"
-        })?;
         let risk = facts.risk.map(risk).transpose()?;
 
         let own = risk.as_ref().filter(|risk| !risk.by_client.met);
@@ -218,7 +233,7 @@ impl Package {
                 },
             },
             health,
-            pension_exempt: condition("pension_exempt", facts.pension_exempt)?,
+            pension_exempt: exempt,
             pension,
             solidarity_fund,
             subsistence_fund,
@@ -226,6 +241,25 @@ impl Package {
             rounding: self.rule("contribution_rounding", on)?,
             total: Money::new(total, Currency::COP),
         })
+    }
+
+    /// The parameters of pension and its two funds. Only the years of the reform
+    /// have two laws.
+    fn pension_law(&self, transition: bool) -> [&'static str; 3] {
+        const TRANSITION: [&str; 3] = [
+            "pension_transition",
+            "solidarity_fund_transition",
+            "subsistence_fund_transition",
+        ];
+        if transition
+            && TRANSITION
+                .iter()
+                .any(|name| self.parameters.contains_key(*name))
+        {
+            TRANSITION
+        } else {
+            ["pension", "solidarity_fund", "subsistence_fund"]
+        }
     }
 
     /// In pesos, a figure the law gives in minimum wages.

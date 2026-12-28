@@ -9,7 +9,7 @@
         },
         "days": 30,
         "risk": "I",
-        "pension_exempt": false,
+        "pension_exempt": null,
         "pension_transition": false
       }
     },
@@ -17,8 +17,8 @@
       "schema": "sereno.receipt/v1",
       "package": "co-2026",
       "revision": 1,
-      "package_hash": "fc2405aa2a36b2b13aa0d4add86aa8d860db041b63c8474dbdc9845e1144b3b7",
-      "question_hash": "e48efe92e038aab78ade4c31c962cb733712211d12d6c5901b23c4e0344e70ba",
+      "package_hash": "af5f04fe8a84fc4bd9c425289ad59ef8b26c48d1612c0796415fa2bb9c6af7fb",
+      "question_hash": "13a9ffbdfb298e8e13ed771e51a22fce5049d0bc96b32942d3ea30b10fc84a01",
       "answer": {
         "contributions@1": {
           "required": {
@@ -41,16 +41,7 @@
               "consulted": "2026-12-27"
             }
           },
-          "pension_exempt": {
-            "met": false,
-            "source": {
-              "norm": "Resolución 2388 de 2016, modificada por la Resolución 1529 de 2026",
-              "article": "Anexo Técnico 2, subtipos de cotizante 2 y 3",
-              "url": "https://www.medellin.gov.co/normograma/docs/astrea/docs/resolucion_minsaludps_2388_2016.htm",
-              "published": "2026-07-27",
-              "consulted": "2026-12-27"
-            }
-          },
+          "pension_exempt": null,
           "base": {
             "amount": {
               "amount_minor": "192000000",
@@ -172,7 +163,7 @@
         },
         "days": 30,
         "risk": null,
-        "pension_exempt": false,
+        "pension_exempt": null,
         "pension_transition": false
       }
     },
@@ -180,8 +171,8 @@
       "schema": "sereno.receipt/v1",
       "package": "co-2026",
       "revision": 1,
-      "package_hash": "fc2405aa2a36b2b13aa0d4add86aa8d860db041b63c8474dbdc9845e1144b3b7",
-      "question_hash": "80a2b044449339d2c42eca11a8911313709ef74ec713fdf792dac73a6d1bbaa6",
+      "package_hash": "af5f04fe8a84fc4bd9c425289ad59ef8b26c48d1612c0796415fa2bb9c6af7fb",
+      "question_hash": "44a8f4d5e7e7a22824cd3d4275e78d7333c4b6db83a9763ba74674efb4120124",
       "answer": {
         "contributions@1": {
           "required": {
@@ -204,16 +195,7 @@
               "consulted": "2026-12-27"
             }
           },
-          "pension_exempt": {
-            "met": false,
-            "source": {
-              "norm": "Resolución 2388 de 2016, modificada por la Resolución 1529 de 2026",
-              "article": "Anexo Técnico 2, subtipos de cotizante 2 y 3",
-              "url": "https://www.medellin.gov.co/normograma/docs/astrea/docs/resolucion_minsaludps_2388_2016.htm",
-              "published": "2026-07-27",
-              "consulted": "2026-12-27"
-            }
-          },
+          "pension_exempt": null,
           "base": {
             "amount": {
               "amount_minor": "175090500",
@@ -310,7 +292,7 @@
         },
         "days": 12,
         "risk": "V",
-        "pension_exempt": false,
+        "pension_exempt": null,
         "pension_transition": false
       }
     },
@@ -318,8 +300,8 @@
       "schema": "sereno.receipt/v1",
       "package": "co-2026",
       "revision": 1,
-      "package_hash": "fc2405aa2a36b2b13aa0d4add86aa8d860db041b63c8474dbdc9845e1144b3b7",
-      "question_hash": "7a87a47ae4e5fa83ebaef8278b76c8cc603bbe6f0f0eb9ec5cf3f70877635fe5",
+      "package_hash": "af5f04fe8a84fc4bd9c425289ad59ef8b26c48d1612c0796415fa2bb9c6af7fb",
+      "question_hash": "4011dd5eec61f3dc33ac584016b0217f9f9d2844ce6092e2decda6af3f7f15c8",
       "answer": {
         "contributions@1": {
           "required": {
@@ -342,16 +324,7 @@
               "consulted": "2026-12-27"
             }
           },
-          "pension_exempt": {
-            "met": false,
-            "source": {
-              "norm": "Resolución 2388 de 2016, modificada por la Resolución 1529 de 2026",
-              "article": "Anexo Técnico 2, subtipos de cotizante 2 y 3",
-              "url": "https://www.medellin.gov.co/normograma/docs/astrea/docs/resolucion_minsaludps_2388_2016.htm",
-              "published": "2026-07-27",
-              "consulted": "2026-12-27"
-            }
-          },
+          "pension_exempt": null,
           "base": {
             "amount": {
               "amount_minor": "80000000",
@@ -473,7 +446,7 @@
         },
         "days": 30,
         "risk": "II",
-        "pension_exempt": false,
+        "pension_exempt": null,
         "pension_transition": false
       }
     },
@@ -481,8 +454,8 @@
       "schema": "sereno.receipt/v1",
       "package": "co-2026",
       "revision": 1,
-      "package_hash": "fc2405aa2a36b2b13aa0d4add86aa8d860db041b63c8474dbdc9845e1144b3b7",
-      "question_hash": "b66aa7c91659d353b5d4ef1236015c1abcd9115d151f08614f24dfbc4b680dcc",
+      "package_hash": "af5f04fe8a84fc4bd9c425289ad59ef8b26c48d1612c0796415fa2bb9c6af7fb",
+      "question_hash": "a3faaeb44769f9afe2b7ff68187745234055dc0580e1f7adc7a0ea367aa9487f",
       "answer": {
         "contributions@1": {
           "required": {
@@ -505,16 +478,7 @@
               "consulted": "2026-12-27"
             }
           },
-          "pension_exempt": {
-            "met": false,
-            "source": {
-              "norm": "Resolución 2388 de 2016, modificada por la Resolución 1529 de 2026",
-              "article": "Anexo Técnico 2, subtipos de cotizante 2 y 3",
-              "url": "https://www.medellin.gov.co/normograma/docs/astrea/docs/resolucion_minsaludps_2388_2016.htm",
-              "published": "2026-07-27",
-              "consulted": "2026-12-27"
-            }
-          },
+          "pension_exempt": null,
           "base": {
             "amount": {
               "amount_minor": "1680868800",
@@ -662,7 +626,7 @@
         },
         "days": 30,
         "risk": "III",
-        "pension_exempt": false,
+        "pension_exempt": null,
         "pension_transition": false
       }
     },
@@ -670,8 +634,8 @@
       "schema": "sereno.receipt/v1",
       "package": "co-2026",
       "revision": 1,
-      "package_hash": "fc2405aa2a36b2b13aa0d4add86aa8d860db041b63c8474dbdc9845e1144b3b7",
-      "question_hash": "5bfd3df980105b327dd01635adcaad6a200ef48eafb442e805d6b7bf91206232",
+      "package_hash": "af5f04fe8a84fc4bd9c425289ad59ef8b26c48d1612c0796415fa2bb9c6af7fb",
+      "question_hash": "a108ce01bbe2b25fc3c4997b7080f88967ffb417c9e2148bd776ff7fcea0ed25",
       "answer": {
         "contributions@1": {
           "required": {
@@ -694,16 +658,7 @@
               "consulted": "2026-12-27"
             }
           },
-          "pension_exempt": {
-            "met": false,
-            "source": {
-              "norm": "Resolución 2388 de 2016, modificada por la Resolución 1529 de 2026",
-              "article": "Anexo Técnico 2, subtipos de cotizante 2 y 3",
-              "url": "https://www.medellin.gov.co/normograma/docs/astrea/docs/resolucion_minsaludps_2388_2016.htm",
-              "published": "2026-07-27",
-              "consulted": "2026-12-27"
-            }
-          },
+          "pension_exempt": null,
           "base": {
             "amount": {
               "amount_minor": "2976538600",
@@ -851,7 +806,7 @@
         },
         "days": 30,
         "risk": "IV",
-        "pension_exempt": false,
+        "pension_exempt": null,
         "pension_transition": false
       }
     },
@@ -859,8 +814,8 @@
       "schema": "sereno.receipt/v1",
       "package": "co-2026",
       "revision": 1,
-      "package_hash": "fc2405aa2a36b2b13aa0d4add86aa8d860db041b63c8474dbdc9845e1144b3b7",
-      "question_hash": "6d78f4c9757a06f6bd091a5e5dc068085ef844edfc7316a44739cc7d8633e8d1",
+      "package_hash": "af5f04fe8a84fc4bd9c425289ad59ef8b26c48d1612c0796415fa2bb9c6af7fb",
+      "question_hash": "25471451f8f84edca87972f4111407d436748cfe1c159009d4b65f10d28fa3d4",
       "answer": {
         "contributions@1": {
           "required": {
@@ -883,16 +838,7 @@
               "consulted": "2026-12-27"
             }
           },
-          "pension_exempt": {
-            "met": false,
-            "source": {
-              "norm": "Resolución 2388 de 2016, modificada por la Resolución 1529 de 2026",
-              "article": "Anexo Técnico 2, subtipos de cotizante 2 y 3",
-              "url": "https://www.medellin.gov.co/normograma/docs/astrea/docs/resolucion_minsaludps_2388_2016.htm",
-              "published": "2026-07-27",
-              "consulted": "2026-12-27"
-            }
-          },
+          "pension_exempt": null,
           "base": {
             "amount": {
               "amount_minor": "4377262500",
@@ -1040,7 +986,7 @@
         },
         "days": 30,
         "risk": "I",
-        "pension_exempt": true,
+        "pension_exempt": "pensioner",
         "pension_transition": false
       }
     },
@@ -1048,8 +994,8 @@
       "schema": "sereno.receipt/v1",
       "package": "co-2026",
       "revision": 1,
-      "package_hash": "fc2405aa2a36b2b13aa0d4add86aa8d860db041b63c8474dbdc9845e1144b3b7",
-      "question_hash": "9b61bfdb18090b8baf0ba2bda01b1c51dbffa48161d39075e07256d8cc337fab",
+      "package_hash": "af5f04fe8a84fc4bd9c425289ad59ef8b26c48d1612c0796415fa2bb9c6af7fb",
+      "question_hash": "720e0bffa3077d534541d5e41aade78ccdfa9cca62658cfc8f2371e24b12a033",
       "answer": {
         "contributions@1": {
           "required": {
@@ -1073,14 +1019,11 @@
             }
           },
           "pension_exempt": {
-            "met": true,
-            "source": {
-              "norm": "Resolución 2388 de 2016, modificada por la Resolución 1529 de 2026",
-              "article": "Anexo Técnico 2, subtipos de cotizante 2 y 3",
-              "url": "https://www.medellin.gov.co/normograma/docs/astrea/docs/resolucion_minsaludps_2388_2016.htm",
-              "published": "2026-07-27",
-              "consulted": "2026-12-27"
-            }
+            "norm": "Resolución 2388 de 2016, modificada por la Resolución 1529 de 2026",
+            "article": "Anexo Técnico 2, subtipo de cotizante 2",
+            "url": "https://www.medellin.gov.co/normograma/docs/astrea/docs/resolucion_minsaludps_2388_2016.htm",
+            "published": "2026-07-27",
+            "consulted": "2026-12-27"
           },
           "base": {
             "amount": {
@@ -1190,7 +1133,7 @@
         },
         "days": 30,
         "risk": "I",
-        "pension_exempt": false,
+        "pension_exempt": null,
         "pension_transition": false
       }
     },
@@ -1198,8 +1141,8 @@
       "schema": "sereno.receipt/v1",
       "package": "co-2027",
       "revision": 1,
-      "package_hash": "61a241462e4dd0e061c91ffee2408dd95573ea2b740dd07793ed83b5ebe6e9bc",
-      "question_hash": "b6b6ed4cc8f8d29862293171a9b95144927909e3db6156c599a6c6fbe032c5b2",
+      "package_hash": "cde4467664757ba7150f738c07b12e50badcbc0e1a14162957bb842ec638d361",
+      "question_hash": "8b6a780b9be3421dfa5c02a97c555eeb2057379dd33023172122a74488fd8ef1",
       "answer": {
         "contributions@1": {
           "required": {
@@ -1222,16 +1165,7 @@
               "consulted": "2026-12-27"
             }
           },
-          "pension_exempt": {
-            "met": false,
-            "source": {
-              "norm": "Resolución 2388 de 2016, modificada por la Resolución 1529 de 2026",
-              "article": "Anexo Técnico 2, subtipos de cotizante 2 y 3",
-              "url": "https://www.medellin.gov.co/normograma/docs/astrea/docs/resolucion_minsaludps_2388_2016.htm",
-              "published": "2026-07-27",
-              "consulted": "2026-12-27"
-            }
-          },
+          "pension_exempt": null,
           "base": {
             "amount": {
               "amount_minor": "1600000000",
@@ -1379,7 +1313,7 @@
         },
         "days": 30,
         "risk": "I",
-        "pension_exempt": false,
+        "pension_exempt": null,
         "pension_transition": false
       }
     },
@@ -1387,8 +1321,8 @@
       "schema": "sereno.receipt/v1",
       "package": "co-2027",
       "revision": 1,
-      "package_hash": "61a241462e4dd0e061c91ffee2408dd95573ea2b740dd07793ed83b5ebe6e9bc",
-      "question_hash": "9bd28d566ec32a09e7a5077bad471f4bd11fb0f53a535efab4357a2b464c4f7b",
+      "package_hash": "cde4467664757ba7150f738c07b12e50badcbc0e1a14162957bb842ec638d361",
+      "question_hash": "c4a47a8646fb90291565f7ac8a331fa3b6c1f8cc2954113b52834393db347791",
       "answer": {
         "contributions@1": {
           "required": {
@@ -1411,16 +1345,7 @@
               "consulted": "2026-12-27"
             }
           },
-          "pension_exempt": {
-            "met": false,
-            "source": {
-              "norm": "Resolución 2388 de 2016, modificada por la Resolución 1529 de 2026",
-              "article": "Anexo Técnico 2, subtipos de cotizante 2 y 3",
-              "url": "https://www.medellin.gov.co/normograma/docs/astrea/docs/resolucion_minsaludps_2388_2016.htm",
-              "published": "2026-07-27",
-              "consulted": "2026-12-27"
-            }
-          },
+          "pension_exempt": null,
           "base": {
             "amount": {
               "amount_minor": "1600000000",
@@ -1482,10 +1407,10 @@
               "currency": "COP"
             },
             "source": {
-              "norm": "Decreto 4982 de 2007",
-              "article": "art. 1 (art. 2.2.3.1.6 DUR 1833 de 2016)",
-              "url": "https://normativa.colpensiones.gov.co/colpens/compilacion/docs/decreto_4982_2007.htm",
-              "published": "2007-12-27",
+              "norm": "Ley 2381 de 2024 (Sentencia C-264 de 2026)",
+              "article": "art. 20",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2381_2024.html",
+              "published": "2024-07-16",
               "consulted": "2026-12-27"
             }
           },
@@ -1496,10 +1421,10 @@
               "currency": "COP"
             },
             "source": {
-              "norm": "Decreto 3771 de 2007",
-              "article": "art. 6 num. 1 lit. a (art. 27 Ley 100 de 1993)",
-              "url": "https://normativa.colpensiones.gov.co/colpens/compilacion/docs/decreto_3771_2007.htm",
-              "published": "2007-10-01",
+              "norm": "Ley 2381 de 2024 (Sentencia C-264 de 2026)",
+              "article": "arts. 20 y 26 num. 1 lit. a",
+              "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2381_2024.html",
+              "published": "2024-07-16",
               "consulted": "2026-12-27"
             }
           },
@@ -1511,7 +1436,7 @@
             },
             "source": {
               "norm": "Ley 2381 de 2024 (Sentencia C-264 de 2026)",
-              "article": "art. 20, menos el 0,5 % de la Subcuenta de Solidaridad",
+              "article": "arts. 20 y 26, Subcuenta de Subsistencia, lit. a",
               "url": "http://www.secretariasenado.gov.co/senado/basedoc/ley_2381_2024.html",
               "published": "2024-07-16",
               "consulted": "2026-12-27"
@@ -1568,7 +1493,7 @@
         },
         "days": 30,
         "risk": "II",
-        "pension_exempt": false,
+        "pension_exempt": null,
         "pension_transition": true
       }
     },
@@ -1576,8 +1501,8 @@
       "schema": "sereno.receipt/v1",
       "package": "co-2027",
       "revision": 1,
-      "package_hash": "61a241462e4dd0e061c91ffee2408dd95573ea2b740dd07793ed83b5ebe6e9bc",
-      "question_hash": "e4b955d42991bdcad8fa9421e7854e82fa4d8251c8ef1ef8cef4df88ea134627",
+      "package_hash": "cde4467664757ba7150f738c07b12e50badcbc0e1a14162957bb842ec638d361",
+      "question_hash": "1133e67c2989afd86416ccf84cf4b48c670fd7b36f3069d4dd9e46fe8e82efa3",
       "answer": {
         "contributions@1": {
           "required": {
@@ -1600,16 +1525,7 @@
               "consulted": "2026-12-27"
             }
           },
-          "pension_exempt": {
-            "met": false,
-            "source": {
-              "norm": "Resolución 2388 de 2016, modificada por la Resolución 1529 de 2026",
-              "article": "Anexo Técnico 2, subtipos de cotizante 2 y 3",
-              "url": "https://www.medellin.gov.co/normograma/docs/astrea/docs/resolucion_minsaludps_2388_2016.htm",
-              "published": "2026-07-27",
-              "consulted": "2026-12-27"
-            }
-          },
+          "pension_exempt": null,
           "base": {
             "amount": {
               "amount_minor": "3800000000",

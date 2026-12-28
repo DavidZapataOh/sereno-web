@@ -225,25 +225,6 @@ url = "https://normativa.colpensiones.gov.co/colpens/compilacion/docs/decreto_37
 published = "2007-10-01"
 consulted = "2026-12-27"
 
-[[parameters.subsistence_fund_transition]]
-value = { brackets = [
-  { minimum_wages = 4, inclusive = true, rate = 5000 },
-  { minimum_wages = 16, inclusive = true, rate = 7000 },
-  { minimum_wages = 17, inclusive = false, rate = 9000 },
-  { minimum_wages = 18, inclusive = false, rate = 11000 },
-  { minimum_wages = 19, inclusive = false, rate = 13000 },
-  { minimum_wages = 20, inclusive = false, rate = 15000 },
-] }
-from = "2026-01-01"
-to = "2026-12-31"
-
-[parameters.subsistence_fund_transition.source]
-norm = "Decreto 3771 de 2007"
-article = "art. 6 num. 2 lits. a y b (art. 27 Ley 100 de 1993)"
-url = "https://normativa.colpensiones.gov.co/colpens/compilacion/docs/decreto_3771_2007.htm"
-published = "2007-10-01"
-consulted = "2026-12-27"
-
 [[parameters.occupational_risk_1]]
 value = { rate = 5220 }
 from = "2026-01-01"
@@ -328,14 +309,26 @@ url = "https://www.medellin.gov.co/normograma/docs/astrea/docs/resolucion_minsal
 published = "2026-07-27"
 consulted = "2026-12-27"
 
-[[parameters.pension_exempt]]
+[[parameters.pension_exempt_pensioner]]
 value = "rule"
 from = "2026-01-01"
 to = "2026-12-31"
 
-[parameters.pension_exempt.source]
+[parameters.pension_exempt_pensioner.source]
 norm = "Resolución 2388 de 2016, modificada por la Resolución 1529 de 2026"
-article = "Anexo Técnico 2, subtipos de cotizante 2 y 3"
+article = "Anexo Técnico 2, subtipo de cotizante 2"
+url = "https://www.medellin.gov.co/normograma/docs/astrea/docs/resolucion_minsaludps_2388_2016.htm"
+published = "2026-07-27"
+consulted = "2026-12-27"
+
+[[parameters.pension_exempt_age]]
+value = "rule"
+from = "2026-01-01"
+to = "2026-12-31"
+
+[parameters.pension_exempt_age.source]
+norm = "Resolución 2388 de 2016, modificada por la Resolución 1529 de 2026"
+article = "Anexo Técnico 2, subtipo de cotizante 3"
 url = "https://www.medellin.gov.co/normograma/docs/astrea/docs/resolucion_minsaludps_2388_2016.htm"
 published = "2026-07-27"
 consulted = "2026-12-27"
