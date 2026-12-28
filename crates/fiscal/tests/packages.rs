@@ -84,8 +84,8 @@ proptest! {
     }
 }
 
-/// Published hashes never change: a law that changes is another value with its
-/// own dates, and a mistake is corrected knowing that this must be too.
+/// Any change to a package is another hash. This one was computed apart, from
+/// the TOML and without this crate.
 #[test]
 fn the_hash_is_the_published_one() {
     let hashes: Vec<_> = packages()
@@ -120,7 +120,22 @@ fn a_malformed_package_is_refused() {
             "\"\"",
             PackageError::NoSource(uvt()),
         ),
-        ("https://", "http://", PackageError::NoSource(uvt())),
+        ("https://", "", PackageError::NoSource(uvt())),
+        (
+            "\"2026-12-31\"",
+            "\"2027-12-31\"",
+            PackageError::Days(uvt()),
+        ),
+        (
+            "\"2026-12-31\"",
+            "\"2026-12-13\"",
+            PackageError::Days(uvt()),
+        ),
+        (
+            "\"2026-01-01\"",
+            "\"2025-01-01\"",
+            PackageError::Days(uvt()),
+        ),
         (
             "\"2025-12-17\"",
             "\"2026-12-28\"",
@@ -140,10 +155,19 @@ fn a_malformed_package_is_refused() {
 
     let mut twice: Package = toml::from_str(TEXT).expect("a package");
     let values = twice.parameters.get_mut("uvt").expect("the UVT");
-    let mut second = values[0].clone();
-    second.from = second.to;
-    values.push(second);
-    assert_eq!(twice.check(), Err(PackageError::Overlap(uvt())));
+    values.push(values[0].clone());
+    values[0].to = date!(2026 - 03 - 31);
+    for (from, checked) in [
+        (date!(2026 - 03 - 31), Err(PackageError::Days(uvt()))),
+        (date!(2026 - 04 - 01), Ok(())),
+        (date!(2026 - 04 - 02), Err(PackageError::Days(uvt()))),
+    ] {
+        twice.parameters.get_mut("uvt").expect("the UVT")[1].from = from;
+        assert_eq!(twice.check(), checked, "{from}");
+    }
+    let changed = |day| twice.parameter("uvt", day).expect("the UVT").from;
+    assert_eq!(changed(date!(2026 - 03 - 31)), date!(2026 - 01 - 01));
+    assert_eq!(changed(date!(2026 - 04 - 02)), date!(2026 - 04 - 02));
     twice.parameters.insert(uvt(), Vec::new());
     assert_eq!(twice.check(), Err(PackageError::NoValues(uvt())));
     twice.parameters.clear();

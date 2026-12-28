@@ -1,7 +1,12 @@
 //! Puts every package of `packages/` in the binary, once it is known to be
 //! well formed. They travel as JSON: a TOML reader would weigh on the browser.
 
-use std::{env, error::Error, fs, path::Path};
+use std::{
+    env,
+    error::Error,
+    fs,
+    path::{Path, PathBuf},
+};
 
 #[path = "src/package.rs"]
 mod package;
@@ -9,9 +14,8 @@ mod package;
 fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo::rerun-if-changed=packages");
     let mut packages = Vec::new();
-    for country in fs::read_dir("packages")? {
-        for file in fs::read_dir(country?.path())? {
-            let path = file?.path();
+    for country in entries(Path::new("packages"))? {
+        for path in entries(&country)? {
             let read = read(&path).map_err(|error| format!("{}: {error}", path.display()))?;
             packages.push(read);
         }
@@ -23,18 +27,25 @@ fn main() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// What a folder holds, but for what the desktop hides in it.
+fn entries(folder: &Path) -> Result<Vec<PathBuf>, Box<dyn Error>> {
+    let mut paths = Vec::new();
+    for entry in fs::read_dir(folder).map_err(|e| format!("{}: {e}", folder.display()))? {
+        let entry = entry?;
+        if !entry.file_name().as_encoded_bytes().starts_with(b".") {
+            paths.push(entry.path());
+        }
+    }
+    Ok(paths)
+}
+
 fn read(path: &Path) -> Result<package::Package, Box<dyn Error>> {
     let package: package::Package = toml::from_str(&fs::read_to_string(path)?)?;
     package.check()?;
-    let named = path.with_extension("");
-    let named: Vec<_> = named
-        .iter()
-        .rev()
-        .take(2)
-        .filter_map(|p| p.to_str())
-        .collect();
-    if package.id != format!("{}-{}", named[1], named[0]) {
-        return Err(format!("its id is {}", package.id).into());
+    // One place for each id, so no copy left behind can stand in for it.
+    let place = format!("packages/{}.toml", package.id.replacen('-', "/", 1));
+    if path != Path::new(&place) {
+        return Err(format!("{} belongs in {place}", package.id).into());
     }
     Ok(package)
 }

@@ -1,7 +1,7 @@
 //! The figures the law sets for a tax year, each with the norm that says so.
 //! `build.rs` compiles this file too, to refuse a malformed package.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, iter};
 
 use serde::{Deserialize, Serialize};
 use time::{Date, serde::format_description};
@@ -16,7 +16,8 @@ pub struct Package {
     /// The country and the tax year: `co-2026`.
     pub id: String,
     pub tax_year: u16,
-    /// By name, each with its values in order of date.
+    /// By name, each with its values in order of date and one for every day of
+    /// the year.
     pub parameters: BTreeMap<String, Vec<Parameter>>,
 }
 
@@ -64,8 +65,8 @@ pub enum PackageError {
     Zero(String),
     #[error("{0} ends before it starts")]
     Backwards(String),
-    #[error("{0} has two values for the same day, or they are not in order")]
-    Overlap(String),
+    #[error("{0} does not have one value for each day of the tax year")]
+    Days(String),
     #[error("{0} does not say where the law sets it")]
     NoSource(String),
     #[error("{0} was read before it was published")]
@@ -91,11 +92,16 @@ impl Package {
             if values.is_empty() {
                 return Err(PackageError::NoValues(name.clone()));
             }
-            if values.windows(2).any(|pair| pair[0].to >= pair[1].from) {
-                return Err(PackageError::Overlap(name.clone()));
-            }
             for value in values {
                 value.check(name)?;
+            }
+            let year = i32::from(self.tax_year);
+            let starts = values.iter().map(|value| Some(value.from));
+            let ends = values.iter().map(|value| value.to.next_day());
+            let first = Date::from_ordinal_date(year, 1).ok();
+            let after = Date::from_ordinal_date(year + 1, 1).ok();
+            if !iter::once(first).chain(ends).eq(starts.chain([after])) {
+                return Err(PackageError::Days(name.clone()));
             }
         }
         Ok(())
@@ -117,7 +123,7 @@ impl Parameter {
             PackageError::Backwards
         } else if norm.trim().is_empty()
             || article.trim().is_empty()
-            || !url.starts_with("https://")
+            || !(url.starts_with("https://") || url.starts_with("http://"))
         {
             PackageError::NoSource
         } else if published > consulted {
