@@ -10,7 +10,7 @@ use time::{Date, macros::date};
 const DAY: Date = date!(2026 - 06 - 30);
 /// The package with the UVT alone.
 static TEXT: LazyLock<&str> = LazyLock::new(|| {
-    let whole = include_str!("../packages/co/2026.toml");
+    let whole = include_str!("../packages/co/2026/1.toml");
     let second = whole.match_indices("[[").nth(1).expect("another").0;
     &whole[..second]
 });
@@ -91,22 +91,23 @@ proptest! {
     }
 }
 
-/// Any change to a package is another hash. This one was computed apart, from
-/// the TOML and without this crate.
+/// Computed apart, from the TOML and without this crate. Once a receipt has been
+/// signed with a revision, its hash never changes again.
 #[test]
 fn the_hash_is_the_published_one() {
     let hashes: Vec<_> = packages()
         .iter()
         .map(|package| {
             let hash = package.hash().map(|byte| format!("{byte:02x}")).concat();
-            (package.id.as_str(), hash)
+            (package.id.as_str(), package.revision, hash)
         })
         .collect();
     assert_eq!(
         hashes,
         [(
             "co-2026",
-            "1934c2e05760ecf5969d8eb916d8ae2d8b650cd2ac9c1f5630a76de2f9169547".to_owned()
+            1,
+            "87b9303f59ea32201bb957ecf11e083a9cbafd550a911337f7e4c21c02135c20".to_owned()
         )]
     );
 }

@@ -5,15 +5,18 @@
 
 mod filing;
 mod package;
+mod receipt;
 mod uvt;
 
 use std::sync::LazyLock;
 
+use serde::Serialize;
 use sha2::{Digest as _, Sha256};
 use time::Date;
 
 pub use filing::{Condition, Filing, FilingFacts, Limit};
 pub use package::{Package, PackageError, Parameter, Source, Value};
+pub use receipt::{Answer, Question, Receipt, ReplayError, Schema};
 
 static PACKAGES: LazyLock<Vec<Package>> = LazyLock::new(|| {
     serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/packages.json")))
@@ -42,19 +45,21 @@ pub enum FiscalError {
     Overflow,
 }
 
-/// Every package, by id.
+/// Every revision of every package, by id and from the oldest.
 #[must_use]
 pub fn packages() -> &'static [Package] {
     &PACKAGES
 }
 
+/// The newest revision of a package.
+///
 /// # Errors
 ///
 /// Returns [`FiscalError::UnknownPackage`] when there is none with that id.
 pub fn package(id: &str) -> Result<&'static Package, FiscalError> {
     PACKAGES
         .iter()
-        .find(|package| package.id == id)
+        .rfind(|package| package.id == id)
         .ok_or_else(|| FiscalError::UnknownPackage(id.to_owned()))
 }
 
@@ -109,7 +114,13 @@ impl Package {
     /// Never: a package is only text, whole numbers and dates.
     #[must_use]
     pub fn hash(&self) -> [u8; 32] {
-        let canonical = serde_json_canonicalizer::to_vec(self).expect("a package is plain JSON");
-        Sha256::digest(canonical).into()
+        sha256(self)
     }
+}
+
+/// Of the canonical JSON (RFC 8785) of what only has text, whole numbers and
+/// dates.
+fn sha256(value: &impl Serialize) -> [u8; 32] {
+    let canonical = serde_json_canonicalizer::to_vec(value).expect("it is plain JSON");
+    Sha256::digest(canonical).into()
 }
